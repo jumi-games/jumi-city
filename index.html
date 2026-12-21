@@ -313,6 +313,7 @@ async function doAction(action,extra,okSay){
  if(!entered){say('先進城報名字！');return null}
  say('焗米衝過去…');
  const{data}=await apiPost(action,extra);
+ if(action==='seat_sit'&&data.outcome&&data.outcome.token)localStorage.setItem('jumi-city-seat-token',data.outcome.token);
  if(data.ok){if(okSay)say(typeof okSay==='function'?okSay(data):okSay);
   juice(mayor.x,mayor.y-30,{heavy:action==='vault_press',text:'✓',color:'#ffd93d'});}
  else say(data.message||'沒成功，喵。');
@@ -331,7 +332,7 @@ function panelButtons(){
   B.push({t:' 埋炸彈',fn:()=>confirmBox('埋炸彈？','下一個按金庫的人爆率 +25%。<br>他爆了你搶半池，他領走你扣半池，你自己按必爆。',
    ()=>doAction('vault_plant',null,' 埋好了。全城恐慌，市民走路都變快了。'))});
  }else if(d.id==='station'){
-  if(s&&s.occupied&&s.sitter===myName)B.push({t:` 站起來（已坐 ${s.elapsed} 秒）`,fn:()=>doAction('seat_stand',null,data=>`坐了 ${data.outcome.seconds} 秒，算數！`)});
+  if(s&&s.occupied&&s.sitter===myName)B.push({t:` 站起來（已坐 ${s.elapsed} 秒）`,fn:()=>doAction('seat_stand',{token:localStorage.getItem('jumi-city-seat-token')||''},data=>`坐了 ${data.outcome.seconds} 秒，算數！`)});
   else if(s&&s.occupied){B.push({t:` 瞪 ${s.sitter}（阿嬤提早 4 秒）`,fn:()=>doAction('seat_stare',null,data=>data.outcome.result==='stared_down'?' 你把他瞪下車了！阿嬤到了！':' 瞪了。阿嬤提早 4 秒到。')});
    B.push({t:' 座位有人，等阿嬤',disabled:true});}
   else B.push({t:' 坐博愛座',fn:()=>doAction('seat_sit',null,'坐下了。阿嬤不知道哪一站上車，貪坐還是保命？')});

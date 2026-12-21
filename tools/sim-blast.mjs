@@ -13,14 +13,25 @@
 // +經濟技巧壓力(完美5殺+5罐/感謝金/囤積稅>110課6%/富人附加>100課20%/修復物價
 // 計價/新手營運費半價)+SS校準(par x1.22+品質門微放寬,目標top bot SS 5-12%)。
 // 查表bot=類型固定動詞不看狀態;讀行為bot=看相位/過熱/俯衝/碎片選動詞,同噪聲同熱預算。
+// M11:核彈預測觸發(幸福斜率/漏怪密集/人口危急+輸入防刷+冷卻1局+耐心/想家救援)
+// +回城放寬(資格/想家速率/消退-0.12/回城1.25s,returnTest新舊對照pop5->>=9)
+// +護殼碎片獨立type shard(爆收/點甩只推)+氣球爆風護盾(只有正中心才炸死,其餘吹開-2)
+// +幸福崩盤窗(3秒暴跌>=25且<40,sim以漏怪傷害減半近似慢動作,crashAB無聲速死對照)
+// +相位隨機化(每隻週期/偏移/凝實或過熱時長隨機,背板bot用M10固定週期預測對照)
+// +輕點硬門(霧爆只打散+緩速、甩只推、大招清不掉,霧散必須輕點收,noTap須明顯劣)。
 function rng(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
 const W=390,H=560,DW=W/5;
 const FAC_COST=25,REPAIR_COST=15;
 const WIN_POP=7,WIN_DIST=3;
-const ultProof=c=>['balloon','plane'].includes(c.type)||(c.type==='ghost'&&!ghostSolid(c))||((c.type==='armor'||c.type==='wall')&&!c.cracked);
-const ghostSolid=c=>(c.age%2.6)<0.95; // M10霧凝實:爆/甩可殺輕點穿過;霧散只能輕點
-const armorHot=c=>!c.cracked&&(c.age%4.2)>=2.4; // M10裝甲過熱:爆裂甲,輕點/甩無效
-const S_PAR=[2750,1800,2050,2100,1600,1650,1700,1750]; // M9.1逐局par,與index.html逐字同步
+const ultProof=c=>['balloon','plane','ghost'].includes(c.type)||((c.type==='armor'||c.type==='wall')&&!c.cracked); // M11霧大招也清不掉,輕點硬門
+// M11相位隨機化:每隻週期/偏移/凝實(或過熱)時長生成時隨機,背固定週期失效,讀畫面狀態(透明度/橘光漸變)才行
+const ghostSolid=c=>((c.age+(c.phOff||0))%(c.phPeriod||2.6))<(c.solidDur||0.95);
+const armorHot=c=>!c.cracked&&((c.age+(c.phOff||0))%(c.phPeriod||4.2))>=(c.phPeriod||4.2)-(c.hotDur||1.8);
+function phaseOf(R,type){ // M11每隻相位參數隨機(外審收窄範圍保可讀)
+  if(type==='ghost'){const p=2.3+R()*0.7;return{phPeriod:p,phOff:R()*p,solidDur:0.8+R()*0.35};}
+  if(type==='armor'){const p=3.8+R()*1.1;return{phPeriod:p,phOff:R()*p,hotDur:1.5+R()*0.7};}
+  return{};}
+const S_PAR=[2500,2050,2000,2000,1550,1650,1550,1500]; // M11逐局par重校(霧輕點硬門後後段rankScore下移,SS稀有可達),與index.html逐字同步
 function rankOf(r,sessionN,legend=0){
   const sThr=S_PAR[Math.min(7,sessionN-1)]*(1+0.10*legend)*(r.scoreMul||1);
   const qS=r.leaks+r.citHit<=26&&r.pop>=9;
@@ -31,7 +42,7 @@ function rankOf(r,sessionN,legend=0){
     :r.rankScore>=sThr*0.72?'A':r.rankScore>=sThr*0.45?'B':r.rankScore>=sThr*0.22?'C':'D';
 }
 function run(strategy,seed,opts={}){
-  const R=rng(seed);let t=0,happy=100,score=0,cleared=0,hitCit=0,blasts=0,perfect=0,caps=opts.caps||0;
+  const R=rng(seed);let t=0,happy=opts.startHappy??100,score=0,cleared=0,hitCit=0,blasts=0,perfect=0,caps=opts.caps||0;
   let crises=[],taxScore=0,ultScore=0,ult=0,frenzyT=0,scoreMul=1,fees=0,bossKill=0;
   const sessionN=opts.sessionN||1,duration=sessionN<=1?90:sessionN===2?75:60;
   const weatherId=opts.weather||(sessionN===3?(seed%2?'storm':'fog'):sessionN===4?'festival':'sun');
@@ -47,12 +58,15 @@ function run(strategy,seed,opts={}){
   const citizens=[];
   for(let i=0;i<14;i++)citizens.push({x:30+R()*(W-60),y:H-96-R()*30,home:i%5,job:[1,2,3,4,2][i%5],
     gone:false,injured:0,jit:(R()-.5)*46,patience:0,homeT:0,patMul:0.7+((i*37)%60)/100});
+  if(opts.startPop!==undefined)citizens.forEach((c,i)=>{if(i>=opts.startPop){c.gone=true;c.homeT=0;}}); // M11 returnTest起始人口
   const props=[0,1,2].map(i=>({type:'oil',x:50+i*(W-100)/2+(R()-.5)*30,y:H-260-R()*150,r:15,alive:true,respawn:0}));
   props.push({type:'water',x:60+R()*(W-120),y:H-330,r:17,alive:true,respawn:0});
   props.push({type:'elec',x:60+R()*(W-120),y:H-400,r:15,alive:true,respawn:0});
   let spawnT=0,cool=0,chain=0,heat=0,chaos=0,taxT=0,fireT=0,leftCount=0,lastBlast=-9;
   let swipes=0,swipeKills=0,comboTail=0,leaks=0,taps=0,defuse=0,cracked=0;const leakTypes={};
   let migCd=0,retCd=0,windDir=1,windT=6,balloonCrash=0,diveSave=0,popMin=14;
+  let balloonHit=0,balloonPush=0,crashT=0,crashCd=0,crashWindows=0,returns=0,dispersed=0,lastActionT=-9,nukeTrigT=-1,happyAtNuke=-1;
+  const happyHist=[]; // M11幸福斜率/崩盤偵測(4.5秒窗)
   let boss=null,boss2=null,bossSpawned=false,questCaps=0;
   const dt=0.1;
   const priceMul=opts.skills&&opts.skills.includes('e2')?0.65:1;
@@ -70,6 +84,13 @@ function run(strategy,seed,opts={}){
   }
   while(t<duration&&happy>0&&!emptyLose){
     t+=dt;spawnT-=dt;cool-=dt;heat=Math.max(0,heat-dt*0.40);
+    // M11幸福歷史:斜率(預測核彈)+3秒暴跌(崩盤窗)+無聲速死量測
+    happyHist.push({t,happy});while(happyHist.length&&t-happyHist[0].t>4.5)happyHist.shift();
+    const hOld=happyHist[0],slope=(happy-hOld.happy)/Math.max(1,t-hOld.t);
+    const drop3=Math.max(...happyHist.filter(h=>t-h.t<=3).map(h=>h.happy))-happy;
+    crashCd-=dt;if(crashT>0)crashT-=dt;
+    if(!opts.legacyCrash&&crashCd<=0&&t>8&&drop3>=23&&happy<42&&happy>0){crashT=3;crashCd=24;crashWindows++;} // M11崩盤慢動作窗(sim傷害減半近似)
+    const dmgMul=crashT>0?0.5:1;
     if(frenzyT>0)frenzyT-=dt;
     if(opts.greed&&scoreMul===1&&t>duration*2/3)scoreMul=1.5; // 貪吃市長升級:分數+50%門檻同步x1.5
     if(opts.persuade&&questCaps<2&&t>duration*(questCaps+1)/3){questCaps++;caps+=8;} // 委託獎勵近似(實機3委託)
@@ -101,7 +122,7 @@ function run(strategy,seed,opts={}){
             *(0.85+R()*0.3)*(weatherId==='fog'?0.88:1)*(sessionN>=6?1+0.03*(sessionN-5)+(opts.legend||0)*0.02:1)*(projectsActive.includes('lighthouse')?0.93:1),
           vx:(R()-.5)*22+wind*0.4,
           hp:type==='tank'?3:type==='armor'||type==='wall'?2:1,dive:false,diveAt:R()<0.25?2.2+R()*4.5:999,
-          r:type==='tank'?27:type==='armor'?20:type==='wall'?21:type==='balloon'?16:17,type,age:0});
+          r:type==='tank'?27:type==='armor'?20:type==='wall'?21:type==='balloon'?16:17,type,age:0,...phaseOf(R,type)});
         if(type==='normal'&&fr>0.15&&R()<(sessionN<=1?0.20:sessionN===2?0.35:sessionN<=4?0.42:0.52))
           for(let i=0;i<2;i++)crises.push({x:Math.max(24,Math.min(W-24,sx+(R()-.5)*84)),y:-24-(i+1)*34,
             vy:55,vx:(R()-.5)*24,hp:1,r:17,type:'cluster',age:0});}}
@@ -132,15 +153,21 @@ function run(strategy,seed,opts={}){
       boss={x:W/2,y:-50,vy:34,r:44,hp:6+Math.max(0,sessionN-4)+(opts.legend||0),dead:false,enraged:false};
       if(sessionN>=7)boss2={x:W/2-92,y:-90,vy:30,r:34,hp:5+(opts.legend||0),dead:false};}
     if(boss&&!boss.dead){boss.y+=boss.vy*dt;boss.x+=Math.sin(t*1.3)*22*dt;
-      if(boss.y>H-130){boss.dead=true;happy-=30;let panic=3;for(const p of citizens)if(panic>0&&!p.gone){if(opts.legacyPop){p.gone=true;leftCount++;}else p.patience=1;panic--;}districtHp[Math.min(4,Math.floor(boss.x/DW))]=Math.max(0,districtHp[Math.min(4,Math.floor(boss.x/DW))]-35);}}
+      if(boss.y>H-130){boss.dead=true;happy-=30*dmgMul;let panic=3;for(const p of citizens)if(panic>0&&!p.gone){if(opts.legacyPop){p.gone=true;leftCount++;}else p.patience=1;panic--;}districtHp[Math.min(4,Math.floor(boss.x/DW))]=Math.max(0,districtHp[Math.min(4,Math.floor(boss.x/DW))]-35);}}
     if(boss2&&!boss2.dead){boss2.y+=boss2.vy*dt;boss2.x+=Math.sin(t*1.7+2)*26*dt;
-      if(boss2.y>H-130){boss2.dead=true;happy-=22;districtHp[Math.min(4,Math.floor(boss2.x/DW))]=Math.max(0,districtHp[Math.min(4,Math.floor(boss2.x/DW))]-28);}}
+      if(boss2.y>H-130){boss2.dead=true;happy-=22*dmgMul;districtHp[Math.min(4,Math.floor(boss2.x/DW))]=Math.max(0,districtHp[Math.min(4,Math.floor(boss2.x/DW))]-28);}}
     while(leakTimes.length&&t-leakTimes[0]>=12)leakTimes.shift();
-    // M10核彈降頻:幸福<5或12秒漏8且幸福<11,t>20;跨局冷卻2局內只剩幸福<8緊急出口
+    // M11核彈預測觸發:幸福低且快速下跌/6秒漏怪密集/人口危急,不等幸福<5才來;
+    // 跨局冷卻1局(外審防刷:預測觸發需最近8秒有輸入,掛機放怪刷不出);緊急出口穿冷卻
+    const leak6=leakTimes.filter(x=>t-x<6).length;
+    const emergency=(happy<6&&slope<-3)||(pop()<=5&&happy<15&&t>12);
+    const predictive=t>15&&t-lastActionT<8&&((happy<12&&slope<-3.0)||(leak6>=5&&happy<13)
+      ||(pop()<=6&&happy<16&&t>20)||happy<7||(leakTimes.length>=8&&happy<11));
     const nukeTrig=opts.legacyNuke?(t>15&&(happy<20||(leakTimes.length>=4&&happy<32)))
-      :((t>20&&!(opts.nukeCd>0)&&(happy<5||(leakTimes.length>=8&&happy<11)))||(t>10&&happy<3));
+      :(emergency||(predictive&&!(opts.nukeCd>0)));
     if(!nukeUsed&&opts.persuade&&nukeTrig){
-      nukeUsed=true;let n=0;
+      nukeUsed=true;nukeTrigT=t;happyAtNuke=Math.round(happy);let n=0;
+      for(const p of citizens){p.patience*=0.5;if(p.gone)p.homeT=Math.min(1,p.homeT+0.5);} // M11空城救援窗:耐心減半+想家暴增
       for(const c of crises){
         if((c.type==='armor'||c.type==='wall')&&!c.cracked){c.cracked=true;c.hp=1;cracked++;continue;}
         if(!ultProof(c)){c.dead=1;n++;}}
@@ -158,8 +185,9 @@ function run(strategy,seed,opts={}){
       if(c.type==='ghost')c.vx+=(windDir*42-c.vx)*Math.min(1,dt*1.6); // M10霧隨風飄
       if(c.type==='balloon'&&!c.dive&&c.age>c.diveAt&&c.y>110){c.dive=true;c.baseVy=92;} // M10俯衝
       c.vy+=(c.baseVy-c.vy)*Math.min(1,dt*0.9);
-      c.x+=c.vx*dt;c.y+=c.vy*dt;
-      if(c.type==='plane'){if((c.vx>0&&c.x>W+40)||(c.vx<0&&c.x<-40)){c.dead=1;leaks++;leakTypes.plane=(leakTypes.plane||0)+1;chain=0;happy-=3;}}
+      if(c.slowT>0)c.slowT-=dt; // M11爆打散緩速50%兩秒(外審控場)
+      c.x+=c.vx*dt;c.y+=c.vy*(c.slowT>0?0.5:1)*dt;
+      if(c.type==='plane'){if((c.vx>0&&c.x>W+40)||(c.vx<0&&c.x<-40)){c.dead=1;leaks++;leakTypes.plane=(leakTypes.plane||0)+1;chain=0;happy-=4*dmgMul;}} // M11紙飛機逃逸幸福-4(甩尾生態位)
       else if(c.x<16){c.x=16;c.vx=Math.abs(c.vx);}else if(c.x>W-16){c.x=W-16;c.vx=-Math.abs(c.vx);}}
     crises=crises.filter(c=>!c.dead);
     for(const p of citizens){
@@ -182,8 +210,9 @@ function run(strategy,seed,opts={}){
       for(const p of citizens){
         if(!p.gone){p.patience=Math.max(0,Math.min(1,p.patience+(sev>0?dt*sev*p.patMul:-dt*0.25)));
           if(p.patience>=1&&migCd<=0){migCd=2.2;p.patience=0;p.gone=true;leftCount++;}}
-        else{p.homeT=Math.max(0,Math.min(1,p.homeT+((pr<1.35&&happy>40)?dt*(0.10+(14-pop())*0.015)*p.patMul:-dt*0.2)));
-          if(p.homeT>=1&&retCd<=0){retCd=1.6;p.homeT=0;p.patience=0;p.gone=false;p.x=R()<.5?4:W-4;}}}
+        else{const canReturn=opts.legacyReturn?(pr<1.35&&happy>40):(pr<1.45&&happy>26); // M11回城資格放寬(外審消退-0.12保脾氣)
+          p.homeT=Math.max(0,Math.min(1,p.homeT+(canReturn?dt*(0.16+(14-pop())*0.03)*p.patMul:-dt*(opts.legacyReturn?0.2:0.12))));
+          if(p.homeT>=1&&retCd<=0){retCd=opts.legacyReturn?1.6:1.25;p.homeT=0;p.patience=0;p.gone=false;returns++;p.x=R()<.5?4:W-4;}}}
     }
     happy-=(pr-1)*0.7*dt;
     if(facilities.includes('lamp')&&hour>=17&&hour<23)happy+=0.45*dt;
@@ -208,17 +237,19 @@ function run(strategy,seed,opts={}){
     for(const p of props)if(!p.alive){p.respawn-=dt;if(p.respawn<=0){p.alive=true;p.x=40+R()*(W-80);}}
     chaos=Math.max(0,chaos-dt*(facilities.includes('police')?0.22:0.05));
     for(const c of crises)if(c.y>H-72&&!c.dead){c.dead=1;
-      if(c.type==='balloon'){if(c.dive){balloonCrash++;happy-=4;}else{happy=Math.min(happyCap(),happy+4);caps+=2;}continue;} // M10俯衝摔/平穩獎
+      if(c.type==='balloon'){if(c.dive){balloonCrash++;happy-=4*dmgMul;}else{happy=Math.min(happyCap(),happy+4);caps+=2;}continue;} // M10俯衝摔/平穩獎
       if(c.type==='fish'){happy=Math.min(happyCap(),happy+3);caps+=3;continue;}
       if(c.type==='rat'){caps=Math.max(0,caps-4);continue;}
       chain=0;leaks++;leakTypes[c.type]=(leakTypes[c.type]||0)+1;leakTimes.push(t);
       const di=Math.min(4,Math.floor(c.x/DW));
       const facGap=sessionN>=4?Math.max(0,3-facilities.filter(Boolean).length)*3:0;
-      districtHp[di]=Math.max(0,districtHp[di]-((c.type==='tank'?36:c.type==='meteor'?24:c.type==='wall'||c.type==='ghost'||c.type==='armor'?26:c.type==='cluster'?24:c.type==='plane'?9:19)+facGap));
-      happy-=c.type==='tank'?12:c.type==='meteor'?7:c.type==='wall'||c.type==='ghost'?8:c.type==='armor'?8:c.type==='cluster'?6:c.type==='plane'?3:4.5;}
+      districtHp[di]=Math.max(0,districtHp[di]-((c.type==='tank'?36:c.type==='meteor'?24:c.type==='wall'||c.type==='ghost'||c.type==='armor'?26:c.type==='cluster'||c.type==='shard'?24:c.type==='plane'?12:19)+facGap));
+      happy-=(c.type==='tank'?12:c.type==='meteor'?7:c.type==='wall'?8:c.type==='ghost'?10:c.type==='armor'?8:c.type==='cluster'||c.type==='shard'?6:c.type==='plane'?3:4.5)*dmgMul;} // M11霧漏幸福-10(輕點硬門代價)
     crises=crises.filter(c=>!c.dead);
+    if(happy<=0&&crashCd<=0&&t>8&&t<duration&&!opts.legacyCrash){happy=1;crashT=3;crashCd=24;crashWindows++;} // M11最後防線
     if(cool<=0&&crises.length){
       let shot=strategy({crises,citizens,t,R,happy,caps,districtHp,facilities,price:pr,sessionN,lastBlast,heat,boss,boss2,nukeUsed,duration});
+      if(shot)lastActionT=t; // M11防刷核彈:預測觸發需最近有輸入
       if(shot&&shot.spend){ // M10消耗品(物價計價):貓草幸福+15/維修隊五區+20
         const cost=Math.round((shot.spend==='snack'?30:45)*Math.min(2,pr));
         if(caps>=cost){caps-=cost;fees+=0;
@@ -244,11 +275,14 @@ function run(strategy,seed,opts={}){
             if((dc.type==='wall'&&!dc.cracked)||dc.type==='tank'){/* 未裂護殼/坦克點不動,已裂護殼輕點收割 */}
             else if(dc.type==='ghost'&&ghostSolid(dc)){heat+=0.12;cool+=0.4;/* M10凝實輕點穿過+失衡反噬 */}
             else if(dc.type==='armor'&&armorHot(dc)){heat+=0.12;cool+=0.4;/* M10過熱燙手反噬 */}
-            else if(dc.type==='cluster'){dc.vy*=-0.4;}
+            else if(dc.type==='cluster'||dc.type==='shard'){dc.vy*=-0.4;} // M11殼片輕點只推,蓄力爆收
             else if(dc.type==='plane'){dc.vx+=(dc.x<tx?-1:1)*110;}
             else if(dc.type==='armor'&&!dc.cracked){dc.cracked=true;dc.hp=1;cracked++;defuse++;score+=8;}
             else{dc.hp--;defuse++;
-              if(dc.hp<=0){dc.dead=1;cleared++;score+=15;chain++;}}}
+              if(dc.hp<=0){dc.dead=1;cleared++;score+=15;chain++;
+                if(dc.type==='ghost')for(const o of crises) // M11霧散連鎖:輕點收霧波及鄰近霧散霧(讀行為獎勵)
+                  if(!o.dead&&o!==dc&&o.type==='ghost'&&!ghostSolid(o)&&Math.hypot(o.x-dc.x,o.y-dc.y)<76){
+                    o.dead=1;cleared++;score+=15;chain++;}}}}
           else{ // 輕點推:俯衝氣球煞車+10,其餘推開(與實機pushR一致)
             for(const c of crises)if(Math.hypot(c.x-tx,c.y-ty)<112){
               if(c.type==='balloon'&&c.dive){c.dive=false;c.baseVy=30;c.vy=-24;diveSave++;score+=10;}
@@ -263,14 +297,14 @@ function run(strategy,seed,opts={}){
           const dist=Math.hypot(px-dx/len*proj,py-dy/len*proj);
           if(dist<28+c.r){
             if(c.type==='balloon'){if(c.dive){c.dive=false;c.baseVy=30;c.vy=18;diveSave++;score+=10;}else c.vy*=-0.6;continue;}
-            if(c.type==='ghost'&&!ghostSolid(c)){c.vx+=(shot.x2>shot.x1?90:-90);continue;} // M10霧散甩只推,凝實甩可殺
+            if(c.type==='ghost'){c.vx+=(shot.x2>shot.x1?90:-90);continue;} // M11霧甩尾只推(凝實/霧散皆然),輕點硬門
             if(sessionN<5){c.vx+=(shot.x2>shot.x1?110:-110);c.vy*=-0.45;continue;}
             if(c.type==='wall'&&!c.cracked){c.cracked=true;c.hp=1;cracked++;score+=8;c.vy=Math.min(c.vy,20);
-              if(!c.sharded){c.sharded=true;for(let i=0;i<2;i++)crises.push({x:Math.max(24,Math.min(W-24,c.x+(i?46:-46))),y:c.y-8,vy:44,vx:(i?1:-1)*26,hp:1,r:15,type:'cluster',age:0,baseVy:44});} // M10裂殼噴群聚碎片
+              if(!c.sharded){c.sharded=true;for(let i=0;i<2;i++)crises.push({x:Math.max(24,Math.min(W-24,c.x+(i?46:-46))),y:c.y-8,vy:44,vx:(i?1:-1)*26,hp:1,r:15,type:'shard',age:0,baseVy:44});} // M11裂殼噴殼片(獨立type,爆收點甩只推)
               continue;}
             if(c.type==='armor'&&armorHot(c)){c.vx+=(shot.x2>shot.x1?90:-90);c.vy=Math.min(c.vy,22);continue;} // M10過熱甩不動
             if(c.type==='armor'&&!c.cracked){c.cracked=true;c.hp=1;cracked++;score+=8;c.vy=Math.min(c.vy,24);continue;}
-            if(c.type==='cluster'){c.vy=Math.min(c.vy,22);continue;}
+            if(c.type==='cluster'||c.type==='shard'){c.vy=Math.min(c.vy,22);continue;} // M11殼片甩只推
             if(c.type==='tank'){c.vy=Math.min(c.vy,18);
               if(combo){c.hp--;if(c.hp<=0){c.dead=1;kills++;}}
               continue;}
@@ -285,10 +319,16 @@ function run(strategy,seed,opts={}){
         if(opts.human){shot={...shot,x:shot.x+(R()-.5)*96,y:shot.y+(R()-.5)*72};} // M9.1人因瞄準噪聲
         heat+=0.44*(opts.skills&&opts.skills.includes('b2')?0.7:1);
         if(heat>1){happy-=8;cool+=2.2;heat=0.4;}
-        let kills=0,balloonHit=0;
-        const damage=(c,dmg,r)=>{
-          if(c.type==='balloon'){c.dead=1;balloonHit++;happy-=8;chaos+=2;return;}
-          if(c.type==='ghost'&&!ghostSolid(c))return; // M10霧散爆穿,凝實爆可殺
+        let kills=0,citHit=0,pushCit=0;
+        const damage=(c,dmg,r,cx=shot.x,cy=shot.y)=>{
+          if(c.type==='balloon'){ // M11爆風護盾:正中心或蓄滿大爆才炸死,其餘吹開(取消俯衝,代價幸福-2+完美中斷)
+            const bd=Math.hypot(c.x-cx,c.y-cy);
+            if(opts.legacyBalloon||bd<r*0.30){c.dead=1;balloonHit++;happy-=8;chaos+=2;} // M11只有正中心炸死(實機bot蓄滿誤殺7次證據)
+            else{c.vx+=(c.x<cx?-170:170);c.vy=-75;c.dive=false;c.baseVy=30;balloonPush++;happy-=2;pushCit++;} // 吹開斷完美但不計炸傷市民
+            return;}
+          if(c.type==='ghost'){ // M11輕點硬門:爆打凝實霧只打散(轉霧散+緩速+推開),霧散爆穿,收尾必須輕點
+            if(ghostSolid(c)){c.phOff=(c.solidDur||0.95)+0.01-c.age;c.slowT=2;c.vy=Math.min(c.vy,10);dispersed++;}
+            return;}
           if(c.type==='plane'){c.vx+=(c.x<shot.x?-1:1)*130;return;}
           if(c.type==='armor'&&armorHot(c)){c.cracked=true;c.hp=1;cracked++;score+=12;return;} // M10過熱爆裂甲+12
           if((c.type==='armor'||c.type==='wall')&&!c.cracked)return;
@@ -303,18 +343,17 @@ function run(strategy,seed,opts={}){
         for(const p of props){if(!p.alive)continue;
           if(Math.hypot(p.x-shot.x,p.y-shot.y)<shot.r+p.r){p.alive=false;
             p.respawn=districtHp[4]>0?9:16;
-            if(p.type==='oil')for(const c of [...crises])if(!c.dead&&Math.hypot(c.x-p.x,c.y-p.y)<96+c.r)damage(c,2,96);
+            if(p.type==='oil')for(const c of [...crises])if(!c.dead&&Math.hypot(c.x-p.x,c.y-p.y)<96+c.r)damage(c,2,96,p.x,p.y);
             if(p.type==='water'){for(const c of crises)if(c.type==='normal'&&!c.dead&&Math.hypot(c.x-p.x,c.y-p.y)<150){c.dead=1;kills++;}
               happy=Math.min(happyCap(),happy+2);}
-            if(p.type==='elec')for(const c of [...crises])if(!c.dead&&c.type!=='balloon'&&Math.hypot(c.x-p.x,c.y-p.y)<160)damage(c,1,160);}}
-        let citHit=0;
+            if(p.type==='elec')for(const c of [...crises])if(!c.dead&&c.type!=='balloon'&&Math.hypot(c.x-p.x,c.y-p.y)<160)damage(c,1,160,p.x,p.y);}}
         for(const p of citizens){if(p.gone)continue;
           if(Math.hypot(p.x-shot.x,p.y-shot.y)<shot.r*0.82){citHit++;p.injured=6;
             const hosp=facilities[Math.min(4,Math.floor(p.x/DW))]==='hosp';
             happy-=(hosp?3:6)*(opts.skills&&opts.skills.includes('g1')?0.7:1);chaos+=1;}}
         cleared+=kills;hitCit+=citHit+balloonHit;citHit+=balloonHit;
-        if(kills>=3&&citHit===0)caps+=kills>=5?5:3; // M10完美連鎖產罐+技巧加成
-        if(kills>0&&citHit===0){if(kills>=2)chain++;
+        if(kills>=3&&citHit+pushCit===0)caps+=kills>=5?5:3; // M10完美連鎖產罐+技巧加成
+        if(kills>0&&citHit+pushCit===0){if(kills>=2)chain++;
           if(kills>=3){perfect++;ult=Math.min(3,ult+(projectsActive.includes('statue')&&perfect%2===0?2:1));
             happy=Math.min(happyCap(),happy+2+(opts.skills&&opts.skills.includes('g2')?2:0));
             if(perfect%3===0&&frenzyT<=0)frenzyT=8;}
@@ -349,13 +388,18 @@ function run(strategy,seed,opts={}){
     facilitiesArr:[...facilities],
     revengeSmashed,revengeStopped,nukeUsed:!!nukeUsed,nextCarry,caps,leaks,swipes,swipeKills,
     comboTail,taps,defuse,cracked,bossKill,fees,emptyLose,leakTypes,balloonCrash,diveSave,popMin,gratitude,
+    balloonHit,balloonPush,crashWindows,returns,dispersed,nukeTrigT,happyAtNuke,
+    silentDeath:(happy<=0&&happyHist.length&&Math.max(...happyHist.map(h=>h.happy))>40)?1:0,
     questsDone:(districtHp[2]>=60)+(price()<=1.35)+(popEnd>=13)+(perfect>=2)};
 }
 // 技巧策略工廠:可關閉單一動詞測生態位(noSwipe/noTap/noBlast)
 // M10 mode:reader=讀行為(相位/過熱/俯衝/碎片選動詞);lookup=查表(類型固定動詞不看狀態,
 // 瞄原地不抓提前量,同噪聲同熱預算同建造)——兩者勝率差=查表化破解證據
 function makeSkill(verbs={blast:true,tap:true,swipe:true},mode='reader'){
-  const reader=mode==='reader';
+  const reader=mode!=='lookup';
+  // M11背板bot:政策同讀行為,但相位用M10固定週期預測(霧2.6/凝實0.95,甲4.2/熱1.8),隨機相位下 mistime
+  const gSolid=mode==='memorizer'?c=>(c.age%2.6)<0.95:ghostSolid;
+  const aHot=mode==='memorizer'?c=>!c.cracked&&(c.age%4.2)>=2.4:armorHot;
   return ({crises,citizens,t,caps,districtHp,facilities,price,sessionN,lastBlast,heat,boss,boss2})=>{
     if(price>1.5&&caps>=REPAIR_COST)return{build:'repair'};
     if(caps>=FAC_COST&&!facilities[2])return{build:'fire',district:2};
@@ -373,7 +417,7 @@ function makeSkill(verbs={blast:true,tap:true,swipe:true},mode='reader'){
       if(lonePlane)return{swipe:true,x1:0,y1:lonePlane.y,x2:W,y2:lonePlane.y};}
     // M10讀行為:裂殼+碎片群聚蓄力爆一起收(查表bot輕點收殼漏碎片)
     if(reader&&verbs.blast&&heat<0.8){
-      const cw=crises.find(c=>c.type==='wall'&&c.cracked&&crises.some(o=>o.type==='cluster'&&Math.hypot(o.x-c.x,o.y-c.y)<95));
+      const cw=crises.find(c=>c.type==='wall'&&c.cracked&&crises.some(o=>o.type==='shard'&&Math.hypot(o.x-c.x,o.y-c.y)<95)); // M11裂殼+殼片爆一起收
       if(cw)return{x:cw.x,y:cw.y,r:82,kills:3,cit:0,type:'wall'};}
     // Boss優先:核心落地市民恐慌,蓄滿大爆打核心(副核先拆護盾)
     if(verbs.blast&&heat<0.85){
@@ -386,9 +430,9 @@ function makeSkill(verbs={blast:true,tap:true,swipe:true},mode='reader'){
       if(dive)return{tap:true,x:dive.x,y:dive.y};}
     // 輕點:霧散點拆(凝實改爆)/冷甲點拆(過熱改爆);查表bot不看相位照點,白費冷卻
     if(verbs.tap&&heat<0.62){
-      const ghost=crises.filter(c=>c.type==='ghost'&&c.y>H-175&&(!reader||!ghostSolid(c))).sort((a,b)=>b.y-a.y)[0];
+      const ghost=crises.filter(c=>c.type==='ghost'&&c.y>H-235&&(!reader||!gSolid(c))).sort((a,b)=>b.y-a.y)[0]; // M11霧散輕點收是硬門,提早處理
       if(ghost)return{tap:true,x:ghost.x+(reader?ghost.vx*0.42:0),y:ghost.y}; // 讀行為抓風向提前量
-      const armor=crises.filter(c=>c.type==='armor'&&!c.cracked&&c.y>H-165&&(!reader||!armorHot(c))).sort((a,b)=>b.y-a.y)[0];
+      const armor=crises.filter(c=>c.type==='armor'&&!c.cracked&&c.y>H-165&&(!reader||!aHot(c))).sort((a,b)=>b.y-a.y)[0];
       if(armor)return{tap:true,x:armor.x,y:armor.y};
       const crackedLow=crises.filter(c=>(c.type==='armor'||c.type==='wall')&&c.cracked&&c.y>H-170).sort((a,b)=>b.y-a.y)[0];
       if(crackedLow&&crackedLow.type==='armor')return{tap:true,x:crackedLow.x,y:crackedLow.y};
@@ -399,7 +443,7 @@ function makeSkill(verbs={blast:true,tap:true,swipe:true},mode='reader'){
       for(const c of crises){if(c.type==='balloon')continue;
         const line=crises.filter(o=>o.type!=='balloon'&&Math.abs(o.y-c.y)<44&&
           (o.hp<=1||(o.type==='wall'&&!o.cracked)||o.type==='plane')&&
-          !(reader&&o.type==='ghost'&&!ghostSolid(o))&&!(reader&&armorHot(o)));
+          !(reader&&o.type==='ghost')&&!(reader&&aHot(o))); // M11霧甩只推不計入掃排價值
         const must=line.filter(o=>o.type==='plane'||(o.type==='wall'&&!o.cracked)).length;
         const val=line.length+must*2;
         if(!bestLine||val>bestLine.val)bestLine={val,n:line.length,must,y:c.y};}
@@ -423,8 +467,8 @@ function makeSkill(verbs={blast:true,tap:true,swipe:true},mode='reader'){
       for(const o of crises)if(Math.hypot(o.x-c.x,o.y-c.y)<r+o.r){
         if(o.type==='balloon')cit+=2;
         else if(o.type==='plane')kills+=0;
-        else if(o.type==='ghost')kills+=reader&&ghostSolid(o)?1:0; // M10凝實霧爆可殺
-        else if(o.type==='armor'&&armorHot(o))kills+=reader?0.8:0; // M10過熱甲爆裂甲
+        else if(o.type==='ghost')kills+=reader&&gSolid(o)?0.35:0; // M11爆打散凝實霧=控場setup,輕點收尾
+        else if(o.type==='armor'&&aHot(o))kills+=reader?0.8:0; // M11過熱甲爆裂甲(背板bot用固定週期猜)
         else if((o.type==='armor'||o.type==='wall')&&!o.cracked)kills+=0;
         else if(o.type==='tank')kills+=r>=85?0.5:0;
         else kills+=o.hp>1?0.4:1;}
@@ -436,8 +480,8 @@ function makeSkill(verbs={blast:true,tap:true,swipe:true},mode='reader'){
       if(!best||val>best.val)best={val,x:c.x,y:c.y,r,kills,cit,type:c.type};
     }
     if(!best)return null;
-    const urgent=crises.some(c=>c.y>H-150&&c.type!=='plane'&&!(c.type==='ghost'&&!ghostSolid(c)));
-    if(best.kills<1.3&&!urgent&&best.type!=='boss'&&!(reader&&(best.type==='ghost'||best.type==='armor')&&best.kills>=0.75)){ // M10凝實霧/過熱甲單隻也值得爆
+    const urgent=crises.some(c=>c.y>H-150&&c.type!=='plane'&&c.type!=='ghost'); // M11霧爆打不死,不觸發急爆
+    if(best.kills<1.3&&!urgent&&best.type!=='boss'&&!(reader&&best.type==='armor'&&best.kills>=0.75)){ // M11過熱甲單隻值得爆,霧交輕點
       if(verbs.tap&&heat<0.62){
         const lone=crises.filter(c=>!['balloon','wall','tank','plane'].includes(c.type)&&c.y>H-145&&c.hp<=1);
         if(lone.length===1)return{tap:true,x:lone[0].x,y:lone[0].y};}
@@ -462,6 +506,7 @@ const S={
   spamSwipe:({crises})=>{const c=crises[0];return{swipe:true,x1:0,y1:c.y,x2:W,y2:c.y}},
   skill:makeSkill(),
   lookup:makeSkill({blast:true,tap:true,swipe:true},'lookup'), // M10查表bot:固定類型->動詞
+  memorizer:makeSkill({blast:true,tap:true,swipe:true},'memorizer'), // M11背板bot:固定週期預測相位
   nukeAbuse:(()=>{const inner=makeSkill();return ctx=>{ // M10核彈濫用:故意放爛等核彈才認真打
     if(!ctx.nukeUsed&&ctx.t<ctx.duration-18)return null;return inner(ctx);};})(),
   noSwipe:makeSkill({blast:true,tap:true,swipe:false}),
@@ -486,13 +531,13 @@ for(const[name,fn]of Object.entries(S)){
 // M9 動詞生態閘門:第6局(全動詞/全危機型)技巧變體對照
 {
   const gate={};
-  for(const name of['skill','lookup','nukeAbuse','noSwipe','noTap','noBlast','blastOnly','tapOnly','swipeOnly']){
-    let wins=0,score=0,popS=0,leakS=0,happyS=0,aliveS=0,leftS=0,bkS=0;const lt={};const ranks={SS:0,S:0,A:0,B:0,C:0,D:0};const N=200;
+  for(const name of['skill','lookup','memorizer','nukeAbuse','noSwipe','noTap','noBlast','blastOnly','tapOnly','swipeOnly']){
+    let wins=0,score=0,popS=0,leakS=0,happyS=0,aliveS=0,leftS=0,bkS=0,bhS=0,bpS=0,cwS=0,sdS=0;const lt={};const ranks={SS:0,S:0,A:0,B:0,C:0,D:0};const N=200;
     for(let i=0;i<N;i++){
       const r=run(S[name],7000+i*11,{sessionN:6,persuade:true,human:true,
         caps:60,facilities:['fire',null,'hosp','lamp',null]});
-      wins+=r.win;score+=r.score;popS+=r.pop;leakS+=r.leaks;happyS+=r.happy;aliveS+=r.alive;leftS+=r.left;bkS+=r.bossKill;for(const[k,v]of Object.entries(r.leakTypes))lt[k]=(lt[k]||0)+v/N;ranks[rankOf(r,6)]++;}
-    gate[name]={winRate:+(wins/N).toFixed(3),score:Math.round(score/N),pop:+(popS/N).toFixed(1),leaks:+(leakS/N).toFixed(1),happy:Math.round(happyS/N),alive:+(aliveS/N).toFixed(1),left:+(leftS/N).toFixed(1),bossKill:+(bkS/N).toFixed(2),leakTypes:Object.fromEntries(Object.entries(lt).map(([k,v])=>[k,+v.toFixed(1)])),
+      wins+=r.win;score+=r.score;popS+=r.pop;leakS+=r.leaks;happyS+=r.happy;aliveS+=r.alive;leftS+=r.left;bkS+=r.bossKill;bhS+=r.balloonHit;bpS+=r.balloonPush;cwS+=r.crashWindows;sdS+=r.silentDeath;for(const[k,v]of Object.entries(r.leakTypes))lt[k]=(lt[k]||0)+v/N;ranks[rankOf(r,6)]++;}
+    gate[name]={winRate:+(wins/N).toFixed(3),score:Math.round(score/N),pop:+(popS/N).toFixed(1),leaks:+(leakS/N).toFixed(1),happy:Math.round(happyS/N),alive:+(aliveS/N).toFixed(1),left:+(leftS/N).toFixed(1),bossKill:+(bkS/N).toFixed(2),balloonHit:+(bhS/N).toFixed(2),balloonPush:+(bpS/N).toFixed(2),crashWindows:+(cwS/N).toFixed(2),silentDeath:+(sdS/N).toFixed(3),leakTypes:Object.fromEntries(Object.entries(lt).map(([k,v])=>[k,+v.toFixed(1)])),
       ranks:Object.fromEntries(Object.entries(ranks).map(([k,v])=>[k,+(v/N).toFixed(2)]))};
     console.log('verbGate',name.padEnd(10),JSON.stringify(gate[name]));}
   out.verbGate=gate;
@@ -520,7 +565,7 @@ for(const[name,fn]of Object.entries(S)){
         swipeUse+=r.swipes;comboUse+=r.comboTail;tapUse+=r.taps;
         gr[rankOf(r,g,legend)]++;
         if(i===0){carry=r.nextCarry;durs.push(r.duration);caps=r.caps;facilities=r.facilitiesArr;pops.push(r.pop);
-          nukeCd=r.nukeUsed?2:Math.max(0,nukeCd-1); // M10核彈跨局冷卻2局(鏈路徑)
+          nukeCd=r.nukeUsed?1:Math.max(0,nukeCd-1); // M11核彈跨局冷卻1局(預測觸發+緊急出口,絕境帶0.3-0.6/局)
           prosMax.push(Math.max(...carry.pros));
           if(r.win&&g>=8)legend++;}}
       wins+=gw/150;scores.push(Math.round(gs/150));rankScores.push(Math.round(grs/150));
@@ -556,7 +601,7 @@ for(const[name,fn]of Object.entries(S)){
         caps-=Math.min(caps,upkeep);
         const r=run(S.skill,31000+chain*997+g*101,{sessionN:g,carry,persuade:true,human:true,caps,facilities,nukeCd:legacyNuke?0:nukeCd,legacyPop,legacyNuke});
         pops.push(r.pop);carry=r.nextCarry;caps=r.caps;facilities=r.facilitiesArr;games++;nukes+=r.nukeUsed;
-        nukeCd=r.nukeUsed?2:Math.max(0,nukeCd-1);}
+        nukeCd=r.nukeUsed?1:Math.max(0,nukeCd-1);}
       const mean=pops.reduce((a,b)=>a+b,0)/8;
       const std=Math.sqrt(pops.reduce((a,b)=>a+(b-mean)**2,0)/8);
       cvs.push(mean?std/mean:0);popMeans.push(mean);
@@ -592,12 +637,31 @@ for(const[name,fn]of Object.entries(S)){
       for(let i=0;i<80;i++){const r=run(fn,61000+i*13+g*101,{sessionN:g,carry,persuade:true,human:true,caps,projects,projectsActive,facilities,nukeCd});
         gw+=r.win;pops+=r.pop/80;
         if(i===0){carry=r.nextCarry;caps=r.caps;facilities=r.facilitiesArr;fees+=r.fees;
-          nukeCd=r.nukeUsed?2:Math.max(0,nukeCd-1);}}
+          nukeCd=r.nukeUsed?1:Math.max(0,nukeCd-1);}}
       wins+=gw/80;}
     const winRate=+(wins/8).toFixed(3);
     return{winRate,capsEnd:caps,feesTotal:fees,popAvg:+(pops/8).toFixed(1),
       composite:+(winRate*100+caps*0.05).toFixed(1)};};
   out.econ={manager:econChain('manager'),hoard:econChain('hoard'),splurge:econChain('splurge')};
   console.log('econ',JSON.stringify(out.econ));
+}
+// M11場景量測:回城pop5->>=9新舊對照/氣球護盾新舊對照/崩盤窗無聲速死對照(同種子)
+{
+  const scen=(opts,N=200)=>{let wins=0,popS=0,pop9=0,bh=0,bp=0,cw=0,sd=0,ret=0,nuke=0;
+    for(let i=0;i<N;i++){const r=run(S.skill,7000+i*11,{sessionN:6,persuade:true,human:true,
+      caps:60,facilities:['fire',null,'hosp','lamp',null],...opts});
+      wins+=r.win;popS+=r.pop;pop9+=r.pop>=9;bh+=r.balloonHit;bp+=r.balloonPush;
+      cw+=r.crashWindows;sd+=r.silentDeath;ret+=r.returns;nuke+=r.nukeUsed;}
+    return{winRate:+(wins/N).toFixed(3),popMean:+(popS/N).toFixed(1),fracPop9:+(pop9/N).toFixed(2),
+      balloonHit:+(bh/N).toFixed(2),balloonPush:+(bp/N).toFixed(2),crashWindows:+(cw/N).toFixed(2),
+      silentDeath:+(sd/N).toFixed(3),returns:+(ret/N).toFixed(1),nukeRate:+(nuke/N).toFixed(3)};};
+  const retCarry={hp:[80,80,82,80,80],pros:[0,0,0,0,0],grudge:[]}; // M11市場已修(物價約x1.32)起點pop5幸福36:舊制幸福>40擋回城,新制>26放行
+  out.returnTest={m11:scen({startPop:5,startHappy:36,caps:40,carry:retCarry}),
+    legacy:scen({startPop:5,startHappy:36,caps:40,carry:retCarry,legacyReturn:true})};
+  out.balloonAB={m11:scen({}),legacy:scen({legacyBalloon:true})};
+  out.crashAB={m11:scen({}),legacy:scen({legacyCrash:true})};
+  console.log('returnTest',JSON.stringify(out.returnTest));
+  console.log('balloonAB',JSON.stringify(out.balloonAB));
+  console.log('crashAB',JSON.stringify(out.crashAB));
 }
 if(process.argv.includes('--json'))console.log(JSON.stringify(out));

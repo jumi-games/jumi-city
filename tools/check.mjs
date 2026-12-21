@@ -77,7 +77,7 @@ assert.ok(sim.chainIdle.winRate<=0.02,'M6 chain idle must lose');
 assert.deepEqual(sim.chainSkill.durations,[90,75,60,60,60,60,60,60],'M7 chain 8 games durations');
 assert.ok(sim.revengeSkill.stopped>=0.9&&sim.revengeSkill.smashed<=0.1,'persuasion must stop revenge');
 assert.ok(sim.revengeIdle.marketHp<20,'ignored grudge must really smash market');
-assert.ok(sim.chainSkill.nukeRate>0&&sim.chainSkill.nukeRate<=0.45,'M10 nuke rescue must be rare (target <=0.35 chain approx), got '+sim.chainSkill.nukeRate);
+assert.ok(sim.chainSkill.nukeRate>=0.3&&sim.chainSkill.nukeRate<=0.65,'M11 nuke predictive trigger in desperation band 0.3-0.6 approx, got '+sim.chainSkill.nukeRate);
 // M6 文字量門檻:結算+委託可見文字砍 >=60%(M5 基準 508 字)
 const tlOut = execFileSync(process.execPath,
   [new URL('./text-load.mjs', import.meta.url).pathname], { encoding: 'utf8' });
@@ -118,7 +118,7 @@ for (const marker of ['happyCap','WIN_POP','空城下台',"'wall'","'plane'","'c
 const vg=sim.verbGate;
 assert.ok(vg.skill.winRate>=0.4,'M9 verbGate skill must win often: '+vg.skill.winRate);
 assert.ok(vg.noSwipe.winRate<=0.45,'M9 noSwipe must mostly lose (wall/plane ecology): '+vg.noSwipe.winRate);
-assert.ok(vg.noTap.winRate<=vg.skill.winRate+0.08,'M10 noTap may cover via blast on solid/hot phases but must not dominate reader: '+vg.noTap.winRate+' vs '+vg.skill.winRate);
+assert.ok(vg.noTap.winRate<=vg.skill.winRate-0.15,'M11 tap hard gate: noTap must clearly lose to reader (ghost blast only disperses): '+vg.noTap.winRate+' vs '+vg.skill.winRate);
 assert.ok(vg.noBlast.winRate<=0.15,'M9 noBlast must lose (cluster/tank/boss ecology): '+vg.noBlast.winRate);
 assert.ok(vg.tapOnly.winRate<=0.02&&vg.swipeOnly.winRate<=0.02,'M9 single-verb degenerate must lose');
 assert.ok(vg.noSwipe.winRate<vg.skill.winRate&&vg.noBlast.winRate<vg.skill.winRate&&vg.blastOnly.winRate<vg.skill.winRate,
@@ -135,7 +135,7 @@ assert.ok(html.includes("dc.type==='wall'&&!dc.cracked"),'cracked wall must be t
 // M9.1 閘門:評級實機校準(par表同步/SS逐局不氾濫/後段S可達/審者小項回歸)
 {
   const simSrc=fs.readFileSync(new URL('./sim-blast.mjs',import.meta.url),'utf8');
-  const par='S_PAR=[2750,1800,2050,2100,1600,1650,1700,1750]';
+  const par='S_PAR=[2500,2050,2000,2000,1550,1650,1550,1500]';
   assert.ok(html.includes(par)&&simSrc.includes(par),'M9.1 S_PAR must match index/sim verbatim');
   assert.ok(html.includes('sThr*1.22&&qualitySS(G.stats)&&G.stats.bossKill>0'),
     'M10 SS needs par x1.22 + quality gate + bossKill');
@@ -163,9 +163,8 @@ assert.ok(sim.popSmooth.cv<sim.popLegacy.cv*0.85,
   'M10 population CV must drop vs legacy: '+sim.popSmooth.cv+' vs '+sim.popLegacy.cv);
 assert.ok(sim.popSmooth.absChange<sim.popLegacy.absChange,
   'M10 pop abs change between games must drop: '+sim.popSmooth.absChange+' vs '+sim.popLegacy.absChange);
-assert.ok(sim.popSmooth.nukeRate<=0.45&&sim.popSmooth.nukeRate<sim.nukeLegacyChain.nukeRate*0.65,
-  'M10 true-chain nuke rate must halve vs legacy: '+sim.popSmooth.nukeRate+' vs '+sim.nukeLegacyChain.nukeRate);
-assert.ok(sim.popSmooth.nukeRate>0.05,'M10 nuke exit must still exist: '+sim.popSmooth.nukeRate);
+assert.ok(sim.popSmooth.nukeRate>=0.3&&sim.popSmooth.nukeRate<=0.62&&sim.popSmooth.nukeRate<sim.nukeLegacyChain.nukeRate*0.8,
+  'M11 predictive nuke in desperation band 0.3-0.6 and below legacy spam: '+sim.popSmooth.nukeRate+' vs '+sim.nukeLegacyChain.nukeRate);
 assert.ok(sim.econ.manager.composite>sim.econ.hoard.composite+5&&sim.econ.manager.composite>sim.econ.splurge.composite+5,
   'M10 manager must beat hoard and splurge: '+JSON.stringify(sim.econ));
 assert.ok(sim.econ.hoard.winRate<sim.econ.manager.winRate&&sim.econ.splurge.winRate<sim.econ.manager.winRate,
@@ -174,10 +173,41 @@ assert.ok(sim.econ.hoard.winRate<sim.econ.manager.winRate&&sim.econ.splurge.winR
 assert.ok(html.includes('G.caps-=fee;G.stats.fees+=fee; // M10囤積稅'),'hoard fee deduction must not be swallowed by line comment');
 assert.ok(!/\/\/[^\n]*(G\.caps[-+]=|G\.stats\.[a-zA-Z]+\+\+)/.test(html),'no state mutation inside line comments (M9 plane/M10 hoard class)');
 assert.ok(html.includes('G.leakTimes.push(G.t);G.chain=0; // M10審修'),'plane leak must count in leakTimes (nuke trigger)');
-for(const teach of ['裝甲:冷甲輕點拆,燒紅改用爆!','霧:半透明輕點,青圈凝實用爆!','護殼:甩尾敲裂,碎片蓄力爆收!','氣球:紅圈俯衝輕點煞車,落地+4!'])
+for(const teach of ['裝甲:冷甲輕點拆,燒紅改用爆!','霧:爆打散,半透明輕點收!','護殼:甩尾敲裂,殼片蓄力爆收!','氣球:紅圈俯衝輕點煞車,落地+4!'])
   assert.ok(html.includes(teach),'M10 teach must fit 390px msg row: '+teach);
 console.log('M10 gates: reader',vg.skill.winRate,'lookup',vg.lookup.winRate,'nukeAbuse',vg.nukeAbuse.winRate,
   'popCV',sim.popSmooth.cv,'vs legacy',sim.popLegacy.cv,'nukeTrue',sim.popSmooth.nukeRate,'vs legacy',sim.nukeLegacyChain.nukeRate,
   'econ',JSON.stringify(sim.econ));
-console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9+M10 systems, emoji retired, no secret, sim+text thresholds)');
+// M11 閘門:預測核彈/回城/殼片/氣球護盾/崩盤窗/相位隨機/輕點硬門
+for (const marker of ['shard','殼片','balloonPush','crashT','phPeriod','phaseOf','lastActionT','想回家','耐心條','幸福崩盤','爆風護盾','霧散連鎖','nukePredictive'])
+  assert.ok(html.includes(marker),'missing M11 system: '+marker);
+assert.ok(vg.skill.winRate-vg.memorizer.winRate>=0.08,
+  'M11 memorizer (fixed M10 phase) must clearly lose to reader: reader '+vg.skill.winRate+' memorizer '+vg.memorizer.winRate);
+assert.ok(sim.returnTest.m11.popMean>=9&&sim.returnTest.m11.fracPop9>=0.5,
+  'M11 return migration pop5->>=9: '+JSON.stringify(sim.returnTest.m11));
+assert.ok(sim.returnTest.m11.popMean>sim.returnTest.legacy.popMean+3,
+  'M11 return must beat legacy gate: '+sim.returnTest.m11.popMean+' vs '+sim.returnTest.legacy.popMean);
+assert.ok(sim.balloonAB.m11.balloonHit<sim.balloonAB.legacy.balloonHit*0.4,
+  'M11 balloon shield must cut balloonHit: '+sim.balloonAB.m11.balloonHit+' vs legacy '+sim.balloonAB.legacy.balloonHit);
+assert.ok(sim.balloonAB.m11.balloonPush>0.5,'M11 balloon push cost path must fire: '+sim.balloonAB.m11.balloonPush);
+assert.ok(sim.crashAB.m11.crashWindows>=0.3&&sim.crashAB.m11.crashWindows<=1.2,
+  'M11 crash window must fire but not constantly: '+sim.crashAB.m11.crashWindows);
+assert.ok(sim.crashAB.m11.winRate>=sim.crashAB.legacy.winRate&&sim.crashAB.m11.silentDeath<=sim.crashAB.legacy.silentDeath+0.01,
+  'M11 crash window must not hurt: win '+sim.crashAB.m11.winRate+' vs '+sim.crashAB.legacy.winRate+
+  ' silentDeath '+sim.crashAB.m11.silentDeath+' vs '+sim.crashAB.legacy.silentDeath);
+assert.ok((vg.skill.leakTypes.shard||0)<(vg.lookup.leakTypes.shard||0),
+  'M11 shard verb: reader must leak fewer shards than lookup');
+assert.ok(vg.noTap.leakTypes.ghost>vg.skill.leakTypes.ghost*2,
+  'M11 tap hard gate evidence: noTap ghost leaks '+vg.noTap.leakTypes.ghost+' vs reader '+vg.skill.leakTypes.ghost);
+{ // 註解吞狀態閘門擴到 sim(歷史 bug 類:M9飛機/M10囤積費/M11 sim 兩次中招)
+  const simSrc=fs.readFileSync(new URL('./sim-blast.mjs',import.meta.url),'utf8');
+  assert.ok(!new RegExp('//[^\\n]*(G\\.caps[-+]=|happy[-+]=|caps[-+]=|c\\.dead=)').test(simSrc),
+    'no state mutation inside line comments in sim');
+  assert.ok(simSrc.includes('S_PAR=[2500,2050,2000,2000,1550,1650,1550,1500]'),'M11 S_PAR in sim verbatim');
+}
+console.log('M11 gates: reader',vg.skill.winRate,'memorizer',vg.memorizer.winRate,'noTap',vg.noTap.winRate,
+  'nukeTrue',sim.popSmooth.nukeRate,'return',JSON.stringify(sim.returnTest),
+  'balloonHit',sim.balloonAB.m11.balloonHit,'vs legacy',sim.balloonAB.legacy.balloonHit,
+  'crashWin',sim.crashAB.m11.crashWindows,'silent',sim.crashAB.m11.silentDeath,'vs',sim.crashAB.legacy.silentDeath);
+console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9+M10+M11 systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

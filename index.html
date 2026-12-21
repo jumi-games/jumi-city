@@ -4,7 +4,7 @@
 <meta name="description" content="按住蓄力、放開引爆。活市民有作息會記仇、市場被砸物價漲到市民離城、蓋消防站永久改變城市——90 秒守住貓城。">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{user-select:none;-webkit-user-select:none;margin:0;background:#14101f;color:#fff;font-family:system-ui,"Noto Sans TC",sans-serif;overflow:hidden}
+body{user-select:none;-webkit-user-select:none;margin:0;background:#14101f;color:#fff;font-family:system-ui,"Noto Sans TC",sans-serif;overflow-x:hidden}
 #wrap{max-width:480px;margin:0 auto;height:100dvh;display:flex;flex-direction:column}
 #hud{display:flex;gap:6px;padding:7px 8px 1px;font-size:13px;font-weight:800;align-items:center}
 #hud2{display:flex;gap:4px;padding:2px 8px 0;font-size:10.5px;font-weight:700;align-items:center;color:#cfc2f5}
@@ -41,6 +41,21 @@ button:disabled{opacity:.38;cursor:default}
 .facBtns button.built{background:#ffcf3f;color:#241a3d}
 .facBtns button.repair{background:#2e6b4f;color:#d8ffe9}
 #buildBtn{position:fixed;right:12px;bottom:104px;z-index:5;background:#2e6b4f;color:#fff;border-radius:99px;padding:10px 14px;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+#m4{max-width:480px;margin:0 auto;padding:10px 10px 26px;background:#191233}
+#m4 h2{margin:4px 0 8px;font-size:18px}
+#m4 .bar{background:#2e2448;border-radius:12px;padding:8px 10px;font-size:12.5px;line-height:1.65;font-weight:700;color:#e8defc;overflow-wrap:anywhere}
+#m4 .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#m4 input,#m4 select{min-width:0;flex:1;background:#241a3d;color:#fff;border:1px solid #4a3a75;border-radius:10px;padding:10px;font-size:14px}
+#m4 input[type=number]{flex:0 0 74px}
+#m4 button{padding:10px 13px;font-size:14px;border-radius:11px}
+#m4 .sub{background:#453372;color:#fff}
+#m4 .danger{background:#ff5d8f;color:#fff}
+#m4Status,#m4Result{margin-top:8px;font-size:13px;line-height:1.5;color:#ffe9a8;overflow-wrap:anywhere}
+#m4List{margin-top:8px;display:grid;gap:7px}
+.m4card{background:#241a3d;border:1px solid #453372;border-radius:12px;padding:9px 10px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.m4card .row{margin-top:6px}
+.m4tag{display:inline-block;background:#2e6b8a;border-radius:99px;padding:1px 7px;font-size:11px;font-weight:800}
+.m4tag.human{background:#8a5a2e}
 #ultBtn{display:none;position:fixed;right:12px;bottom:154px;z-index:5;background:#ff5d8f;color:#fff;border-radius:99px;padding:12px 16px;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
 </style></head><body>
 <div id="wrap">
@@ -63,6 +78,25 @@ button:disabled{opacity:.38;cursor:default}
  <button id="buildBtn">蓋設施</button>
  <button id="ultBtn">焗米大招!</button>
 </div>
+<section id="m4">
+ <h2>全網貓城・真市民在場</h2>
+ <div class="bar" id="m4Bar">全網結算載入中…連不上就照玩單機。</div>
+ <div class="row">
+  <input id="m4Name" maxlength="24" placeholder="取個市民名字(不填照玩單機)" autocomplete="off">
+  <button id="m4Claim">入城</button>
+ </div>
+ <div id="m4Status">還沒入城:先取名字按入城,真市民會出現在上面的城市裡。</div>
+ <div class="row">
+  <select id="m4Target" aria-label="挑戰對象"><option value="">選在場市民下戰書</option></select>
+  <input id="m4Stake" type="number" min="1" max="20" value="5" aria-label="押注罐頭">
+ </div>
+ <div class="row">
+  <select id="m4Taunt" aria-label="嗆聲"></select>
+  <button id="m4Challenge" class="danger">下戰書</button>
+ </div>
+ <div id="m4Result"></div>
+ <div id="m4List"></div>
+</section>
 <div class="overlay" id="startOv"><div class="card">
  <h1>焗米貓城<br>市長大爆炸</h1>
  <p id="cityLine">危機從天上掉下來了！</p>
@@ -961,7 +995,7 @@ function drawCitizen(p,light){
   ctx.moveTo(p.x-4,hy-6);ctx.lineTo(p.x+4,hy+2);
   ctx.moveTo(p.x+4,hy-6);ctx.lineTo(p.x-4,hy+2);ctx.stroke();}
  // 委託標記:金色驚嘆號閃爍
- if(G.quests&&G.quests.some(q=>q.citizen===p.name&&!q.done&&!q.failed&&G.t>=q.at)){
+ if(!p.remote&&G.quests&&G.quests.some(q=>q.citizen===p.name&&!q.done&&!q.failed&&G.t>=q.at)){
   const pu=1+Math.sin(performance.now()/220)*0.18;
   ctx.save();ctx.translate(p.x+13,hy-4);ctx.scale(pu,pu);
   ctx.fillStyle='#ffcf3f';ctx.beginPath();ctx.arc(0,0,8,0,6.28);ctx.fill();
@@ -972,8 +1006,20 @@ function drawCitizen(p,light){
   const nm=p.name,tw2=ctx.measureText(nm).width+7;
   ctx.fillStyle='rgba(90,58,16,.88)';rr(p.x+13-tw2/2,hy-24,tw2,12,6);ctx.fill();
   ctx.fillStyle='#ffe9a8';ctx.fillText(nm,p.x+13,hy-15);}
+ // 真市民:名字牌常駐,agent 掛 AI 小牌、真人不同色
+ if(p.remote){
+  ctx.font='bold 10px system-ui';
+  const label=p.name+(p.cans!=null?' '+p.cans+'罐':'');
+  const tw=ctx.measureText(label).width+34;
+  const bx=clamp(p.x-tw/2,3,W-tw-3);
+  const py=y-74*s;
+  ctx.fillStyle=p.kind==='agent'?'rgba(20,70,95,.94)':'rgba(110,66,24,.94)';
+  rr(bx,py,tw,15,7);ctx.fill();
+  ctx.fillStyle=p.kind==='agent'?'#7bf1ff':'#ffd76b';
+  ctx.fillText(p.kind==='agent'?'AI':'真人',bx+15,py+11);
+  ctx.fillStyle='#fff';ctx.fillText(label,bx+30+(tw-30)/2,py+11);}
  // 名字:有事時顯示(氣泡/受傷/離城/記仇感恩)
- if(p.bubbleT>0||injured||p.leaving||p.heart!==0){
+ if(!p.remote&&(p.bubbleT>0||injured||p.leaving||p.heart!==0)){
   ctx.font='bold 9.5px system-ui';
   const label=p.name+(p.heart>0?' +'+p.heart:p.heart<0?' '+p.heart:'');
   ctx.fillStyle='rgba(16,10,30,.72)';
@@ -1175,6 +1221,7 @@ function draw(){
  // 市民依 lane 由遠到近(畫在貓前面,名字泡泡不被擋)
  const sorted=[...G.citizens].filter(p=>!p.gone).sort((a,b)=>a.lane-b.lane);
  for(const p of sorted)drawCitizen(p,light);
+ for(const p of remoteCitizens())drawCitizen(p,light);
  for(const cop of G.cops)drawCop(cop,light);
  for(const c of G.crises)drawCrisis(c,light);
  if(G.boss&&!G.boss.dead){const b=G.boss;
@@ -1345,6 +1392,165 @@ $('shareBtn').onclick=async()=>{const text='焗米戰書:我守貓城拿了 '+(G
 $('bestLine').textContent='今日天氣 '+weather.name+'｜台北時間 '+String(Math.floor(START_HOUR)).padStart(2,'0')+':'+String(Math.floor((START_HOUR%1)*60)).padStart(2,'0')+' 進城｜最佳分數 '+(localStorage.getItem('city_best')||0)+'｜罐蓋 '+(localStorage.getItem('city_caps')||0);
 fetch('/api/city').then(r=>r.json()).then(d=>{if(d&&d.ok)
  $('cityLine').textContent='全網城市幸福 '+Math.round(d.happiness??d.city?.happiness??0)+',金庫池 '+(d.vault?.pool??d.pool??'?')+' 罐。危機從天上掉下來了!';}).catch(()=>{});
+
+// ---- M4 全網多人:真市民進世界 / claim / 戰書 / 全網結算(失敗降級單機) ----
+const CITY_API='https://jumi-games.pages.dev/api/city';
+const TAUNTS=['敢不敢來?輸了請罐頭!','你的罐頭在抖了','焗米看著你,別逃','來啊,市長寶座借你坐','輸了傳給下一個,贏了你當擂主','我押罐頭,你押膽量'];
+let cityState=null,cityOnline=false;
+const m4Name=()=>localStorage.getItem('city_m4_name')||'';
+const m4Key=()=>localStorage.getItem('city_m4_key')||'';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dash=v=>v==null||v===''?'—':v;
+function hashStr(s){let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;return h;}
+const DISTRICT_ALIAS={residential:0,home:0,housing:0,vault:1,market:2,nightmarket:3,night_market:3,arena:3,harbor:4,port:4,
+ '住宅區':0,'金庫':1,'市場':2,'夜市':3,'港邊':4,'擂台':3};
+function districtIdx(d,name){
+ if(typeof d==='number'&&d>=0&&d<5)return d;
+ if(d!=null&&DISTRICT_ALIAS[String(d).toLowerCase()]!=null)return DISTRICT_ALIAS[String(d).toLowerCase()];
+ return hashStr(name)%5;}
+const REMOTE_CLOTH={agent:['#1f7a8c','#2e6bd6','#6b4dd6','#1f9e8a'],human:['#e8873c','#d6547a','#e8b83c','#c94d4d']};
+const REMOTE_HAIR=['bun','long','spiky','cap','bald'];
+function remoteCitizens(){
+ const list=cityState&&Array.isArray(cityState.citizens_present)?cityState.citizens_present:[];
+ const perDist={};
+ return list.slice(0,30).map(c=>{
+  const name=String(c.name||'無名市民'),kind=c.kind==='agent'?'agent':'human';
+  const di=districtIdx(c.district,name),slot=perDist[di]=(perDist[di]||0)+1;
+  const h=hashStr(name),dw=W/5;
+  const baseX=di*dw+dw/2+((slot%3)-1)*dw*0.26+((h%17)-8);
+  return{name,kind,remote:true,cans:c.cans??null,
+   x:clamp(baseX+Math.sin(performance.now()/1400+h)*7,16,W-16),
+   lane:0.58+((h>>3)%38)/100,dir:Math.sin(performance.now()/1400+h)>0?1:-1,
+   walkPh:performance.now()/180+h,moving:true,state:'work',mood:0,heart:0,
+   hurt:0,injured:0,gone:false,leaving:false,bubble:'',bubbleT:0,
+   cloth:REMOTE_CLOTH[kind][h%4],hair:REMOTE_HAIR[h%5],skin:'#f2c49b'};});
+}
+function champText(ch){
+ if(!ch)return'—';if(typeof ch==='string')return ch;
+ const parts=[];if(ch.human)parts.push('真人 '+ch.human);if(ch.agent)parts.push('AI '+ch.agent);
+ if(ch.name)parts.push(ch.name);return parts.length?parts.join(' / '):'—';}
+function blackoutText(v){
+ if(!v)return'正常供電';
+ const t=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v);
+ if(!isFinite(t))return String(v);
+ if(t<=Date.now())return'正常供電';
+ return'停電到 '+new Date(t).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false});}
+function tauntText(t){
+ if(typeof t==='number')return TAUNTS[t]||('嗆聲 #'+t);
+ if(t!=null&&/^\d+$/.test(String(t)))return TAUNTS[+t]||String(t);
+ return t?String(t):'—';}
+function renderCity(){
+ const d=cityState,st=d&&d.settlement_today?d.settlement_today:{};
+ $('m4Bar').innerHTML=cityOnline?
+  '今日進城 '+dash(st.entered_today)+' 人｜AI 市民 '+dash(st.agents_today)+
+  '｜戰書結算 '+dash(st.challenges_settled_today)+' 場｜事件 '+dash(st.events_today)+
+  '<br>全網幸福 '+dash(d.happiness==null?null:Math.round(d.happiness))+
+  '｜稅收 '+dash(d.tax_cans)+' 罐｜'+esc(blackoutText(d.blackout_until))+
+  '｜擂主 '+esc(champText(d.champ))+
+  '<br>現在在場 '+((d.citizens_present||[]).length)+' 位真市民(畫在上面城市裡)'
+  :'全網連不上,先照玩單機;連回來真市民會自己走進城市。';
+ // 挑戰對象選單(保留已選)
+ const sel=$('m4Target'),prev=sel.value,me=m4Name();
+ const present=(d&&d.citizens_present)||[];
+ sel.innerHTML='<option value="">選在場市民下戰書</option>'+present
+  .filter(c=>c.name&&c.name!==me)
+  .map(c=>'<option value="'+esc(c.name)+'">'+esc(c.name)+(c.kind==='agent'?' (AI)':' (真人)')+
+   (c.cans!=null?' '+esc(c.cans)+'罐':'')+'</option>').join('');
+ if([...sel.options].some(o=>o.value===prev))sel.value=prev;
+ // 戰書列表
+ const open=(d&&d.challenges_open)||[],list=$('m4List');list.innerHTML='';
+ if(!open.length){list.innerHTML='<div class="m4card">目前沒有公開戰書。選一位在場市民,押 1-20 罐下第一封!</div>';return;}
+ for(const ch of open){
+  const mine=me&&ch.to===me,card=document.createElement('div');card.className='m4card';
+  const exp=ch.expires_at?'｜到期 '+new Date((ch.expires_at<1e12?ch.expires_at*1000:ch.expires_at))
+   .toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false}):'';
+  card.innerHTML='<b>'+esc(ch.from)+'</b> 向 <b>'+esc(ch.to)+'</b> 下戰書,押 <b>'+esc(dash(ch.stake))+
+   ' 罐</b>'+esc(exp)+'<br>「'+esc(tauntText(ch.taunt))+'」'+(mine?' <span class="m4tag human">給你的!</span>':'');
+  if(mine){const row=document.createElement('div');row.className='row';
+   const ok=document.createElement('button');ok.className='danger';ok.textContent='接受戰書';
+   ok.onclick=()=>challengeReply('challenge_accept',ch.id);
+   const no=document.createElement('button');no.className='sub';no.textContent='拒絕';
+   no.onclick=()=>challengeReply('challenge_decline',ch.id);
+   row.append(ok,no);card.appendChild(row);}
+  list.appendChild(card);}}
+function m4Say(s){$('m4Status').textContent=s;}
+function m4Result(s){$('m4Result').textContent=s;}
+function humanError(e,fallback){
+ const raw=String((e&&(e.message||e.error||e.code))||e||'');
+ if(/taken|exists|conflict|409/i.test(raw))return'這個名字被別人先用了,換一個名字試試。';
+ if(/key|unauthor|403|401/i.test(raw))return'市民身分對不上(可能換了裝置),換個名字重新入城。';
+ if(/stake|insufficient|cans|balance/i.test(raw))return'罐頭不夠押這麼多,押少一點(1-20)。';
+ if(/not.*present|offline|absent/i.test(raw))return'對方現在不在場,等他進城或換一位。';
+ if(/expired/i.test(raw))return'這封戰書已經過期了。';
+ if(/network|fetch|failed/i.test(raw))return'連不上全網城市,先照玩單機,稍後再試。';
+ return raw&&raw.length<90?raw:fallback;}
+async function cityPost(body){
+ const r=await fetch(CITY_API,{method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify({kind:'human',
+   idempotency_key:(crypto.randomUUID?crypto.randomUUID():'m4-'+Date.now()+'-'+Math.random().toString(36).slice(2)),
+   ...body})});
+ let d=null;try{d=await r.json();}catch(e){}
+ if(!r.ok||(d&&d.ok===false))throw new Error((d&&(d.error||d.message||d.code))||('HTTP '+r.status));
+ return d||{};}
+async function fetchCity(){
+ try{const r=await fetch(CITY_API);if(!r.ok)throw new Error('HTTP '+r.status);
+  cityState=await r.json();cityOnline=true;}
+ catch(e){cityOnline=false;}
+ renderCity();
+ if(G&&(G.over||$('startOv').style.display!=='none'))draw();}
+async function enterCity(quiet){
+ if(!m4Name())return;
+ try{await cityPost({action:'enter',name:m4Name(),citizen_key:m4Key()||undefined});
+  if(!quiet)m4Say('你以「'+m4Name()+'」在貓城裡了,其他市民看得到你。');}
+ catch(e){if(!quiet)m4Say(humanError(e,'入城失敗,先照玩單機。'));}}
+async function heartbeat(){
+ if(!m4Name()||!m4Key())return;
+ try{await cityPost({action:'heartbeat',name:m4Name(),citizen_key:m4Key()});}catch(e){}}
+$('m4Taunt').innerHTML=TAUNTS.map((t,i)=>'<option value="'+i+'">'+esc(t)+'</option>').join('');
+if(m4Name()){$('m4Name').value=m4Name();
+ m4Say('歡迎回來,「'+m4Name()+'」。正在進城…');}
+$('m4Claim').onclick=async()=>{
+ const name=$('m4Name').value.trim();
+ if(!name){m4Say('先取個名字;不想取也沒關係,上面照玩單機。');return;}
+ $('m4Claim').disabled=true;
+ try{
+  if(name!==m4Name()||!m4Key()){
+   const d=await cityPost({action:'claim',name});
+   const key=d.citizen_key||(d.citizen&&d.citizen.citizen_key);
+   if(key)localStorage.setItem('city_m4_key',key);
+   localStorage.setItem('city_m4_name',name);}
+  await enterCity(false);await fetchCity();
+ }catch(e){m4Say(humanError(e,'入城失敗,先照玩單機。'));}
+ $('m4Claim').disabled=false;};
+$('m4Challenge').onclick=async()=>{
+ if(!m4Name()||!m4Key()){m4Result('先在上面取名字入城,才能下戰書。');return;}
+ const target=$('m4Target').value;
+ const stake=clamp(Math.round(+$('m4Stake').value||0),1,20);
+ $('m4Stake').value=stake;
+ if(!target){m4Result('先選一位在場市民當對手。');return;}
+ $('m4Challenge').disabled=true;
+ try{const d=await cityPost({action:'challenge',name:m4Name(),citizen_key:m4Key(),
+   target,stake,taunt:+$('m4Taunt').value});
+  m4Result('戰書送出!你向 '+target+' 押 '+stake+' 罐:「'+TAUNTS[+$('m4Taunt').value]+'」等他接受結算。'+
+   (d.message?' '+d.message:''));await fetchCity();}
+ catch(e){m4Result(humanError(e,'戰書沒送出去,稍後再試。'));}
+ $('m4Challenge').disabled=false;};
+async function challengeReply(action,id){
+ try{const d=await cityPost({action,name:m4Name(),citizen_key:m4Key(),challenge_id:id});
+  const bits=[];
+  if(d.winner)bits.push('贏家:'+d.winner);
+  if(d.result)bits.push(String(d.result));
+  if(d.message)bits.push(String(d.message));
+  if(d.cans!=null)bits.push('你現在 '+d.cans+' 罐');
+  m4Result((action==='challenge_accept'?'你接受了戰書!':'你拒絕了這封戰書。')+
+   (bits.length?' '+bits.join('｜'):' 結算結果等全網更新。'));
+  await fetchCity();}
+ catch(e){m4Result(humanError(e,'回覆戰書失敗,稍後再試。'));}}
+fetchCity();
+setInterval(fetchCity,15000);
+if(m4Name()&&m4Key())enterCity(true);
+setInterval(heartbeat,60000);
+
 resize();G=applySkills(newGame());G.quests=makeQuests(G.citizens);updateQuestBar();updateHud(hourOf(),priceOf());draw();refreshBookLine();
 if(QS.has('auto')){ // QA 截圖用:自動開局並蓄力一發
  start();

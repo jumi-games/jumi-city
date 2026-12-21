@@ -539,7 +539,7 @@ last_event_id =?, updated_at =?
 WHERE id = 1 AND version =?; --? = 讀取當下的 version
 ```
 
-- 影響列數 = 1：成功。= 0：有人搶先更新 → 重讀投影、重新 apply 本事件、重試（上限 3 次，間隔抖動退避）；仍失敗回 `409 VERSION_CONFLICT` 並附最新 `city_version`，client 重新同步後由使用者決定是否再試。**事件本身已寫入時不可因投影衝突而遺失**：實作以 D1 `batch()` 把「INSERT 事件＋條件 UPDATE 投影＋INSERT 冪等鍵」綁同一交易；batch 失敗整筆回滾，client 以同冪等鍵安全重試。
+- 影響列數 = 1：成功。= 0：有人搶先更新 → 重讀投影、重新 apply 本事件、重試（上限 3 次，間隔抖動退避）；仍失敗回 `409 VERSION_CONFLICT` 並附最新 `city_version`，client 重新同步後由使用者決定是否再試。**注意（2026-12-22 外部審修正）**：條件 UPDATE 影響 0 列不是 SQL 錯誤，單靠 batch 不會自動回滾——版本檢查必須做成令整批失敗的條件（見 §2.4），並以整合測試證明事件/冪等/投影全回滾；adapter 已結算而 batch 失敗時寫 outbox 補償，不准遺失。
 - 讀路徑不加鎖；`version` 同時是 ETag 與 client 同步游標。
 
 ### 7.2 典型競態與裁決

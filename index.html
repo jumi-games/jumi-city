@@ -24,7 +24,7 @@ canvas{flex:1;width:100%;touch-action:none;display:block}
  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 button{background:#ffcf3f;border:0;border-radius:14px;padding:12px 18px;font-weight:900;font-size:16px;cursor:pointer;color:#241a3d}
 button:disabled{opacity:.38;cursor:default}
-.overlay{position:fixed;inset:0;background:rgba(10,6,20,.88);display:flex;align-items:center;justify-content:center;z-index:9;padding:14px;overflow-y:auto}
+.overlay{position:fixed;inset:0 0 auto 0;max-height:100dvh;background:rgba(10,6,20,.88);display:flex;align-items:center;justify-content:center;z-index:9;padding:14px;overflow-y:auto}
 .card{background:#241a3d;border-radius:20px;padding:18px;max-width:440px;width:100%;text-align:center;box-shadow:0 20px 60px #000;max-height:94dvh;overflow-y:auto}
 .card h1{margin:0 0 6px;font-size:27px}.card p{line-height:1.55;color:#e8defc}
 .choices{display:grid;gap:9px;margin-top:12px}
@@ -78,7 +78,7 @@ button:disabled{opacity:.38;cursor:default}
  <button id="buildBtn">蓋設施</button>
  <button id="ultBtn">焗米大招!</button>
 </div>
-<section id="m4">
+<section id="m4" style="position:relative;z-index:60;padding-bottom:100px;background:#14101f">
  <h2>全網貓城・真市民在場</h2>
  <div class="bar" id="m4Bar">全網結算載入中…連不上就照玩單機。</div>
  <div class="row">
@@ -1395,14 +1395,14 @@ fetch('/api/city').then(r=>r.json()).then(d=>{if(d&&d.ok)
 
 // ---- M4 全網多人:真市民進世界 / claim / 戰書 / 全網結算(失敗降級單機) ----
 const CITY_API='https://jumi-games.pages.dev/api/city';
-const TAUNTS=['敢不敢來?輸了請罐頭!','你的罐頭在抖了','焗米看著你,別逃','來啊,市長寶座借你坐','輸了傳給下一個,贏了你當擂主','我押罐頭,你押膽量'];
+const TAUNTS=['敢不敢來一局，喵？','罐頭拿出來，別躲！','輸的請全城看笑話，喵。','我歪頭都看得出你會輸。','來，爪子說話。','不敢接就直說，喵嗚。'];
 let cityState=null,cityOnline=false;
 const m4Name=()=>localStorage.getItem('city_m4_name')||'';
 const m4Key=()=>localStorage.getItem('city_m4_key')||'';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dash=v=>v==null||v===''?'—':v;
 function hashStr(s){let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;return h;}
-const DISTRICT_ALIAS={residential:0,home:0,housing:0,vault:1,market:2,nightmarket:3,night_market:3,arena:3,harbor:4,port:4,
+const DISTRICT_ALIAS={residential:0,home:0,housing:0,vault:1,market:2,nightmarket:3,night_market:3,arena:1,station:0,nest:0,harbor:4,port:4,
  '住宅區':0,'金庫':1,'市場':2,'夜市':3,'港邊':4,'擂台':3};
 function districtIdx(d,name){
  if(typeof d==='number'&&d>=0&&d<5)return d;
@@ -1427,7 +1427,7 @@ function remoteCitizens(){
 }
 function champText(ch){
  if(!ch)return'—';if(typeof ch==='string')return ch;
- const parts=[];if(ch.human)parts.push('真人 '+ch.human);if(ch.agent)parts.push('AI '+ch.agent);
+ const fmt=v=>v?(typeof v==='string'?v:(v.name||'')+(v.score!=null?' '+v.score+'分':'')):'';const parts=[];if(ch.human)parts.push('真人 '+fmt(ch.human));if(ch.agent)parts.push('AI '+fmt(ch.agent));
  if(ch.name)parts.push(ch.name);return parts.length?parts.join(' / '):'—';}
 function blackoutText(v){
  if(!v)return'正常供電';
@@ -1442,8 +1442,8 @@ function tauntText(t){
 function renderCity(){
  const d=cityState,st=d&&d.settlement_today?d.settlement_today:{};
  $('m4Bar').innerHTML=cityOnline?
-  '今日進城 '+dash(st.entered_today)+' 人｜AI 市民 '+dash(st.agents_today)+
-  '｜戰書結算 '+dash(st.challenges_settled_today)+' 場｜事件 '+dash(st.events_today)+
+  '今日進城 '+dash(st.entered_citizens)+' 人｜AI 市民 '+dash(st.entered_agents)+
+  '｜戰書結算 '+dash(st.challenges_settled)+' 場｜事件 '+dash(st.events)+
   '<br>全網幸福 '+dash(d.happiness==null?null:Math.round(d.happiness))+
   '｜稅收 '+dash(d.tax_cans)+' 罐｜'+esc(blackoutText(d.blackout_until))+
   '｜擂主 '+esc(champText(d.champ))+

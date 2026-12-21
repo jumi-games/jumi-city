@@ -25,6 +25,18 @@ for (const marker of [
   'questBar',            // M3 HUD 委託追蹤分級
   'city_stories',        // 故事卡跨局存檔
   '/api/city',           // 全網城市 API
+  'catFace',             // M5 前10秒鉤子:焗米大臉
+  'G.tutorial',          // M5 教學靠做:紅圈按住/放開
+  'firstBlast',          // M5 第一爆爽感
+  'computeNextHooks',    // M5 局間牽引:下一局鉤子
+  'city_next_hooks',     // M5 鉤子跨局存檔
+  'queueStoryScene',     // M5 故事卡演出化
+  'fireChaosEvent',      // M5 突發混亂事件
+  'drawStreetDensity',   // M5 同世界美術密度
+  'startChargeSfx',      // M5 蓄力漸強音
+  'sfxPerfect',          // M5 完美連鎖琶音
+  'sfxJingle',           // M5 結算 jingle
+  'city_muted',          // M5 靜音開關持久化
 ]) assert.ok(html.includes(marker), 'missing M2 system: ' + marker);
 for (const d of ['住宅區', '金庫', '市場', '夜市', '港邊'])
   assert.ok(html.includes(d), 'missing district ' + d);
@@ -45,5 +57,5 @@ assert.ok(sim.idle.price > 1.6 && sim.idle.left > 0, 'economy chain must bite id
 assert.ok(sim.skill.pop > sim.idle.pop, 'skill must keep population vs idle');
 assert.ok(sim.skillM3.winRate>=sim.skill.winRate-0.05,'M3 skill build must not regress');
 assert.ok(sim.skillM3.questsDone>=1,'skill play must complete quests on average');
-console.log('check ALL PASS (M2+M3 systems, emoji retired, no secret, sim thresholds)');
+console.log('check ALL PASS (M2+M3+M5 systems, emoji retired, no secret, sim thresholds)');
 console.log('sim:', JSON.stringify(sim));

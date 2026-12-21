@@ -64,7 +64,7 @@ assert.ok(!/sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}/.test(html
 const out = execFileSync(process.execPath,
   [new URL('./sim-blast.mjs', import.meta.url).pathname, '--json'], { encoding: 'utf8' });
 const sim = JSON.parse(out.trim().split('\n').pop());
-for (const name of ['idle', 'spamTap', 'maxBlast', 'random', 'centerOnly', 'spamSwipe'])
+for (const name of ['idle', 'spamTap', 'tapOnly', 'maxBlast', 'random', 'centerOnly', 'spamSwipe'])
   assert.ok(sim[name].winRate <= 0.02, name + ' must lose, got ' + sim[name].winRate);
 assert.ok(sim.skill.winRate >= 0.45, 'skill win rate regressed: ' + sim.skill.winRate);
 assert.ok(sim.skill.winRate - sim.spamTap.winRate >= 0.4, 'skill must clearly beat spam');
@@ -107,7 +107,7 @@ assert.ok(html.includes("iconSvg('tail','#9dffb0')+'甩尾推<"),'game3 preview 
 assert.ok(html.includes('[2,3,4,6].includes(G.sessionN)'),'chaos newest forced only in unlock game');
 assert.ok(html.includes('G.swipeFx'),'swipe trail must be drawn');
 // M8 閘門:真人化勝率/輕點拆彈真用/S可達稀有/雙核護盾/詞綴構築
-for (const marker of ['拆彈+22','護盾減傷','換詞綴','enraged','stats.taps'])
+for (const marker of ['拆彈+15','護盾減傷','換詞綴','enraged','stats.taps'])
   assert.ok(html.includes(marker),'missing M8 system: '+marker);
 assert.ok(sim.skill.winRate>=0.45&&sim.skill.winRate<=0.85,'human-like skill winrate calibrated: '+sim.skill.winRate);
 assert.ok(sim.chainSkill.tapsPerGame>=1,'tap defuse must be used: '+sim.chainSkill.tapsPerGame);

@@ -1175,7 +1175,7 @@ function endGame(){
  const rs=G.duration/90;
  // M7 評級重校:S門檻隨局數/傳奇縮放+S品質門(漏怪/炸傷),SS在S之上
  const rankMul=1+0.05*Math.min(7,G.sessionN-1)+0.10*(G.legend||0);
- const qualityOk=s => s.leaks+s.citHit<=14; // M8外審:總失誤容錯 // 審者校準:氣球隨機性,門太嚴S不存在
+ const qualityOk=s => s.leaks+s.citHit<=14&&s.left<=6; // M8外審總失誤容錯+M8審修:市民走光(pop2/14)不准SS,空城不是守住
  const sThr=(G.duration>=90?2600:G.duration>=75?2200:1950)*rankMul; // M8難度上升後評級校準 // 連鎖分隨時長非線性,60秒局門檻反而高
  const rank=G.score>=sThr*1.3&&qualityOk(G.stats)&&G.stats.bossKill>0?'SS'
   :G.score>=sThr&&qualityOk(G.stats)?'S'
@@ -2028,9 +2028,10 @@ function release(){if(!G||!G.charging)return;
   const dc=G.crises.filter(c=>!c.dead&&c.type!=='balloon'&&Math.hypot(c.x-ch.x,c.y-ch.y)<50)
    .sort((a,b)=>Math.hypot(a.x-ch.x,a.y-ch.y)-Math.hypot(b.x-ch.x,b.y-ch.y))[0];
   if(dc&&!(dc.type==='ghost'&&(dc.age%2)>=1.2)){dc.hp-=1;G.stats.defuse++;
+   G.cool=1.0;G.heat+=0.18*G.heatMul; // M8審修:精準純拆彈139下S2848零漏=退化取代蓄力,拆中冷卻1秒/熱0.38
    burst(dc.x,dc.y,14,'#7bf1ff',170,'spark');beep(1175,.14,'triangle',.18);
-   if(dc.hp<=0){dc.dead=true;G.stats.kills++;G.score+=22;G.chain++;
-    float(dc.x,dc.y-30,'拆彈+22','#7bf1ff',16);addCaps(1,dc.x,dc.y-48);}
+   if(dc.hp<=0){dc.dead=true;G.stats.kills++;G.score+=15;G.chain++;G.bestChain=Math.max(G.bestChain,G.chain);
+    float(dc.x,dc.y-30,'拆彈+15','#7bf1ff',16);addCaps(1,dc.x,dc.y-48);}
    else float(dc.x,dc.y-30,'拆甲!','#7bf1ff',14);
    G.crises=G.crises.filter(c=>!c.dead);return;}
   const pushR=G.sessionN>=2?112:80;

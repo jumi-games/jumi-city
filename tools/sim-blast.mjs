@@ -132,7 +132,7 @@ function run(strategy,seed,opts={}){
       happy-=c.type==='tank'?10:c.type==='meteor'?8:5.5;}
     crises=crises.filter(c=>!c.dead);
     if(cool<=0&&crises.length){
-      let shot=strategy({crises,citizens,t,R,happy,caps,districtHp,facilities,price:pr,sessionN,lastBlast});
+      let shot=strategy({crises,citizens,t,R,happy,caps,districtHp,facilities,price:pr,sessionN,lastBlast,heat});
       if(shot&&shot.build){
         if(shot.build==='repair'&&caps>=REPAIR_COST&&districtHp[2]<100){
           caps-=REPAIR_COST;districtHp[2]=Math.min(100,districtHp[2]+55);cool=0.3;}
@@ -141,7 +141,7 @@ function run(strategy,seed,opts={}){
         else cool=0.2;
       }else if(shot&&shot.tap){taps++;cool=0.4;heat+=0.2;if(heat>1){happy-=8;cool+=2.2;heat=0.4;}
         const dc=crises.find(c=>!c.dead&&c.type!=='balloon'&&Math.hypot(c.x-shot.x,c.y-shot.y)<50);
-        if(dc){dc.hp--;defuse++;if(dc.hp<=0){dc.dead=1;cleared++;score+=22;chain++;caps+=1;}}
+        if(dc){cool=1.0;heat+=0.18;dc.hp--;defuse++;if(dc.hp<=0){dc.dead=1;cleared++;score+=15;chain++;caps+=1;}} // M8審修與實機對齊:拆中冷卻1.0/熱+0.38/分15
         crises=crises.filter(c=>!c.dead);
       }else if(shot&&shot.swipe){ // M7 甩尾:走廊傷1氣球只推,爆後1.5秒組合技x2
         swipes++;cool=0.5;heat+=0.3;if(heat>1){happy-=8;cool+=2.2;heat=0.4;}
@@ -197,6 +197,7 @@ function run(strategy,seed,opts={}){
 const S={
   idle:()=>null,
   spamTap:({crises,R})=>{const c=crises[0];return{tap:true,x:c.x+(R()-.5)*160,y:c.y+(R()-.5)*160}}, // M8亂點拆彈退化:瞄不準+過熱
+  tapOnly:({crises,heat})=>{if(heat>0.8)return null;const c=crises.filter(o=>o.type!=='balloon').sort((a,b)=>b.y-a.y)[0];return c?{tap:true,x:c.x,y:c.y}:null}, // M8審修:精準純拆彈退化(實機曾139下S2848零漏)必須輸
   maxBlast:({crises})=>{const c=crises[0];return{x:c.x,y:c.y,r:150}},
   random:({R})=>({x:R()*W,y:80+R()*(H-160),r:40+R()*80}),
   centerOnly:()=>({x:W/2,y:H/2,r:80}),
@@ -261,7 +262,7 @@ for(const[name,fn]of Object.entries(S)){
         gw+=r.win;gs+=r.score;smash+=r.revengeSmashed;stop+=r.revengeStopped;nukes+=r.nukeUsed;
         swipeUse+=r.swipes;comboUse+=r.comboTail;tapUse+=r.taps;
         const rm=1+0.05*Math.min(7,g-1)+0.10*legend,sThr=(r.duration>=90?2600:r.duration>=75?2200:1950)*rm;
-        const q=r.leaks+r.hitCit<=14;
+        const q=r.leaks+r.hitCit<=14&&r.left<=6; // M8審修與實機對齊:離城>6無S/SS
         gr[r.score>=sThr*1.3&&q?'SS':r.score>=sThr&&q?'S':r.score>=sThr*0.72?'A':r.score>=sThr*0.45?'B':r.score>=sThr*0.22?'C':'D']++;
         if(i===0){carry=r.nextCarry;durs.push(r.duration);caps=r.caps;
           prosMax.push(Math.max(...carry.pros));

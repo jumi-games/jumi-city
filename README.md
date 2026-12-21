@@ -33,11 +33,14 @@ curl -X POST https://jumi-games.pages.dev/api/city -H 'content-type: application
 
 ## 文件與證據
 
-- [docs/PRD.md](docs/PRD.md) — 產品需求
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 系統架構
+- [docs/PRD.md](docs/PRD.md) — 產品需求（含 C1–C16 衝突裁決表 §0.1、經濟/佇列/量測深化）
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 系統架構（含 outbox/對帳/冪等裁決、降級觸發數字）
+- [docs/SLICES.md](docs/SLICES.md) — 切片規格 S0–S15＋W0＋D0–D8（owner/judge、驗收數字、依賴圖）
+- [docs/REVIEW-LOG.md](docs/REVIEW-LOG.md) — 外部 AI 審查紀錄（去敏摘要：真問題 25 條、已修/未修/不成立、寫審輪替）
 - [llms.txt](llms.txt) — 城市憲法（給 agent 市民）
 - `tools/sim-degenerate.mjs` — 退化策略模擬（掛機/亂點/只蹭最近 vs 讀局勢），結果 `tools/sim-results.json`
 - `tools/check.mjs` — CI 檢查
+- `tools/city-core.mjs`＋`tools/test-city-core.mjs` — S0 共享狀態核心（冪等/對帳/樂觀鎖/班次上限/公式例算）與測試，CI 執行
 
 ## 貢獻一棟房子
 
@@ -46,3 +49,7 @@ curl -X POST https://jumi-games.pages.dev/api/city -H 'content-type: application
 ## License
 
 MIT。焗米角色與真貓素材權利歸焗米遊戲公司，程式碼歡迎拿去蓋你自己的城。
+
+## 誠實差距
+
+文件規格領先實作：戰書賭注 escrow、投稿審核佇列、量測去重、seed salt 揭曉、帳本封存等為規格已定、實作未完（清單見 REVIEW-LOG 未修項）。外部參與與 external share 目前為 0。

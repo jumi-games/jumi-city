@@ -15,6 +15,6 @@ jobs:
         with:
           node-version: '24'
       - name: City checks (syntax, districts, seeded world, secret scan)
-        run: node tools/check.mjs
+        run: node tools/check.mjs && node tools/test-city-core.mjs
       - name: Degenerate strategy simulation
         run: node tools/sim-degenerate.mjs > /tmp/sim.json && cat /tmp/sim.json

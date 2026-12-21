@@ -18,6 +18,12 @@ for (const marker of [
   'citizenQuotes',       // 具名市民幹譙/感恩
   'heart_',              // 記仇/感恩跨局
   'cat.png',             // 焗米真 sprite
+  'makeQuests',          // M3 市民委託
+  'STORIES',             // M3 故事卡
+  'SKILL_LINES',         // M3 技能線三分支
+  'GOALS',               // M3 長期目標
+  'questBar',            // M3 HUD 委託追蹤分級
+  'city_stories',        // 故事卡跨局存檔
   '/api/city',           // 全網城市 API
 ]) assert.ok(html.includes(marker), 'missing M2 system: ' + marker);
 for (const d of ['住宅區', '金庫', '市場', '夜市', '港邊'])
@@ -37,5 +43,7 @@ assert.ok(sim.skill.winRate >= 0.45, 'skill win rate regressed: ' + sim.skill.wi
 assert.ok(sim.skill.winRate - sim.spamTap.winRate >= 0.4, 'skill must clearly beat spam');
 assert.ok(sim.idle.price > 1.6 && sim.idle.left > 0, 'economy chain must bite idle play');
 assert.ok(sim.skill.pop > sim.idle.pop, 'skill must keep population vs idle');
-console.log('check ALL PASS (M2 systems, emoji retired, no secret, sim thresholds)');
+assert.ok(sim.skillM3.winRate>=sim.skill.winRate-0.05,'M3 skill build must not regress');
+assert.ok(sim.skillM3.questsDone>=1,'skill play must complete quests on average');
+console.log('check ALL PASS (M2+M3 systems, emoji retired, no secret, sim thresholds)');
 console.log('sim:', JSON.stringify(sim));

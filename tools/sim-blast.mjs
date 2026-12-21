@@ -15,7 +15,8 @@ function run(strategy,seed,opts={}){
     gone:false,injured:0,jit:(R()-.5)*46});
   let spawnT=0,cool=0,chain=0,heat=0,chaos=0,taxT=0,fireT=0,leftCount=0;
   const dt=0.1;
-  const price=()=>1+(100-districtHp[2])*0.018;
+  const priceMul=opts.skills&&opts.skills.includes('e2')?0.65:1;
+  const price=()=>1+(100-districtHp[2])*0.018*priceMul;
   const popRatio=()=>citizens.filter(c=>!c.gone).length/14;
   function scheduleTarget(c,hour){
     if(c.gone)return -1;
@@ -79,7 +80,7 @@ function run(strategy,seed,opts={}){
           caps-=FAC_COST;facilities[shot.district]=shot.build;cool=0.3;}
         else cool=0.2;
       }else if(shot){blasts++;cool=0.55+shot.r/130+shot.r/150; // +蓄力時間(實機按住才有大圈)
-        heat+=0.52;if(heat>1){happy-=8;cool+=2.2;heat=0.4;} // 與實機一致:過熱懲罰
+        heat+=0.52*(opts.skills&&opts.skills.includes('b2')?0.7:1);if(heat>1){happy-=8;cool+=2.2;heat=0.4;} // 與實機一致:過熱懲罰
         let kills=0;
         let balloonHit=0;
         for(const c of crises){const d=Math.hypot(c.x-shot.x,c.y-shot.y);
@@ -90,9 +91,9 @@ function run(strategy,seed,opts={}){
         for(const p of citizens){if(p.gone)continue;
           if(Math.hypot(p.x-shot.x,p.y-shot.y)<shot.r*0.82){citHit++;p.injured=6;
             const hosp=facilities[Math.min(4,Math.floor(p.x/DW))]==='hosp';
-            happy-=hosp?3:6;chaos+=1;}}
+            happy-=(hosp?3:6)*(opts.skills&&opts.skills.includes('g1')?0.7:1);chaos+=1;}}
         cleared+=kills;hitCit+=citHit+balloonHit;citHit+=balloonHit;if(kills>0)caps+=kills>=3&&citHit===0?2:1;
-        if(kills>0&&citHit===0){chain++;if(kills>=3){perfect++;happy=Math.min(100,happy+2);score+=kills*10+chain*15;}else score+=kills*10+chain*3;}
+        if(kills>0&&citHit===0){chain++;if(kills>=3){perfect++;happy=Math.min(100,happy+2+(opts.skills&&opts.skills.includes('g2')?2:0));score+=kills*10+chain*15;}else score+=kills*10+chain*3;}
         else chain=0;
         if(chaos>=5){score=Math.max(0,score-80);chaos=Math.max(0,chaos-3);cool+=0.8;}
         crises=crises.filter(c=>!c.dead);
@@ -101,7 +102,8 @@ function run(strategy,seed,opts={}){
   }
   return{win:t>=90&&happy>0,score,cleared,hitCit,blasts,perfect,happy:Math.max(0,Math.round(happy)),
     survived:Math.round(t),price:+price().toFixed(2),pop:citizens.filter(c=>!c.gone).length,
-    left:leftCount,marketHp:districtHp[2],facilities:facilities.filter(Boolean).length};
+    left:leftCount,marketHp:districtHp[2],facilities:facilities.filter(Boolean).length,
+    questsDone:(districtHp[2]>=60)+(price()<=1.35)+(citizens.filter(c=>!c.gone).length>=13)+(perfect>=2)};
 }
 const S={
   idle:()=>null,
@@ -138,6 +140,9 @@ for(const[name,fn]of Object.entries(S)){
   out[name]={winRate:+(wins/N).toFixed(3),score:Math.round(score/N),cleared:+(cl/N).toFixed(1),
     citHit:+(hc/N).toFixed(1),survived:Math.round(surv/N),price:+(pr/N).toFixed(2),
     pop:+(pop/N).toFixed(1),left:+(left/N).toFixed(1)};
+  if(name==='skill'){let qw=0,qd=0;for(let i=0;i<N;i++){const r=run(fn,1000+i*7,{skills:['b2','g1','g2','e2']});qw+=r.win;qd+=r.questsDone;}
+    out.skillM3={winRate:+(qw/N).toFixed(3),questsDone:+(qd/N).toFixed(2)};
+    console.log('skillM3   ',`win ${(qw/N*100).toFixed(0)}% questsDone ${out.skillM3.questsDone}/4(技能線 b2/g1/g2/e2)`);}
   console.log(name.padEnd(10),`win ${(wins/N*100).toFixed(0)}% score ${out[name].score} cleared ${out[name].cleared} citHit ${out[name].citHit} survived ${out[name].survived}s price x${out[name].price} pop ${out[name].pop}/14 left ${out[name].left}`);
 }
 if(process.argv.includes('--json'))console.log(JSON.stringify(out));

@@ -491,7 +491,7 @@ async function startShift(){
  crises=[];hunger=100;channel=null;abandoned=[];detonations=0;boomShot=null;scorched={};
  nextSpawnAt=simTime+4.2;temperAt=simTime+25+Math.random()*30;
  citizens.forEach(c=>{c.need=null;c.dwell=0});
- document.getElementById('crisisBar').style.display='flex';
+ document.getElementById('crisisBar').style.display='flex';document.getElementById('panel').style.display='none';
  if(!qs.get('test'))apiPost('shift_start',{}).catch(()=>{});
  spawnCrisis('market');spawnCrisis('station'); // 前 1 秒就兩處燒，不教學散步
  say('災難班次！兩處同時出事，點紅圈衝過去，選救法！救這裡就放生那裡！');
@@ -500,7 +500,7 @@ async function startShift(){
 }
 async function endShift(reason){
  if(!shift.active)return;shift.active=false;crises=[];channel=null;
- document.getElementById('crisisBar').style.display='none';
+ document.getElementById('crisisBar').style.display='none';document.getElementById('panel').style.display='';
  const win=reason!=='dead'&&shift.happy>=50;
  document.getElementById('endTitle').textContent=reason==='dead'?' 城市死了，市長下台':win?' 城市活下來了！':' 勉強沒死';
  const img=document.getElementById('boomImg');
@@ -850,7 +850,7 @@ function draw(){
   const sx=c.x-cam.x,sy=c.y-cam.y;
   const onScreen=sx>30&&sx<VW-30&&sy>70&&sy<VH-30;
   const ax=onScreen?sx:Math.max(34,Math.min(VW-34,sx));
-  const ay=onScreen?sy:Math.max(118,Math.min(VH-70,sy));
+  const ay=onScreen?sy:Math.max(150,Math.min(VH-165,sy));
   const pulse=1+Math.sin(simTime*(remain<4?14:7))*.14;
   ctx.save();ctx.translate(ax,ay);ctx.scale(pulse,pulse);
   ctx.fillStyle=remain<4?'#ff2e2e':'#ff5d73';

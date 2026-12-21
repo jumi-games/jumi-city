@@ -37,6 +37,21 @@ for (const marker of [
   'sfxPerfect',          // M5 完美連鎖琶音
   'sfxJingle',           // M5 結算 jingle
   'city_muted',          // M5 靜音開關持久化
+  'computeHook',         // M6 結算圖像化 hook
+  'endDetails',          // M6 詳情摺疊
+  'questDots',           // M6 委託圖示+進度點
+  'iconSvg',             // M6 SVG 圖示
+  'weatherForSession',   // M6 天氣演化
+  'durationForSession',  // M6 連打短局
+  'chaosPool',           // M6 事件池演化
+  'city_carry',          // M6 街區跨局演化
+  'updateRevenge',       // M6 記仇砸市場
+  'STORY_CH2',           // M6 故事分章
+  'nukeReady',           // M6 低谷憤怒核彈
+  'waveMul',             // M6 密度波浪
+  "'armor'",             // M6 裝甲危機
+  "'ghost'",             // M6 霧危機
+  "'meteor'",            // M6 流星
 ]) assert.ok(html.includes(marker), 'missing M2 system: ' + marker);
 for (const d of ['住宅區', '金庫', '市場', '夜市', '港邊'])
   assert.ok(html.includes(d), 'missing district ' + d);
@@ -57,5 +72,18 @@ assert.ok(sim.idle.price > 1.6 && sim.idle.left > 0, 'economy chain must bite id
 assert.ok(sim.skill.pop > sim.idle.pop, 'skill must keep population vs idle');
 assert.ok(sim.skillM3.winRate>=sim.skill.winRate-0.05,'M3 skill build must not regress');
 assert.ok(sim.skillM3.questsDone>=1,'skill play must complete quests on average');
-console.log('check ALL PASS (M2+M3+M5 systems, emoji retired, no secret, sim thresholds)');
+assert.ok(sim.chainSkill.winRate>=0.8,'M6 chain skill must survive 4-game streak: '+sim.chainSkill.winRate);
+assert.ok(sim.chainIdle.winRate<=0.02,'M6 chain idle must lose');
+assert.deepEqual(sim.chainSkill.durations,[90,75,60,60],'M6 short-game durations');
+assert.ok(sim.revengeSkill.stopped>=0.9&&sim.revengeSkill.smashed<=0.1,'persuasion must stop revenge');
+assert.ok(sim.revengeIdle.smashed>=0.7,'ignored grudge must really smash market');
+assert.ok(sim.chainSkill.nukeRate>0&&sim.chainSkill.nukeRate<0.5,'nuke rescue must be rare, got '+sim.chainSkill.nukeRate);
+// M6 文字量門檻:結算+委託可見文字砍 >=60%(M5 基準 508 字)
+const tlOut = execFileSync(process.execPath,
+  [new URL('./text-load.mjs', import.meta.url).pathname], { encoding: 'utf8' });
+const tl = JSON.parse(tlOut.trim().split('\n').pop());
+assert.ok(tl.cutPct>=60,'text load cut must be >=60%, got '+tl.cutPct);
+assert.ok(tl.endVisible<=160,'end screen visible text budget, got '+tl.endVisible);
+console.log('text-load:', JSON.stringify(tl));
+console.log('check ALL PASS (M2+M3+M5+M6 systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

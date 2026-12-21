@@ -34,8 +34,8 @@ canvas#cv{width:100%;display:block;touch-action:none;background:#2b2140;border-t
 #panelBtns button:disabled{opacity:.45}
 #ticker{width:min(460px,100%);padding:6px 12px 14px;font-size:12.5px;color:#cdbcf0;line-height:1.7}
 #ticker b{color:#ffd93d}
-.overlay{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(16,10,28,.9);text-align:center;padding:22px;gap:11px;z-index:5}
-.overlay h2{font-size:29px}.overlay p{font-size:15px;line-height:1.55}
+.overlay{position:fixed;inset:0;overflow:auto;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(16,10,28,.9);text-align:center;padding:22px;gap:11px;z-index:5}
+.overlay{justify-content:flex-start;padding-top:36px}.overlay h2{font-size:29px}.overlay p{font-size:15px;line-height:1.55}
 .overlay button{background:#ffb347;border:0;border-radius:14px;padding:14px 22px;font-size:17px;font-weight:900;cursor:pointer}
 .overlay button.alt{background:#ff5d73;color:#fff}
 .overlay input{font-size:18px;font-weight:800;text-align:center;border-radius:12px;border:3px solid #ffd9a0;padding:11px;width:min(280px,90%);background:#fff;color:#2b1a08}
@@ -47,7 +47,7 @@ canvas#cv{width:100%;display:block;touch-action:none;background:#2b2140;border-t
 #crisisBar button.boom{background:#ff2e2e;color:#fff}
 #crisisBar button.shout{background:#4ecdc4}
 #crisisBar button.eat{background:#9b5de5;color:#fff}
-#boomImg{max-width:100%;border-radius:12px;border:3px solid #ffd9a0;display:none}
+#boomImg{max-width:100%;max-height:180px;object-fit:cover;border-radius:12px;border:3px solid #ffd9a0;display:none}
 </style></head><body>
 <header><h1> 焗米貓城</h1><p>市長焗米・吵餓蹭人・全網同一座城</p></header>
 <div id="wrap">
@@ -237,7 +237,7 @@ const hourOverride=qs.get('hour')!==null?Number(qs.get('hour')):null;
 const nowHour=()=>hourOverride!==null?hourOverride:(city?city.taipei_hour:taipeiNow().getHours());
 const isNight=()=>{const h=nowHour();return h>=18||h<6};
 const nightMarketOpenNow=()=>city&&hourOverride===null?city.nightmarket_open:(nowHour()>=17||nowHour()<1);
-function say(t){document.getElementById('say').textContent=t}
+let sayLockUntil=0;function say(t,lock){if(performance.now()<sayLockUntil&&!lock)return;document.getElementById('say').textContent=t;if(lock)sayLockUntil=performance.now()+lock}
 function floatText(x,y,t,c){floats.push({x,y,t,c:c||'#ffd93d',life:1.15});if(floats.length>14)floats.shift()}
 let lastBurst=0;
 function burst(x,y,c,n,icon){const now=performance.now();if(now-lastBurst<110&&!icon)return;lastBurst=now;
@@ -312,7 +312,9 @@ function updateHud(){
  document.getElementById('districtTag').textContent=curDistrict.icon+' '+curDistrict.name+'・台北 '+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+(isNight()?' 夜':' 日')+(city&&city.blackout_until?'・停電中':'');
  document.getElementById('hShift').style.display=shift.active?'':'none';
  if(shift.active){document.getElementById('hTime').textContent=Math.ceil(shift.timeLeft);
-  document.getElementById('hShiftHappy').textContent=Math.round(shift.happy);document.getElementById('hHunger').textContent=Math.max(0,Math.round(hunger))}
+  document.getElementById('hShiftHappy').textContent=Math.round(shift.happy);document.getElementById('hHunger').textContent=Math.max(0,Math.round(hunger));
+  const nc=nearestCrisis().crisis;
+  document.getElementById('actRub').innerHTML=nc?'蹭・'+districtById(nc.id).name+'<br><small>剩 '+Math.ceil(nc.deadline-simTime)+' 秒・+5</small>':'蹭一蹭<br><small>慢・幸福+5</small>'}
 }
 /* ===== 街區面板與真互動 ===== */
 const chipsEl=document.getElementById('chips');
@@ -413,12 +415,13 @@ function updatePanel(){
 }
 /* ===== 市長班次（60 秒蹭人，結算真寫回城市）===== */
 function spawnCrisis(forceId,chainFrom){
- const ids=DISTRICTS.map(d=>d.id).filter(id=>!crises.some(c=>c.id===id));
- if(!ids.length)return;
- const id=forceId&&ids.includes(forceId)?forceId:ids[Math.floor(Math.random()*ids.length)];
+ let id;
+ if(forceId){ if(crises.some(c=>c.id===forceId))return; id=forceId; }
+ else{ id=DISTRICTS[Math.floor(Math.random()*8)].id;
+  if(crises.some(c=>c.id===id))return; } // 挑到已有危機的區就浪費這次生成（與灰盒模擬同規則）
  const lm=landmarks[id];
  crises.push({id,x:lm.x+(Math.random()-.5)*160,y:lm.y+120+(Math.random()-.5)*60,
-  deadline:simTime+9+Math.random()*4,total:0,sev:1+Math.floor(Math.random()*3),chain:!!chainFrom});
+  deadline:simTime+(shift.timeLeft>55?11+Math.random()*3:9+Math.random()*3),total:0,sev:1+Math.floor(Math.random()*3),chain:!!chainFrom});
  const c=crises[crises.length-1];c.total=c.deadline-simTime;
  say(' '+CRISIS_TYPES[id].say+'（'+districtById(id).name+'）點紅圈衝過去！');
  beep(1174,.09,'square',.06);setTimeout(()=>beep(1174,.09,'square',.06),130);
@@ -426,7 +429,8 @@ function spawnCrisis(forceId,chainFrom){
 function bigExplosion(x,y,districtId,controlled){
  // 聲光拉滿：震屏/閃光/粒子/市民飛散/夷平冒煙。焗米是引爆者，不炸貓身。
  if(!reducedMotion){shake=16;freezeUntil=performance.now()+110;flashT=.8}
- burst(x,y,'#ff2e2e',46);burst(x,y,'#ffb347',40);burst(x,y,'#ffd93d',30);
+ for(const[col,n]of[['#ff2e2e',46],['#ffb347',40],['#ffd93d',30]])
+  for(let i=0;i<n;i++)parts.push({x,y,vx:(Math.random()-.5)*340,vy:-Math.random()*300-40,life:1.1,c:col,icon:''});
  beep(70,.7,'sawtooth',.16);setTimeout(()=>beep(48,.9,'triangle',.18),90);
  if(navigator.vibrate)navigator.vibrate([90,50,140]);
  floatText(x,y-70,'大爆炸！！！','#ff2e2e');
@@ -445,12 +449,12 @@ function crisisExplode(c){
  shift.left+=2+c.sev;abandoned.push(districtById(c.id).name);
  if(c.id==='vault'){
   shift.happy-=16;bigExplosion(c.x,c.y,c.id,false);
-  say(' 金庫大爆炸！全城停電，幸福 -16！');
+  say(' 金庫大爆炸！全城停電，幸福 -16！',2200);
   if(!qs.get('test'))doActionSilent('vault_press',{}).then(d=>{
    if(d&&d.ok)say(d.outcome.result==='boom'?'金庫真爆了，恥辱牆見！':'金庫領走結算，全城停電。')});
  }else{
-  shift.happy-=11;bigExplosion(c.x,c.y,c.id,false);
-  say(' '+districtById(c.id).name+'炸了！幸福 -11，市民離城！');
+  shift.happy-=(8+c.sev*2);bigExplosion(c.x,c.y,c.id,false);
+  say(' '+districtById(c.id).name+'炸了！幸福 -'+(8+c.sev*2)+'，市民離城！',2200);
  }
  const ch=CHAIN[c.id];
  if(ch&&shift.active)spawnCrisis(ch,true);
@@ -473,27 +477,25 @@ function resolveCrisis(c,method){
 }
 function detonate(c){
  detonations++;shift.happy-=12;shift.left+=3;
- const cleared=crises.filter(x=>x.id===c.id).length;
- crises=crises.filter(x=>x.id!==c.id);shift.satisfied+=cleared;
+ const chId=CHAIN[c.id];
+ const cleared=crises.filter(x=>x.id===c.id||x.id===chId).length;
+ crises=crises.filter(x=>x.id!==c.id&&x.id!==chId);shift.satisfied+=cleared;
+ for(const x of crises)x.deadline+=4; // 爆炸震撼全城，倒數凍結
  bigExplosion(c.x,c.y,c.id,true);
- say(' 你引爆了'+districtById(c.id).name+'！清掉 '+cleared+' 處危機，幸福 -12，街區夷平！');
- const ch=CHAIN[c.id];
- if(ch&&Math.random()<.35){
-  const nb=crises.find(x=>x.id===ch);
-  if(nb){say(' 連鎖引爆'+districtById(ch).name+'！');crisisExplode(nb)}
- }
+ say(' 你引爆了'+districtById(c.id).name+'！清掉 '+cleared+' 處危機，全城倒數凍結 4 秒，幸福 -12！',2200);
+ if(Math.random()<.25&&shift.active)spawnCrisis(); // 餘燼可能點燃新危機
  updateHud();
 }
 async function startShift(){
  if(shift.active)return;
  if(!entered){say('先進城報名字！');return}
  shift={active:true,timeLeft:90,happy:60,satisfied:0,left:0,combo:0};
- crises=[];hunger=100;channel=null;abandoned=[];detonations=0;boomShot=null;scorched={};
- nextSpawnAt=simTime+4.2;temperAt=simTime+25+Math.random()*30;
+ crises=[];hunger=70;myCans=Math.max(myCans,3);channel=null;abandoned=[];detonations=0;boomShot=null;scorched={};
+ nextSpawnAt=simTime+5;temperAt=simTime+25+Math.random()*30;
  citizens.forEach(c=>{c.need=null;c.dwell=0});
  document.getElementById('crisisBar').style.display='flex';document.getElementById('panel').style.display='none';
  if(!qs.get('test'))apiPost('shift_start',{}).catch(()=>{});
- spawnCrisis('market');spawnCrisis('station'); // 前 1 秒就兩處燒，不教學散步
+ spawnCrisis('station');spawnCrisis('arena'); // 前 1 秒就兩處燒，不教學散步
  say('災難班次！兩處同時出事，點紅圈衝過去，選救法！救這裡就放生那裡！');
  beep(660,.1);setTimeout(()=>beep(880,.12),100);
  updateHud();updatePanel();
@@ -509,7 +511,7 @@ async function endShift(reason){
   `班次幸福度 <b>${Math.round(shift.happy)}</b>・救下 ${shift.satisfied} 處・市民離城 ${shift.left} 人・引爆 ${detonations} 次<br>`+
   (abandoned.length?`放生炸掉：${abandoned.join('、')}<br>`:'一處都沒放生！<br>')+
   (reason==='dead'?'幸福歸零，市民走光，焗米被罷免。':win?'焗米吵餓蹭人炸城，城市居然活了。':'城市還在，市民在碎碎念。')+
-  '<br>結算寫進城市帳本中…';
+  qs.get('test')?'<br>（測試班次，不寫帳本）':'<br>結算寫進城市帳本中…';
  document.getElementById('end').style.display='flex';
  burst(mayor.x,mayor.y-30,win?'#ffd93d':'#888',30);beep(win?1046:196,.3);
  if(!qs.get('test')){
@@ -544,7 +546,7 @@ function actOnCrisis(method){
  }
  if(!c){say('現在沒危機，喘口氣。');return}
  if(dd>110){walkTo(c.x,c.y+30);pendingAction={crisis:c};say('先衝過去！到場再選救法！');return}
- if(method==='rub'){channel={crisis:c,method,t:0,need:2.5};say('蹭蹭蹭…站著別動，其他地方在燒！')}
+ if(method==='rub'){if(channel&&channel.crisis===c)return;channel={crisis:c,method,t:0,need:2.5};say('蹭蹭蹭…站著別動，其他地方在燒！')}
  else if(method==='shout')resolveCrisis(c,'shout');
  else if(method==='feed'){
   if(myCans<2){say('罐頭不夠餵（要 2 罐）！蹭或吵吧！');return}
@@ -564,6 +566,12 @@ cv.addEventListener('pointerdown',e=>{
  const wx=cam.x+(e.clientX-r.left)/r.width*VW,wy=cam.y+(e.clientY-r.top)/r.height*VH;
  // 點危機紅圈：衝過去
  if(shift.active){
+  const px=(e.clientX-r.left)/r.width*VW,py=(e.clientY-r.top)/r.height*VH;
+  for(const c of crises){
+   const sx=c.x-cam.x,sy=c.y-cam.y;
+   const ax=Math.max(34,Math.min(VW-34,sx)),ay=Math.max(150,Math.min(VH-165,sy));
+   if(Math.hypot(px-ax,py-ay)<44){walkTo(c.x,c.y+30);pendingAction={crisis:c};beep(980,.06);return}
+  }
   let bc=null,bdd=80;
   for(const c of crises){const dd=Math.hypot(c.x-wx,c.y-wy);if(dd<bdd){bdd=dd;bc=c}}
   if(bc){walkTo(bc.x,bc.y+30);pendingAction={crisis:bc};beep(980,.06);return}
@@ -616,7 +624,7 @@ function update(dt){
  simTime+=dt;
  // 市長移動：加速/減速、步頻綁距離
  const dx=mayor.tx-mayor.x,dy=mayor.ty-mayor.y,d=Math.hypot(dx,dy);
- const maxSpeed=shift.active?340:156;
+ const maxSpeed=shift.active?460:156;
  if(d>4){
   const want=Math.min(maxSpeed,40+d*1.6);
   mayor.speedNow+=(want-mayor.speedNow)*Math.min(1,dt*7);
@@ -652,7 +660,7 @@ function update(dt){
  // 災難班次
  if(shift.active){
   shift.timeLeft-=dt;
-  hunger-=dt*1.15;
+  hunger-=dt*1.5;
   if(hunger<=0&&simTime>outOfControlUntil){
    outOfControlUntil=simTime+3;hunger=55;shift.happy-=2;channel=null;
    walkTo(landmarks.vault.x+120,landmarks.vault.y+80);
@@ -661,7 +669,7 @@ function update(dt){
   }
   if(simTime>=nextSpawnAt&&shift.timeLeft>3){
    spawnCrisis();
-   nextSpawnAt=simTime+Math.max(2.0,4.2-(90-shift.timeLeft)*0.025);
+   nextSpawnAt=simTime+Math.max(3.0,5-(90-shift.timeLeft)*0.022);
   }
   for(const c of [...crises])if(simTime>=c.deadline)crisisExplode(c);
   // 蹭頻道
@@ -854,7 +862,7 @@ function draw(){
   const pulse=1+Math.sin(simTime*(remain<4?14:7))*.14;
   ctx.save();ctx.translate(ax,ay);ctx.scale(pulse,pulse);
   ctx.fillStyle=remain<4?'#ff2e2e':'#ff5d73';
-  ctx.beginPath();ctx.arc(0,0,19,0,7);ctx.fill();
+  ctx.beginPath();ctx.arc(0,0,15+c.sev*3,0,7);ctx.fill();
   ctx.strokeStyle='#fff';ctx.lineWidth=4;ctx.stroke();
   ctx.strokeStyle='#ffd93d';ctx.lineWidth=6;ctx.beginPath();
   ctx.arc(0,0,24,-Math.PI/2,-Math.PI/2+Math.PI*2*frac);ctx.stroke();
@@ -863,8 +871,8 @@ function draw(){
   ctx.restore();
   ctx.fillStyle='#fff';ctx.font='900 13px sans-serif';
   ctx.strokeStyle='rgba(20,12,34,.92)';ctx.lineWidth=4;
-  const label=CRISIS_TYPES[c.id].icon+'・'+districtById(c.id).name+(onScreen?'':' →');
-  ctx.strokeText(label,ax-46,ay+40);ctx.fillText(label,ax-46,ay+40);
+  const label=CRISIS_TYPES[c.id].icon+'・'+districtById(c.id).name+'・威力'+c.sev+(onScreen?'':' →');
+  const lx=Math.max(4,Math.min(VW-150,ax-60));ctx.strokeText(label,lx,ay+40);ctx.fillText(label,lx,ay+40);
   if(onScreen&&Math.random()<.3)burst(c.x+(Math.random()-.5)*40,c.y-14,'#ffb347',1);
  }
  // 蹭頻道進度

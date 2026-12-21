@@ -84,6 +84,12 @@ const tlOut = execFileSync(process.execPath,
 const tl = JSON.parse(tlOut.trim().split('\n').pop());
 assert.ok(tl.cutPct>=60,'text load cut must be >=60%, got '+tl.cutPct);
 assert.ok(tl.endVisible<=160,'end screen visible text budget, got '+tl.endVisible);
+// M6 審者回歸閘門(連打6局實測抓到,修了不准退回)
+assert.ok(html.includes('settleAt:[Math.round(dur/3),Math.round(dur*2/3)]'),'settle must scale with short games');
+assert.ok(html.includes("wp.style.display=waveState?'inline-block':'none'"),'wave pill must be visible');
+assert.ok(html.includes('兩段擲骰'),'spawn must not starve balloon/fast in streak games');
+assert.ok(html.includes('新解鎖事件保證出現一次'),'new chaos tier must be guaranteed');
+assert.ok(html.includes('rv.t>=4.8'),'revenge warning window must be ~5s');
 console.log('text-load:', JSON.stringify(tl));
 console.log('check ALL PASS (M2+M3+M5+M6 systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

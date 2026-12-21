@@ -41,12 +41,14 @@ function run(strategy,seed,opts={}){
     const wavePh=t%12,waveMul=wavePh<5?0.62:wavePh<9?1.55:1; // M6 密度波浪
     if(spawnT<=0&&t<duration-4){
       spawnT=Math.max(0.42,(1.18-(t/duration)*0.68)*waveMul*(sessionN>=3?1.08:1));
-      const kind=R(),fr=t/duration;let type='normal';
-      if(sessionN>=4&&fr>0.3&&kind<0.07)type='meteor';
-      else if(sessionN>=3&&fr>0.22&&kind<0.17)type='ghost';
-      else if(sessionN>=2&&fr>0.18&&kind<0.3)type='armor';
-      else if(t>12&&kind<0.14)type='balloon';else if(t>8&&kind<0.3)type='fast';
-      else if(fr>0.28&&kind<0.44)type='tank';else if(fr>0.4&&kind<0.56)type='split';
+      const fr=t/duration,roll=R();let type='normal';
+      // M6審修兩段擲骰與 index.html 對齊:新危機獨立機率,氣球/快速不被吃掉
+      if(sessionN>=4&&fr>0.3&&roll<0.06)type='meteor';
+      else if(sessionN>=3&&fr>0.22&&roll<0.14)type='ghost';
+      else if(sessionN>=2&&fr>0.18&&roll<0.24)type='armor';
+      else{const kind=R();
+        if(t>12&&kind<0.14)type='balloon';else if(t>8&&kind<0.3)type='fast';
+        else if(fr>0.28&&kind<0.44)type='tank';else if(fr>0.4&&kind<0.56)type='split';}
       const wind=weatherId==='storm'?18:weatherId==='wind'?26:0;
       crises.push({x:20+R()*(W-40),y:-20,
         vy:(type==='fast'?118:type==='meteor'?148:type==='tank'?36:type==='armor'?42:type==='ghost'?38:type==='balloon'?40:55)
@@ -57,8 +59,12 @@ function run(strategy,seed,opts={}){
     // M6 事件池:第3局起兩次;停電/遊行/地震/氣球節/流星雨簡化效應
     for(const at of(sessionN>=3?[duration*0.34,duration*0.66]:[duration*0.45])){
       if(t>=at&&!chaosFired.includes(at)){chaosFired.push(at);
-        const pool=['fish','rat','hungry',...(sessionN>=2?['blackout','parade']:[]),
+        let pool=['fish','rat','hungry',...(sessionN>=2?['blackout','parade']:[]),
           ...(sessionN>=3?['quake','balloonFest']:[]),...(sessionN>=4?['meteor']:[])];
+        // M6審修:新事件保證槽與 index.html 對齊
+        if(sessionN>=2){const newest=sessionN>=4?['meteor']:sessionN===3?['quake','balloonFest']:['blackout','parade'];
+          const slot=sessionN===2?chaosFired.length===1:chaosFired.length===2;
+          if(slot)pool=pool.filter(k=>newest.includes(k));}
         const kind=pool[Math.floor(R()*pool.length)];
         if(kind==='parade')happy=Math.min(100,happy+5);
         else if(kind==='quake')districtHp[Math.floor(R()*5)]=Math.max(0,districtHp[Math.floor(R()*5)]-8);

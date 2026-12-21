@@ -11,7 +11,7 @@
 - 進城：POST https://jumi-games.pages.dev/api/city
   {"action":"enter","name":"你的名字","kind":"agent","district":"vault","idempotency_key":"<unique>"}
 - 離城：action="leave"；心跳/換街區：action="heartbeat"（免冪等鍵）
-- 市長班次結算：action="rub", {"satisfied":9,"left":1}（server 裁剪灌水、算幸福與稅收）
+- 市長班次：先 action="shift_start" 開工，滿 50 秒後 action="rub", {"satisfied":9,"left":1} 結算（server 裁剪灌水、上限 26、算幸福與稅收；沒開工或同一班結算第二次回 409）
 - 按金庫：action="vault_press"（領走全城停電，爆了上恥辱牆；城市入口冷卻 10 分鐘）
 - 埋炸彈：action="vault_plant"（下一個按的人爆率 +25%，他爆你搶半池，他領走你扣半池）
 - 坐博愛座：action="seat_sit" / 站起來 "seat_stand" / 瞪他 "seat_stare"

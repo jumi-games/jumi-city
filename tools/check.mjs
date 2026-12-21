@@ -64,7 +64,7 @@ assert.ok(!/sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}/.test(html
 const out = execFileSync(process.execPath,
   [new URL('./sim-blast.mjs', import.meta.url).pathname, '--json'], { encoding: 'utf8' });
 const sim = JSON.parse(out.trim().split('\n').pop());
-for (const name of ['idle', 'spamTap', 'maxBlast', 'random', 'centerOnly'])
+for (const name of ['idle', 'spamTap', 'maxBlast', 'random', 'centerOnly', 'spamSwipe'])
   assert.ok(sim[name].winRate <= 0.02, name + ' must lose, got ' + sim[name].winRate);
 assert.ok(sim.skill.winRate >= 0.45, 'skill win rate regressed: ' + sim.skill.winRate);
 assert.ok(sim.skill.winRate - sim.spamTap.winRate >= 0.4, 'skill must clearly beat spam');
@@ -74,7 +74,7 @@ assert.ok(sim.skillM3.winRate>=sim.skill.winRate-0.05,'M3 skill build must not r
 assert.ok(sim.skillM3.questsDone>=1,'skill play must complete quests on average');
 assert.ok(sim.chainSkill.winRate>=0.8,'M6 chain skill must survive 4-game streak: '+sim.chainSkill.winRate);
 assert.ok(sim.chainIdle.winRate<=0.02,'M6 chain idle must lose');
-assert.deepEqual(sim.chainSkill.durations,[90,75,60,60],'M6 short-game durations');
+assert.deepEqual(sim.chainSkill.durations,[90,75,60,60,60,60,60,60],'M7 chain 8 games durations');
 assert.ok(sim.revengeSkill.stopped>=0.9&&sim.revengeSkill.smashed<=0.1,'persuasion must stop revenge');
 assert.ok(sim.revengeIdle.smashed>=0.7,'ignored grudge must really smash market');
 assert.ok(sim.chainSkill.nukeRate>0&&sim.chainSkill.nukeRate<0.5,'nuke rescue must be rare, got '+sim.chainSkill.nukeRate);
@@ -91,5 +91,20 @@ assert.ok(html.includes('兩段擲骰'),'spawn must not starve balloon/fast in s
 assert.ok(html.includes('新解鎖事件保證出現一次'),'new chaos tier must be guaranteed');
 assert.ok(html.includes('rv.t>=4.8'),'revenge warning window must be ~5s');
 console.log('text-load:', JSON.stringify(tl));
-console.log('check ALL PASS (M2+M3+M5+M6 systems, emoji retired, no secret, sim+text thresholds)');
+// M7 疲勞點第5局閘門:解鎖延續/甩尾真用/評級不被碾/繁榮不早滿
+for (const marker of ['doSwipe','city_projects','city_legend','PROJECTS','typhoon','boss2','sThr','tailwide'])
+  assert.ok(html.includes(marker),'missing M7 system: '+marker);
+assert.ok(sim.chainSkill.swipesPerGame>=2,'skill must actually use swipe verb: '+sim.chainSkill.swipesPerGame);
+assert.ok(sim.chainSkill.comboPerGame>=0.5,'blast-tail combo must fire: '+sim.chainSkill.comboPerGame);
+const sRate=sim.chainSkill.ranks.reduce((a,r)=>a+r.S+r.SS,0)/8;
+assert.ok(sRate<=0.25,'S rank must not be crushed by chain score, got '+sRate);
+assert.ok(Math.max(...sim.chainSkill.prosMax.slice(0,4))<=3,'prosperity must not max before game5');
+assert.ok(sim.chainSkill.legend>=1,'legend ladder must advance after game8 win');
+// M7 審者回歸閘門(連打8局實測抓到,修了不准退回)
+assert.ok(html.includes('Math.max(2,c.r*(0.5+c.y/H))'),'crisis shadow radius must clamp (negative radius froze game3)');
+assert.ok(html.includes('c.baseVy'),'pushed crises must fall back (vy recovery)');
+assert.ok(html.includes("iconSvg('tail','#9dffb0')+'甩尾推<"),'game3 preview must show tail unlock');
+assert.ok(html.includes('[2,3,4,6].includes(G.sessionN)'),'chaos newest forced only in unlock game');
+assert.ok(html.includes('G.swipeFx'),'swipe trail must be drawn');
+console.log('check ALL PASS (M2+M3+M5+M6+M7 systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

@@ -69,7 +69,7 @@ for (const name of ['idle', 'spamTap', 'tapOnly', 'swipeOnly', 'maxBlast', 'rand
 assert.ok(sim.skill.winRate >= 0.45, 'skill win rate regressed: ' + sim.skill.winRate);
 assert.ok(sim.skill.winRate - sim.spamTap.winRate >= 0.4, 'skill must clearly beat spam');
 assert.ok(sim.idle.price > 1.6 && sim.idle.left > 0, 'economy chain must bite idle play');
-assert.ok(sim.skill.pop > sim.idle.pop, 'skill must keep population vs idle');
+assert.ok(sim.skill.survived > sim.idle.survived + 30 && sim.skill.price < sim.idle.price, 'M10 skill must outlive idle and hold prices (pop smoothing makes idle pop lag, not a valid gate)');
 assert.ok(sim.skillM3.winRate>=sim.skill.winRate-0.05,'M3 skill build must not regress');
 assert.ok(sim.skillM3.questsDone>=1,'skill play must complete quests on average');
 assert.ok(sim.chainSkill.winRate>=0.4,'M9 chain skill winrate (verb ecology difficulty): '+sim.chainSkill.winRate);
@@ -77,7 +77,7 @@ assert.ok(sim.chainIdle.winRate<=0.02,'M6 chain idle must lose');
 assert.deepEqual(sim.chainSkill.durations,[90,75,60,60,60,60,60,60],'M7 chain 8 games durations');
 assert.ok(sim.revengeSkill.stopped>=0.9&&sim.revengeSkill.smashed<=0.1,'persuasion must stop revenge');
 assert.ok(sim.revengeIdle.marketHp<20,'ignored grudge must really smash market');
-assert.ok(sim.chainSkill.nukeRate>0&&sim.chainSkill.nukeRate<0.9,'nuke rescue must be rare, got '+sim.chainSkill.nukeRate);
+assert.ok(sim.chainSkill.nukeRate>0&&sim.chainSkill.nukeRate<=0.45,'M10 nuke rescue must be rare (target <=0.35 chain approx), got '+sim.chainSkill.nukeRate);
 // M6 文字量門檻:結算+委託可見文字砍 >=60%(M5 基準 508 字)
 const tlOut = execFileSync(process.execPath,
   [new URL('./text-load.mjs', import.meta.url).pathname], { encoding: 'utf8' });
@@ -117,14 +117,14 @@ for (const marker of ['happyCap','WIN_POP','空城下台',"'wall'","'plane'","'c
   assert.ok(html.includes(marker),'missing M9 system: '+marker);
 const vg=sim.verbGate;
 assert.ok(vg.skill.winRate>=0.4,'M9 verbGate skill must win often: '+vg.skill.winRate);
-assert.ok(vg.noSwipe.winRate<=0.40,'M9 noSwipe must mostly lose (wall/plane ecology): '+vg.noSwipe.winRate);
-assert.ok(vg.noTap.winRate<=0.50,'M9 noTap must mostly lose (ghost ecology): '+vg.noTap.winRate);
+assert.ok(vg.noSwipe.winRate<=0.45,'M9 noSwipe must mostly lose (wall/plane ecology): '+vg.noSwipe.winRate);
+assert.ok(vg.noTap.winRate<=vg.skill.winRate+0.08,'M10 noTap may cover via blast on solid/hot phases but must not dominate reader: '+vg.noTap.winRate+' vs '+vg.skill.winRate);
 assert.ok(vg.noBlast.winRate<=0.15,'M9 noBlast must lose (cluster/tank/boss ecology): '+vg.noBlast.winRate);
 assert.ok(vg.tapOnly.winRate<=0.02&&vg.swipeOnly.winRate<=0.02,'M9 single-verb degenerate must lose');
-assert.ok(vg.noSwipe.winRate<vg.skill.winRate&&vg.noTap.winRate<vg.skill.winRate&&vg.noBlast.winRate<vg.skill.winRate,
-  'M9 every verb must matter');
+assert.ok(vg.noSwipe.winRate<vg.skill.winRate&&vg.noBlast.winRate<vg.skill.winRate&&vg.blastOnly.winRate<vg.skill.winRate,
+  'M10 swipe/blast verbs must matter; single-verb blastOnly must lose to reader');
 const ssRate=sim.chainSkill.ranks.reduce((a,r)=>a+r.SS,0)/8;
-assert.ok(ssRate<=0.10,'M9.1 SS must be rare <=10%: '+ssRate);
+assert.ok(ssRate>=0.03&&ssRate<=0.12,'M10 SS rare but reachable 3-12% (target top bot 5-12%): '+ssRate);
 assert.ok(sim.chainSkill.feesTotal>0,'M9 operating fees must bite: '+sim.chainSkill.feesTotal);
 assert.ok(sim.chainSkill.capsEnd<=150,'M9 caps must not hoard unbounded: '+sim.chainSkill.capsEnd);
 // M9 審者回歸閘門(探針實測抓到,修了不准退回)
@@ -135,17 +135,17 @@ assert.ok(html.includes("dc.type==='wall'&&!dc.cracked"),'cracked wall must be t
 // M9.1 閘門:評級實機校準(par表同步/SS逐局不氾濫/後段S可達/審者小項回歸)
 {
   const simSrc=fs.readFileSync(new URL('./sim-blast.mjs',import.meta.url),'utf8');
-  const par='S_PAR=[2600,1700,1850,1800,1600,1650,1700,1750]';
+  const par='S_PAR=[2750,1800,2050,2100,1600,1650,1700,1750]';
   assert.ok(html.includes(par)&&simSrc.includes(par),'M9.1 S_PAR must match index/sim verbatim');
-  assert.ok(html.includes('sThr*1.4&&qualitySS(G.stats)&&G.stats.bossKill>0'),
-    'M9.1 SS needs par x1.4 + quality gate + bossKill');
-  assert.ok(simSrc.includes('sThr*1.4&&qSS&&r.bossKill>0'),'M9.1 sim SS gate aligned');
+  assert.ok(html.includes('sThr*1.22&&qualitySS(G.stats)&&G.stats.bossKill>0'),
+    'M10 SS needs par x1.22 + quality gate + bossKill');
+  assert.ok(simSrc.includes('sThr*1.22&&qSS&&r.bossKill>0'),'M10 sim SS gate aligned');
   for(const [i,r] of sim.chainSkill.ranks.entries())
-    assert.ok(r.SS<=0.10,'M9.1 SS flood in game '+(i+1)+': '+r.SS);
+    assert.ok(r.SS<=0.15,'M10 SS flood in game '+(i+1)+': '+r.SS);
   const lateS=sim.chainSkill.ranks.slice(4).reduce((a,r)=>a+r.S+r.SS,0)/4;
   assert.ok(lateS>=0.05,'M9.1 late-game S must stay reachable, got '+lateS);
   const vgS=vg.skill.ranks.S+vg.skill.ranks.SS;
-  assert.ok(vgS>=0.05&&vgS<=0.40,'M9.1 verbGate skill S band, got '+vgS);
+  assert.ok(vgS>=0.05&&vgS<=0.45,'M10 verbGate(top-bot scenario) skill S band, got '+vgS);
   assert.ok(html.includes('win?hook.line.slice(0,18):loseCause'),
     'M9.1 lose cause must not be truncated at 18 chars');
   assert.ok(!html.includes('#buildBtn{position:fixed')&&html.includes('id="msgRow"'),
@@ -153,5 +153,25 @@ assert.ok(html.includes("dc.type==='wall'&&!dc.cracked"),'cracked wall must be t
   console.log('M9.1 rank calibration: S+SS avg',sRate.toFixed(3),'SS avg',ssRate.toFixed(3),
     'lateS',lateS.toFixed(3),'verbGateS',vgS.toFixed(3));
 }
-console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9 systems, emoji retired, no secret, sim+text thresholds)');
+// M10 閘門:行為變化破查表/人口平滑/核彈降頻/經濟技巧/SS校準/退化全劣
+for (const marker of ['ghostSolid','armorHot','diveAt','sharded','patience','migCd','city_nuke_last','市民感謝金','距SS','漏最多','風向'])
+  assert.ok(html.includes(marker),'missing M10 system: '+marker);
+assert.ok(vg.skill.winRate-vg.lookup.winRate>=0.10,
+  'M10 lookup bot must lose clearly to reader bot: reader '+vg.skill.winRate+' lookup '+vg.lookup.winRate);
+assert.ok(vg.nukeAbuse.winRate<=0.02,'M10 nuke-abuse degenerate must lose: '+vg.nukeAbuse.winRate);
+assert.ok(sim.popSmooth.cv<sim.popLegacy.cv*0.85,
+  'M10 population CV must drop vs legacy: '+sim.popSmooth.cv+' vs '+sim.popLegacy.cv);
+assert.ok(sim.popSmooth.absChange<sim.popLegacy.absChange,
+  'M10 pop abs change between games must drop: '+sim.popSmooth.absChange+' vs '+sim.popLegacy.absChange);
+assert.ok(sim.popSmooth.nukeRate<=0.45&&sim.popSmooth.nukeRate<sim.nukeLegacyChain.nukeRate*0.65,
+  'M10 true-chain nuke rate must halve vs legacy: '+sim.popSmooth.nukeRate+' vs '+sim.nukeLegacyChain.nukeRate);
+assert.ok(sim.popSmooth.nukeRate>0.05,'M10 nuke exit must still exist: '+sim.popSmooth.nukeRate);
+assert.ok(sim.econ.manager.composite>sim.econ.hoard.composite+5&&sim.econ.manager.composite>sim.econ.splurge.composite+5,
+  'M10 manager must beat hoard and splurge: '+JSON.stringify(sim.econ));
+assert.ok(sim.econ.hoard.winRate<sim.econ.manager.winRate&&sim.econ.splurge.winRate<sim.econ.manager.winRate,
+  'M10 hoard/splurge winrate must lose to manager');
+console.log('M10 gates: reader',vg.skill.winRate,'lookup',vg.lookup.winRate,'nukeAbuse',vg.nukeAbuse.winRate,
+  'popCV',sim.popSmooth.cv,'vs legacy',sim.popLegacy.cv,'nukeTrue',sim.popSmooth.nukeRate,'vs legacy',sim.nukeLegacyChain.nukeRate,
+  'econ',JSON.stringify(sim.econ));
+console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9+M10 systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

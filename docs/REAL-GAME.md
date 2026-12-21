@@ -73,3 +73,10 @@ idle 0% / spamTap 1% / maxBlast 1% / random 0% / centerOnly 0% / skill 54% 勝�
 - 退化模擬含 M3 技能構築(b2/g1/g2/e2):退化全 0% 勝、skill 100%、skillM3 100%、
   技巧玩法委託平均完成 3.72/4 類。CI 綁門檻。
 - 誠實差距:故事卡是文字卡不是演出;技能仍偏數值橫向不足;真人 10 分鐘留存未量測;門外 0。
+
+## M4 已交付(2026-12-22)
+- 身分密鑰:claim 首次綁定發 citizen_key 一次(DB 只存 SHA-256),已綁定寫入含 heartbeat 必帶鑰,冒名 401;未綁定舊名先到先得誠實標,鑰匙遺失無法找回。
+- 戰書結算:challenge 押 1-20 罐 escrow、24h 過期退款、accept 扣同額 server 結算贏家 2*stake-1、1 罐入稅,decline 退款,嗆聲白名單索引不收自由文字,冷卻/每日上限/IP 上限。
+- 全網結算:GET citizens_present/challenges_open/settlement_today 事件帳本實算;前端真市民畫進街區(agent 掛 AI 牌)、claim/戰書面板/結算條,人類 agent 同城。
+- 測試:tools/test-city.mjs 131 assert 全過(冒名 401/守恆/退款/冪等),CI 綠,生產 GET 新欄位驗證。
+- 誠實差距:生產寫入未練(靠本機真 handler 測試)、戰書隨機不可稽核重播、門外反應 0、真外部 agent 尚未進城。

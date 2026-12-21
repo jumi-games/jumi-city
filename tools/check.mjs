@@ -205,6 +205,15 @@ assert.ok(vg.noTap.leakTypes.ghost>vg.skill.leakTypes.ghost*2,
     'no state mutation inside line comments in sim');
   assert.ok(simSrc.includes('S_PAR=[2500,2050,2000,2000,1550,1650,1550,1500]'),'M11 S_PAR in sim verbatim');
 }
+{ // M11獨立審回歸閘門(連打8局+探針:核彈太晚/冷卻緩降無出口/氣球重複吹扣/回城寬限/HP長尾)
+  const simSrc2=fs.readFileSync(new URL('./sim-blast.mjs',import.meta.url),'utf8');
+  for(const marker of ['returnGraceT','shieldT','Math.ceil(b.hp)','happy<=17&&slope<-8','G.happy>0&&!G.nukeUsed'])
+    assert.ok(html.includes(marker),'M11 review fix missing in index: '+marker);
+  for(const marker of ['returnGraceT','shieldT','happy<=17&&slope<-8','happy>0&&!nukeUsed'])
+    assert.ok(simSrc2.includes(marker),'M11 review fix missing in sim: '+marker);
+  assert.ok(!html.includes("popCount()+1)+'/14,城市又有希望"),'return pop msg must not overcount by 1');
+  assert.ok(html.includes("say('幸福崩盤!慢動作:核彈/急救/修市場!')"),'crash msg must fit 390px');
+}
 console.log('M11 gates: reader',vg.skill.winRate,'memorizer',vg.memorizer.winRate,'noTap',vg.noTap.winRate,
   'nukeTrue',sim.popSmooth.nukeRate,'return',JSON.stringify(sim.returnTest),
   'balloonHit',sim.balloonAB.m11.balloonHit,'vs legacy',sim.balloonAB.legacy.balloonHit,

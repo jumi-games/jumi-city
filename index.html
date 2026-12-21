@@ -566,7 +566,7 @@ function newGame(){
   boss:null,bossSpawned:false,districtHp:[...carry.hp],prosperity:[...carry.pros],
   repairing:carry.hp.map(h=>h<70),grudgeQueue:[...carry.grudge],
   revenge:carry.grudge.length?{name:carry.grudge[0],at:14+Math.random()*8,state:'wait',t:0}:null,
-  nukeReady:false,nukeUsed:false,leakTimes:[],blackoutT:0,paradeT:0,waveState:'',happyHist:[],crashT:0,crashCd:0,lastActionT:-9,returnHinted:0,
+  nukeReady:false,nukeUsed:false,returnGraceT:0,leakTimes:[],blackoutT:0,paradeT:0,waveState:'',happyHist:[],crashT:0,crashCd:0,lastActionT:-9,returnHinted:0,
   shake:0,freeze:0,flash:0,
   taxT:0,lastTax:0,fireT:0,catX:W/2,catPop:0,comboPop:0,comboN:0,priceWarned:0,chainMsgCd:0,
   oilMul:1,taxMul:1,priceMul:1,facDiscount:0,repairBonus:0,quests:null,
@@ -680,7 +680,8 @@ function blast(x,y,r,opts={}){
    const bd=Math.hypot(c.x-x,c.y-y);
    if(bd<r*0.30){c.dead=true;citHit++;G.stats.balloonHit++; // M11實機證據:蓄滿大爆也只吹開,只有正中心炸死
     hurtHappy(8,'氣球!',c.x,c.y);G.chaos+=2;burst(c.x,c.y,16,'#ff8fab',150,'spark');}
-   else{c.vx+=(c.x<x?-170:170);c.vy=-75;c.baseVy=30;if(c.dive)c.dive=false;
+   else if(c.shieldT>0){/* M11審修:護盾冷卻中同一氣球不重複吹開扣血(連鎖爆一發扣兩次-4) */}
+   else{c.shieldT=2;c.vx+=(c.x<x?-170:170);c.vy=-75;c.baseVy=30;if(c.dive)c.dive=false;
     G.stats.balloonPush++;pushCit++;hurtHappy(2,'氣球受驚',c.x,c.y-20);
     float(c.x,c.y-40,'吹開了!','#9dffb0',12);burst(c.x,c.y,8,'#9dffb0',110,'spark');}
    return;}
@@ -876,7 +877,7 @@ function update(dt){
     Math.max(...G.happyHist.filter(h=>G.t-h.t<=3).map(h=>h.happy))-G.happy>=23){
   G.crashT=3;G.crashCd=24;G.stats.crashWindows++;
   G.banner={text:'幸福崩盤!慢動作',t:2.2};sfxAlarm();G.catPop=1.5;
-  say('幸福崩盤!慢動作3秒:核彈/急救包/修市場,快選!');}
+  say('幸福崩盤!慢動作:核彈/急救/修市場!');} // M11審修:390px msg列不截斷抉擇
  if(G.blackoutT>0)G.blackoutT-=dt;
  if(G.paradeT>0)G.paradeT-=dt;
  if(G.typhoonT>0)G.typhoonT-=dt;
@@ -946,6 +947,7 @@ function update(dt){
     say('氣球俯衝!輕點煞車,別摔!');}}
   c.vy+=(c.baseVy-c.vy)*Math.min(1,dt*0.9); // M7審修:被推/甩上天的危機要落回來,不然永遠消失+影子半徑負值凍結
   if(c.slowT>0)c.slowT-=dt; // M11爆打散緩速
+  if(c.shieldT>0)c.shieldT-=dt; // M11審修氣球護盾冷卻
   c.x+=(c.vx+weather.wind+(G.affixes&&G.affixes.includes('gale')?22:0)+(G.typhoonT>0?55*Math.sin(G.t*1.7):0))*dt;c.y+=c.vy*(c.slowT>0?0.5:1)*dt;
   if(c.type==='plane'){if((c.vx>0&&c.x>W+40)||(c.vx<0&&c.x<-40)){ // 進場中的飛機在畫面外不算逃,飛出城只漏一次
     c.dead=true;G.stats.leaks++;G.stats.leakTypes.plane=(G.stats.leakTypes.plane||0)+1;G.leakTimes.push(G.t);G.chain=0; // M10審修:飛機漏也要進leakTypes/leakTimes(結算漏最多+核彈漏8觸發不漏計)
@@ -986,10 +988,12 @@ function update(dt){
  const hOld=G.happyHist[0]||{t:G.t,happy:G.happy};
  const slope=(G.happy-hOld.happy)/Math.max(1,G.t-hOld.t);
  const leak6=G.leakTimes.filter(x=>G.t-x<6).length;
- const nukeEmergency=(G.happy<6&&slope<-3)||(popCount()<=5&&G.happy<15&&G.t>12);
+ const nukeEmergency=(G.happy<6&&slope<-3)||(popCount()<=5&&G.happy<15&&G.t>12)
+  ||(G.happy<4&&G.t>12&&G.t-G.lastActionT<8); // M11審修:緩降崩盤+跨局冷卻中也要有緊急出口(探針cd版幸福歸零核彈從未出現),需有輸入防掛機刷
  const nukePredictive=G.t>15&&G.t-G.lastActionT<8&&((G.happy<12&&slope<-3.0)||(leak6>=5&&G.happy<13)
+  ||(G.happy<=17&&slope<-8)||(leak6>=6&&G.happy<=17&&slope<-6) // M11審修:陡跌/漏怪密集在幸福<=17就預測,等<13一發市民爆傷-30~60就直接死(實機g7幸福16斜率-10漏6=9未觸發)
   ||(popCount()<=6&&G.happy<16&&G.t>20)||G.happy<7||(G.leakTimes.length>=8&&G.happy<11));
- if(!G.nukeUsed&&!G.nukeReady&&(nukeEmergency||(nukePredictive&&!nukeCd))){
+ if(G.happy>0&&!G.nukeUsed&&!G.nukeReady&&(nukeEmergency||(nukePredictive&&!nukeCd))){ // M11審修:死後才亮核彈沒用
   G.nukeReady=true;const ub=$('ultBtn');ub.style.display='block';
   ub.textContent='憤怒核彈!';ub.className='nuke';
   G.banner={text:'焗米怒了!',t:2.4};sfxAlarm();G.catPop=1.5;
@@ -1007,7 +1011,7 @@ function update(dt){
     burst(c.x,c.y,18,'#7bf1ff',170,'drop');beep(740,.12,'sine',.1);}});
   G.crises=G.crises.filter(c=>!c.dead);}
  // 市民作息移動 + 經濟鏈離城/回城
- G.migCd-=dt;G.retCd-=dt; // M10遷移速率上限計時
+ G.migCd-=dt;G.retCd-=dt;if(G.returnGraceT>0)G.returnGraceT-=dt; // M10遷移速率上限計時+M11審修核彈回城寬限
  for(const p of G.citizens){
   p.bubbleT-=dt;p.bubbleCd-=dt;
   if(p.injured>0)p.injured-=dt*(G.facilities.includes('hosp')?2.2:1);
@@ -1024,7 +1028,7 @@ function update(dt){
    continue;}
   if(p.gone){ // M11回城放寬:資格物價<1.45且幸福>26(舊<1.35/>40窗口體感不存在),
    // 想家速率提高、消退-0.12/秒不一筆勾銷(外審保脾氣)、回城1人/1.25秒走回來看得見
-   const canReturn=pr<1.45&&G.happy>26;
+   const canReturn=(pr<1.45&&G.happy>26)||G.returnGraceT>0; // M11審修:核彈後6秒寬限,幸福未回>26也走回來(不然文案說想回家、門卻擋住)
    if(canReturn&&!G.returnHinted&&G.citizens.some(q=>q.gone)){G.returnHinted=1;
     say('物價降了,市民想回家了…守住市場他們就走回來');}
    if(!canReturn)G.returnHinted=0;
@@ -1033,7 +1037,7 @@ function update(dt){
     p.gone=false;p.returning=true;p.x=Math.random()<.5?-14:W+14;
     bubble(p,LINES.back[Math.floor(Math.random()*LINES.back.length)]);
     float(clamp(p.x,40,W-40),H-150,p.name+'回城了!','#9dffb0',15);
-    say(p.name+'走回城了!人口'+(popCount()+1)+'/14,城市又有希望');}
+    say(p.name+'走回城了!人口'+popCount()+'/14,城市又有希望');} // M11審修:gone已清再+1會比人口pill多1
    continue;}
   if(G.storyScene&&G.storyScene.p===p){ // 故事演出:走近焗米
    const tx2=G.catX-64,vx2=clamp((tx2-p.x)*2.4,-88,88);
@@ -2081,7 +2085,7 @@ function draw(){
   ctx.beginPath();ctx.arc(b.x,b.y,ringR,0,6.28);ctx.stroke();
   ctx.fillStyle='rgba(16,10,30,.78)';rr(b.x-52,b.y-b.r-24,104,17,8);ctx.fill();
   ctx.fillStyle=crit?'#ffcf3f':'#fff';ctx.font='bold 12px system-ui';ctx.textAlign='center';
-  ctx.fillText('金庫核心 HP '+b.hp+(crit?' 現在炸!':''),b.x,b.y-b.r-11.5);}
+  ctx.fillText('金庫核心 HP '+Math.ceil(b.hp)+(crit?' 現在炸!':''),b.x,b.y-b.r-11.5);} // M11審修:護盾0.3傷讓HP變9.3999長尾
  if(G.boss2&&!G.boss2.dead){const b=G.boss2;shadow(b.x,H-70,32,.3);
   ctx.save();ctx.translate(b.x,b.y);ctx.rotate(Math.sin(G.t*2.4)*0.08);
   ctx.fillStyle=shade('#2f5c66',light);rr(-28,-25,56,50,9);ctx.fill();
@@ -2093,7 +2097,7 @@ function draw(){
   ctx.beginPath();ctx.arc(b.x,b.y,b.r+26-Math.abs(ph2-0.5)*52,0,6.28);ctx.stroke();
   ctx.fillStyle='rgba(16,10,30,.78)';rr(b.x-44,b.y-b.r-22,88,16,8);ctx.fill();
   ctx.fillStyle=crit2?'#ffcf3f':'#fff';ctx.font='bold 11px system-ui';ctx.textAlign='center';
-  ctx.fillText('副核心 HP '+b.hp+(crit2?' 現在炸!':''),b.x,b.y-b.r-10.5);}
+  ctx.fillText('副核心 HP '+Math.ceil(b.hp)+(crit2?' 現在炸!':''),b.x,b.y-b.r-10.5);}
  if(G.swipeFx){const f=G.swipeFx;ctx.strokeStyle='rgba(157,255,176,'+(f.life*1.6)+')';
   ctx.lineWidth=10*f.life+2;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(f.x1,f.y1);
   ctx.quadraticCurveTo((f.x1+f.x2)/2,(f.y1+f.y2)/2-26,f.x2,f.y2);ctx.stroke();}
@@ -2184,7 +2188,7 @@ function draw(){
  if(G&&G.crashT>0){ctx.strokeStyle='rgba(255,59,48,'+(0.55+Math.sin(performance.now()/110)*0.35)+')'; // M11崩盤慢動作紅框
   ctx.lineWidth=9;ctx.strokeRect(4,4,W-8,H-8);
   ctx.fillStyle='#ff5d5d';ctx.font='900 16px system-ui';ctx.textAlign='center';
-  ctx.fillText('幸福崩盤!慢動作 '+G.crashT.toFixed(1)+'s',W/2,40);}
+  ctx.fillText('慢動作 '+G.crashT.toFixed(1)+'s',W/2,58);} // M11審修:避開banner框(y8-42)雙字重疊
  if(G&&G.frenzyT>0){ctx.strokeStyle='rgba(255,93,143,'+(0.5+Math.sin(performance.now()/90)*0.3)+')';
   ctx.lineWidth=7;ctx.strokeRect(3,3,W-6,H-6);
   ctx.fillStyle='#ff5d8f';ctx.font='900 15px system-ui';ctx.textAlign='center';
@@ -2345,6 +2349,7 @@ function start(){SESSION.n++;SESSION.ts=Date.now();store.set('city_session',SESS
  last=performance.now();requestAnimationFrame(loop);}
 $('ultBtn').onclick=()=>{if(!G||G.over||paused)return;G.lastActionT=G.t;
  if(G.nukeReady){G.nukeReady=false;G.nukeUsed=true;localStorage.setItem('city_nuke_last',G.sessionN); // M11核彈跨局冷卻1局
+  G.returnGraceT=6; // M11審修核彈回城寬限6秒
   for(const p of G.citizens){p.patience*=0.5;if(p.gone)p.homeT=Math.min(1,p.homeT+0.5);} // M11空城救援窗:耐心減半+想家暴增,市民走回來
   const ub=$('ultBtn');ub.className='';ub.textContent='焗米大招!';
   ub.style.display=G.ult>=3?'block':'none';G.catPop=1.8;

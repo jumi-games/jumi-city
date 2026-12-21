@@ -65,7 +65,7 @@ function run(strategy,seed,opts={}){
   let spawnT=0,cool=0,chain=0,heat=0,chaos=0,taxT=0,fireT=0,leftCount=0,lastBlast=-9;
   let swipes=0,swipeKills=0,comboTail=0,leaks=0,taps=0,defuse=0,cracked=0;const leakTypes={};
   let migCd=0,retCd=0,windDir=1,windT=6,balloonCrash=0,diveSave=0,popMin=14;
-  let balloonHit=0,balloonPush=0,crashT=0,crashCd=0,crashWindows=0,returns=0,dispersed=0,lastActionT=-9,nukeTrigT=-1,happyAtNuke=-1;
+  let balloonHit=0,balloonPush=0,crashT=0,crashCd=0,crashWindows=0,returns=0,dispersed=0,lastActionT=-9,nukeTrigT=-1,happyAtNuke=-1,returnGraceT=0;
   const happyHist=[]; // M11幸福斜率/崩盤偵測(4.5秒窗)
   let boss=null,boss2=null,bossSpawned=false,questCaps=0;
   const dt=0.1;
@@ -160,13 +160,15 @@ function run(strategy,seed,opts={}){
     // M11核彈預測觸發:幸福低且快速下跌/6秒漏怪密集/人口危急,不等幸福<5才來;
     // 跨局冷卻1局(外審防刷:預測觸發需最近8秒有輸入,掛機放怪刷不出);緊急出口穿冷卻
     const leak6=leakTimes.filter(x=>t-x<6).length;
-    const emergency=(happy<6&&slope<-3)||(pop()<=5&&happy<15&&t>12);
+    const emergency=(happy<6&&slope<-3)||(pop()<=5&&happy<15&&t>12)
+      ||(happy<4&&t>12&&t-lastActionT<8); // M11審修緩降+冷卻緊急出口(需輸入)
     const predictive=t>15&&t-lastActionT<8&&((happy<12&&slope<-3.0)||(leak6>=5&&happy<13)
+      ||(happy<=17&&slope<-8)||(leak6>=6&&happy<=17&&slope<-6) // M11審修陡跌提前預測
       ||(pop()<=6&&happy<16&&t>20)||happy<7||(leakTimes.length>=8&&happy<11));
     const nukeTrig=opts.legacyNuke?(t>15&&(happy<20||(leakTimes.length>=4&&happy<32)))
       :(emergency||(predictive&&!(opts.nukeCd>0)));
-    if(!nukeUsed&&opts.persuade&&nukeTrig){
-      nukeUsed=true;nukeTrigT=t;happyAtNuke=Math.round(happy);let n=0;
+    if(happy>0&&!nukeUsed&&opts.persuade&&nukeTrig){
+      nukeUsed=true;nukeTrigT=t;happyAtNuke=Math.round(happy);returnGraceT=6;let n=0; // M11審修核彈回城寬限
       for(const p of citizens){p.patience*=0.5;if(p.gone)p.homeT=Math.min(1,p.homeT+0.5);} // M11空城救援窗:耐心減半+想家暴增
       for(const c of crises){
         if((c.type==='armor'||c.type==='wall')&&!c.cracked){c.cracked=true;c.hp=1;cracked++;continue;}
@@ -186,6 +188,7 @@ function run(strategy,seed,opts={}){
       if(c.type==='balloon'&&!c.dive&&c.age>c.diveAt&&c.y>110){c.dive=true;c.baseVy=92;} // M10俯衝
       c.vy+=(c.baseVy-c.vy)*Math.min(1,dt*0.9);
       if(c.slowT>0)c.slowT-=dt; // M11爆打散緩速50%兩秒(外審控場)
+      if(c.shieldT>0)c.shieldT-=dt; // M11審修氣球護盾冷卻
       c.x+=c.vx*dt;c.y+=c.vy*(c.slowT>0?0.5:1)*dt;
       if(c.type==='plane'){if((c.vx>0&&c.x>W+40)||(c.vx<0&&c.x<-40)){c.dead=1;leaks++;leakTypes.plane=(leakTypes.plane||0)+1;chain=0;happy-=4*dmgMul;}} // M11紙飛機逃逸幸福-4(甩尾生態位)
       else if(c.x<16){c.x=16;c.vx=Math.abs(c.vx);}else if(c.x>W-16){c.x=W-16;c.vx=-Math.abs(c.vx);}}
@@ -205,12 +208,12 @@ function run(strategy,seed,opts={}){
         for(const p of citizens)if(p.gone&&R()<dt*(0.08+(14-pop())*0.025)){p.gone=false;p.x=R()<.5?4:W-4;}
       }
     }else{ // M10人口慣性:耐心/想家累積+遷移速率上限(離1/2.2s,回1/1.6s)
-      migCd-=dt;retCd-=dt;
+      migCd-=dt;retCd-=dt;if(returnGraceT>0)returnGraceT-=dt;
       const sev=Math.min(0.22,(pr>1.45?(pr-1.2)*0.10:0)+(happy<32?0.05:0)+(districtHp[0]<=0?0.04:0));
       for(const p of citizens){
         if(!p.gone){p.patience=Math.max(0,Math.min(1,p.patience+(sev>0?dt*sev*p.patMul:-dt*0.25)));
           if(p.patience>=1&&migCd<=0){migCd=2.2;p.patience=0;p.gone=true;leftCount++;}}
-        else{const canReturn=opts.legacyReturn?(pr<1.35&&happy>40):(pr<1.45&&happy>26); // M11回城資格放寬(外審消退-0.12保脾氣)
+        else{const canReturn=opts.legacyReturn?(pr<1.35&&happy>40):((pr<1.45&&happy>26)||returnGraceT>0); // M11回城資格放寬+M11審修核彈寬限
           p.homeT=Math.max(0,Math.min(1,p.homeT+(canReturn?dt*(0.16+(14-pop())*0.03)*p.patMul:-dt*(opts.legacyReturn?0.2:0.12))));
           if(p.homeT>=1&&retCd<=0){retCd=opts.legacyReturn?1.6:1.25;p.homeT=0;p.patience=0;p.gone=false;returns++;p.x=R()<.5?4:W-4;}}}
     }
@@ -324,7 +327,8 @@ function run(strategy,seed,opts={}){
           if(c.type==='balloon'){ // M11爆風護盾:正中心或蓄滿大爆才炸死,其餘吹開(取消俯衝,代價幸福-2+完美中斷)
             const bd=Math.hypot(c.x-cx,c.y-cy);
             if(opts.legacyBalloon||bd<r*0.30){c.dead=1;balloonHit++;happy-=8;chaos+=2;} // M11只有正中心炸死(實機bot蓄滿誤殺7次證據)
-            else{c.vx+=(c.x<cx?-170:170);c.vy=-75;c.dive=false;c.baseVy=30;balloonPush++;happy-=2;pushCit++;} // 吹開斷完美但不計炸傷市民
+            else if(c.shieldT>0){/* M11審修護盾冷卻不重複扣 */}
+            else{c.shieldT=2;c.vx+=(c.x<cx?-170:170);c.vy=-75;c.dive=false;c.baseVy=30;balloonPush++;happy-=2;pushCit++;} // 吹開斷完美但不計炸傷市民
             return;}
           if(c.type==='ghost'){ // M11輕點硬門:爆打凝實霧只打散(轉霧散+緩速+推開),霧散爆穿,收尾必須輕點
             if(ghostSolid(c)){c.phOff=(c.solidDur||0.95)+0.01-c.age;c.slowT=2;c.vy=Math.min(c.vy,10);dispersed++;}

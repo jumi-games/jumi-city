@@ -26,13 +26,15 @@ function run(strategy,seed,opts={}){
     return 2;
   }
   while(t<90&&happy>0){
-    t+=dt;spawnT-=dt;cool-=dt;heat=Math.max(0,heat-dt*0.55);
+    t+=dt;spawnT-=dt;cool-=dt;heat=Math.max(0,heat-dt*0.34); // 與實機一致:蓄力熱衰減
     const hour=(16+t/15)%24;
     const wave=1+t/30;
-    if(spawnT<=0&&t<86){spawnT=Math.max(0.32,1.0-wave*0.19);
-      const kind=R();const type=kind<0.62?'normal':kind<0.8?'fast':kind<0.92?'tank':'split';
-      crises.push({x:20+R()*(W-40),y:-20,vy:(type==='fast'?95:type==='tank'?34:55)*(0.85+R()*0.3),vx:(R()-.5)*22,
-        hp:type==='tank'?3:1,r:type==='tank'?26:17,type,age:0});}
+    if(spawnT<=0&&t<86){spawnT=Math.max(0.5,1.18-(t/90)*0.68);
+      const kind=R();let type='normal';
+      if(t>12&&kind<0.14)type='balloon';else if(t>8&&kind<0.3)type='fast';
+      else if(t>25&&kind<0.44)type='tank';else if(t>35&&kind<0.56)type='split';
+      crises.push({x:20+R()*(W-40),y:-20,vy:(type==='fast'?118:type==='tank'?36:type==='balloon'?40:55)*(0.85+R()*0.3),vx:(R()-.5)*22,
+        hp:type==='tank'?3:1,r:type==='tank'?27:type==='balloon'?16:17,type,age:0});}
     for(const c of crises){c.x+=c.vx*dt;c.y+=c.vy*dt;c.age+=dt;
       if(c.x<16||c.x>W-16)c.vx*=-1;}
     for(const p of citizens){
@@ -43,17 +45,17 @@ function run(strategy,seed,opts={}){
       p.x+=Math.sign(tx-p.x)*Math.min(Math.abs(tx-p.x),34*dt);
     }
     const pr=price();
-    if(pr>1.55||happy<32||districtHp[0]<=0){
-      for(const p of citizens)if(!p.gone&&R()<dt*0.05*(pr-1.2)){p.gone=true;leftCount++;}
+    if(pr>1.45||happy<32||districtHp[0]<=0){
+      for(const p of citizens)if(!p.gone&&R()<dt*0.09*Math.max(0.2,pr-1.2)){p.gone=true;leftCount++;}
     }else if(pr<1.25&&happy>55){
       for(const p of citizens)if(p.gone&&R()<dt*0.08){p.gone=false;p.x=R()<.5?4:W-4;}
     }
     happy-=(pr-1)*0.7*dt;
-    if(facilities.includes('lamp')&&hour>=17&&hour<23)happy+=0.3*dt;
+    if(facilities.includes('lamp')&&hour>=17&&hour<23)happy+=0.45*dt;
     happy=Math.min(100,happy);
     taxT+=dt;
     if(taxT>=5){taxT=0;const alive=districtHp.filter(h=>h>0).length;
-      score+=Math.round(alive*4*popRatio());caps+=Math.round(alive*popRatio());}
+      score+=Math.round(alive*4*popRatio());caps+=Math.round(alive*0.25*popRatio());}
     fireT-=dt;
     if(fireT<=0){fireT=2.5;
       facilities.forEach((f,di)=>{if(f!=='fire')return;
@@ -61,10 +63,12 @@ function run(strategy,seed,opts={}){
         if(c){c.dead=true;cleared++;score+=6;}});
       crises=crises.filter(c=>!c.dead);}
     chaos=Math.max(0,chaos-dt*(facilities.includes('police')?0.22:0.05));
-    for(const c of crises)if(c.y>H-46&&!c.dead){c.dead=1;chain=0;
+    for(const c of crises)if(c.y>H-46&&!c.dead){c.dead=1;
+      if(c.type==='balloon'){happy=Math.min(100,happy+4);continue;}
+      chain=0;
       const di=Math.min(4,Math.floor(c.x/DW));
-      districtHp[di]=Math.max(0,districtHp[di]-(c.type==='tank'?34:20));
-      happy-=c.type==='tank'?13:7;}
+      districtHp[di]=Math.max(0,districtHp[di]-(c.type==='tank'?28:16));
+      happy-=c.type==='tank'?8:4;}
     crises=crises.filter(c=>!c.dead);
     if(cool<=0&&crises.length){
       const shot=strategy({crises,citizens,t,R,happy,caps,districtHp,facilities,price:pr});
@@ -74,19 +78,21 @@ function run(strategy,seed,opts={}){
         else if(shot.build!=='repair'&&caps>=FAC_COST&&!facilities[shot.district]){
           caps-=FAC_COST;facilities[shot.district]=shot.build;cool=0.3;}
         else cool=0.2;
-      }else if(shot){blasts++;cool=0.55+shot.r/130;
-        heat+=0.34;if(heat>1){happy-=6;cool+=1.6;heat=0.4;}
+      }else if(shot){blasts++;cool=0.55+shot.r/130+shot.r/150; // +蓄力時間(實機按住才有大圈)
+        heat+=0.52;if(heat>1){happy-=8;cool+=2.2;heat=0.4;} // 與實機一致:過熱懲罰
         let kills=0;
+        let balloonHit=0;
         for(const c of crises){const d=Math.hypot(c.x-shot.x,c.y-shot.y);
-          if(d<shot.r+c.r){c.hp--;if(c.hp<=0){c.dead=1;kills++;
+          if(d<shot.r+c.r){if(c.type==='balloon'){c.dead=1;balloonHit++;happy-=8;chaos+=2;continue;}
+            c.hp--;if(c.hp<=0){c.dead=1;kills++;
             if(c.type==='split')for(let i=0;i<2;i++)crises.push({x:c.x+(R()-.5)*40,y:c.y,vy:70,vx:(R()-.5)*60,hp:1,r:13,type:'normal',age:0});}}}
         let citHit=0;
         for(const p of citizens){if(p.gone)continue;
           if(Math.hypot(p.x-shot.x,p.y-shot.y)<shot.r*0.82){citHit++;p.injured=6;
             const hosp=facilities[Math.min(4,Math.floor(p.x/DW))]==='hosp';
             happy-=hosp?3:6;chaos+=1;}}
-        cleared+=kills;hitCit+=citHit;caps+=kills;
-        if(kills>0&&citHit===0){chain++;if(kills>=3){perfect++;caps+=3;score+=kills*10+chain*15;}else score+=kills*10+chain*3;}
+        cleared+=kills;hitCit+=citHit+balloonHit;citHit+=balloonHit;if(kills>0)caps+=kills>=3&&citHit===0?2:1;
+        if(kills>0&&citHit===0){chain++;if(kills>=3){perfect++;happy=Math.min(100,happy+2);score+=kills*10+chain*15;}else score+=kills*10+chain*3;}
         else chain=0;
         if(chaos>=5){score=Math.max(0,score-80);chaos=Math.max(0,chaos-3);cool+=0.8;}
         crises=crises.filter(c=>!c.dead);
@@ -110,7 +116,7 @@ const S={
     let best=null;
     for(const c of crises)for(const r of[44,62,82,104]){
       let kills=0,cit=0;
-      for(const o of crises)if(Math.hypot(o.x-c.x,o.y-c.y)<r+o.r)kills+=o.hp>1?0.4:1;
+      for(const o of crises)if(Math.hypot(o.x-c.x,o.y-c.y)<r+o.r){if(o.type==='balloon')cit+=2;else kills+=o.hp>1?0.4:1;}
       for(const p of citizens)if(!p.gone&&Math.hypot(p.x-c.x,p.y-c.y)<r*0.82)cit++;
       const urgent=c.y>H-190?2.2:1;
       const mkt=(Math.floor(c.x/DW)===2&&c.y>H-260)?1.5:1;

@@ -14,7 +14,7 @@ body{user-select:none;-webkit-user-select:none;margin:0;background:#14101f;color
 #heatBar{width:52px;height:9px;background:#3a2c55;border-radius:99px;overflow:hidden}
 #heatFill{height:100%;background:#ffcf3f;width:0%}
 canvas{flex:1;width:100%;touch-action:none;display:block}
-#msg{min-height:28px;text-align:left;padding-right:124px;font-weight:800;color:#ffe9a8;font-size:14px}
+#msg{min-height:28px;text-align:left;padding:0 8px;font-weight:800;color:#ffe9a8;font-size:14px}
 button{background:#ffcf3f;border:0;border-radius:14px;padding:12px 18px;font-weight:900;font-size:16px;cursor:pointer;color:#241a3d}
 button:disabled{opacity:.38;cursor:default}
 .overlay{position:fixed;inset:0;background:rgba(10,6,20,.88);display:flex;align-items:center;justify-content:center;z-index:9;padding:14px;overflow-y:auto}
@@ -33,8 +33,8 @@ button:disabled{opacity:.38;cursor:default}
 .facBtns button{padding:7px 9px;font-size:12px;border-radius:10px;background:#453372;color:#fff}
 .facBtns button.built{background:#ffcf3f;color:#241a3d}
 .facBtns button.repair{background:#2e6b4f;color:#d8ffe9}
-#buildBtn{position:fixed;right:12px;top:118px;z-index:5;background:#2e6b4f;color:#fff;border-radius:99px;padding:10px 14px;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
-#ultBtn{display:none;position:fixed;right:12px;top:164px;z-index:5;background:#ff5d8f;color:#fff;border-radius:99px;padding:12px 16px;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+#buildBtn{position:fixed;right:12px;bottom:104px;z-index:5;background:#2e6b4f;color:#fff;border-radius:99px;padding:10px 14px;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+#ultBtn{display:none;position:fixed;right:12px;bottom:154px;z-index:5;background:#ff5d8f;color:#fff;border-radius:99px;padding:12px 16px;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
 </style></head><body>
 <div id="wrap">
  <div id="hud">
@@ -172,7 +172,7 @@ function newGame(){
   x:24+Math.random()*(W-48),lane:Math.random(),vx:0,dir:1,walkPh:Math.random()*6,moving:false,
   state:'work',mood:0,heart:+(localStorage.getItem('heart_'+d[0])||0),
   hurt:0,saved:0,injured:0,gone:false,leaving:false,returning:false,
-  bubble:'',bubbleT:0,bubbleCd:2+Math.random()*8,jit:((i*41)%64)-32,fleeT:0}));
+  bubble:'',bubbleT:0,bubbleCd:2+Math.random()*8,jit:((i*41)%64)-32,fleeT:0,wander:0,wanderT:Math.random()*4}));
  const props=[];
  for(let i=0;i<3;i++)props.push({type:'oil',x:50+i*(W-100)/2+(Math.random()-.5)*30,y:H-260-Math.random()*150,r:15,alive:true,respawn:0});
  props.push({type:'water',x:60+Math.random()*(W-120),y:H-330,r:17,alive:true,respawn:0});
@@ -235,7 +235,7 @@ function blast(x,y,r,opts={}){
  let kills=0,citHit=0;
  const damage=(c,dmg)=>{
   if(c.type==='balloon'){c.dead=true;citHit++;G.stats.balloonHit++;
-   hurtHappy(10,'炸到氣球市民!',c.x,c.y);G.chaos+=2;burst(c.x,c.y,16,'#ff8fab',150,'spark');return;}
+   hurtHappy(8,'炸到氣球市民!',c.x,c.y);G.chaos+=2;burst(c.x,c.y,16,'#ff8fab',150,'spark');return;}
   c.hp-=dmg;
   if(c.hp<=0&&!c.dead){c.dead=true;kills++;G.stats.kills++;
    burst(c.x,c.y,13,c.type==='fire'?'#ff7b3f':'#ffe9a8',190,'spark');
@@ -280,12 +280,12 @@ function blast(x,y,r,opts={}){
     burst(p.x,py-16,5,'#ff8fab',60,'heart');}}
  }
  G.stats.citHit+=citHit;
- if(kills>0)addCaps(kills+(kills>=3&&citHit===0?3:0),x,y-r-26);
+ if(kills>0)addCaps(kills>=3&&citHit===0?2:1,x,y-r-26);
  if(kills>0&&citHit===0){if(kills>=2){G.chain++;G.comboPop=1;G.comboN=G.chain;}
   G.bestChain=Math.max(G.bestChain,G.chain);
   const pts=Math.round((kills*8+G.chain*6+(kills>=3?45:0))*G.scoreMul);
   G.score+=pts;float(x,y-r-10,'+'+pts+(kills>=3?' 完美連鎖 x'+G.chain:''),'#ffe9a8',kills>=3?20:15);
-  if(kills>=3){G.stats.perfect++;G.ult=Math.min(3,G.ult+1);
+  if(kills>=3){G.stats.perfect++;G.ult=Math.min(3,G.ult+1);G.happy=Math.min(100,G.happy+2);
    if(G.ult>=3)$('ultBtn').style.display='block';
    if(G.perfectHeal)G.happy=Math.min(100,G.happy+G.perfectHeal);
    beep(990,.15,'sine',.2);beep(1320,.22,'sine',.16);}}
@@ -312,7 +312,7 @@ function update(dt){
  // 經濟鏈:物價壓力磨幸福;燈籠(夜市未夷平)傍晚回復;住宅夷平持續掉
  G.happy-=(pr-1)*0.7*dt;
  if(hour>=17&&hour<23&&G.districtHp[3]>0)
-  G.happy+=Math.min(0.6,0.3*G.facilities.filter(f=>f==='lamp').length)*dt;
+  G.happy+=Math.min(0.9,0.45*G.facilities.filter(f=>f==='lamp').length)*dt;
  if(G.districtHp[0]<=0)G.happy-=0.2*dt;
  G.happy=Math.min(100,G.happy);
  if(pr>1.5&&G.priceWarned<1){G.priceWarned=1;say('市場受損,物價漲到 x'+pr.toFixed(2)+'!市民開始想離城——修市場!');}
@@ -324,11 +324,11 @@ function update(dt){
   const popR=popCount()/14,vaultMul=G.districtHp[1]>0?1:0.5;
   G.lastTax=Math.round(alive*4*popR*vaultMul);
   G.score+=G.lastTax;G.stats.tax+=G.lastTax;
-  addCaps(Math.round(alive*popR*vaultMul));
+  addCaps(Math.round(alive*0.25*popR*vaultMul));
   float(W/2,H-168,'稅收 +'+G.lastTax+'('+alive+'/5街區,人口'+popCount()+'/14)','#9dffb0',13);}
  G.heat=Math.max(0,G.heat-dt*0.34);
  G.spawnT-=dt;
- const interval=Math.max(0.32,1.0-(1+G.t/30)*0.19);
+ const interval=Math.max(0.5,1.18-(G.t/90)*0.68);
  if(G.spawnT<=0&&G.t<86){G.spawnT=interval;spawnCrisis();}
  if(G.t>76&&!G.bossSpawned){G.bossSpawned=true;
   G.boss={x:W/2,y:-50,vy:17,r:44,hp:9,dead:false};
@@ -337,18 +337,18 @@ function update(dt){
   if(G.boss.y>H-130){G.boss.dead=true;hurtHappy(30,'核心落地!',G.boss.x,H-150);
    G.shake=18;burst(G.boss.x,H-120,54,'#ff5d5d',290,'spark');}}
  for(const c of G.crises){c.age+=dt;c.x+=(c.vx+weather.wind)*dt;c.y+=c.vy*dt;
-  if(c.x<16||c.x>W-16)c.vx*=-1;
+  if(c.x<16){c.x=16;c.vx=Math.abs(c.vx);}if(c.x>W-16){c.x=W-16;c.vx=-Math.abs(c.vx);}
   if(c.y>H-72&&!c.dead){c.dead=true;
    if(c.type==='balloon'){G.stats.balloonSaved++;G.happy=Math.min(100,G.happy+4);addCaps(2,c.x,H-120);
     float(c.x,H-112,'氣球市民平安落地 +4','#9dffb0',15);beep(880,.15);}
    else{G.stats.leaks++;G.chain=0;const di=distOf(c.x);
     const before=G.districtHp[di];
-    G.districtHp[di]=Math.max(0,G.districtHp[di]-(c.type==='tank'?34:20));
+    G.districtHp[di]=Math.max(0,G.districtHp[di]-(c.type==='tank'?28:16));
     if(G.districtHp[di]<=0&&before>0){say(DISTRICTS[di].n+'被夷平了!'+DISTRICTS[di].fn.split(',')[1]+'!');
      burst(c.x,H-90,30,'#8a7a5c',240,'debris');}
     else if(di===2&&G.chainMsgCd<=0){G.chainMsgCd=4;
      float(c.x,H-140,'市場受損→物價 x'+priceOf().toFixed(2),'#ffb84d',14);}
-    hurtHappy(c.type==='tank'?13:7,DISTRICTS[di].n+'被砸',c.x,H-112);
+    hurtHappy(c.type==='tank'?8:4,DISTRICTS[di].n+'被砸',c.x,H-112);
     G.shake=Math.max(G.shake,7);burst(c.x,H-72,20,'#ff5d5d',210,'spark');
     burst(c.x,H-72,8,'#8a7a5c',160,'debris');beep(110,.3,'sawtooth',.22);}}}
  G.crises=G.crises.filter(c=>!c.dead);
@@ -365,8 +365,8 @@ function update(dt){
  for(const p of G.citizens){
   p.bubbleT-=dt;p.bubbleCd-=dt;
   if(p.injured>0)p.injured-=dt*(G.facilities.includes('hosp')?2.2:1);
-  if(!p.gone&&!p.leaving&&(pr>1.55||G.happy<32||G.districtHp[0]<=0)
-     &&Math.random()<dt*0.05*Math.max(0.15,pr-1.2)){
+  if(!p.gone&&!p.leaving&&(pr>1.45||G.happy<32||G.districtHp[0]<=0)
+     &&Math.random()<dt*0.09*Math.max(0.2,pr-1.2)){
    p.leaving=true;G.stats.left++;
    bubble(p,LINES.leave[Math.floor(Math.random()*LINES.leave.length)]);
    if(G.chainMsgCd<=0){G.chainMsgCd=4;say(p.name+'拖著行李離城了…物價 x'+pr.toFixed(2)+',人口下降稅收跟著掉');}}
@@ -380,9 +380,10 @@ function update(dt){
     say(p.name+'回城了!物價正常,城市又有希望');}
    continue;}
   const sch=scheduleOf(p,hour);p.state=sch.state;
-  const dw=W/5,tx=sch.dist*dw+dw/2+p.jit;
+  const dw=W/5;p.wanderT-=dt;if(p.wanderT<=0){p.wanderT=2.5+Math.random()*3.5;p.wander=(Math.random()-.5)*dw*0.72;}
+  const tx=clamp(sch.dist*dw+dw/2+p.jit*0.4+p.wander,sch.dist*dw+12,sch.dist*dw+dw-12);
   let vx=0;
-  if(Math.abs(tx-p.x)>7)vx=Math.sign(tx-p.x)*36;
+  if(Math.abs(tx-p.x)>7)vx=Math.sign(tx-p.x)*30;
   if(p.fleeT>0){p.fleeT-=dt;vx=p.dir*120;}
   if(G.charging&&p.heart<0&&Math.abs(p.x-G.charging.x)<110)
    vx+=(p.x<G.charging.x?-1:1)*95;
@@ -391,7 +392,7 @@ function update(dt){
   p.moving=Math.abs(vx)>4;
   if(p.moving){p.dir=vx>0?1:-1;p.walkPh+=dt*(Math.abs(vx)>60?13:9);}
   p.x=clamp(p.x+vx*dt,10,W-10);
-  if(p.bubbleCd<=0&&Math.random()<dt*0.25){
+  if(p.bubbleCd<=0&&Math.random()<dt*0.25&&!G.citizens.some(q=>q!==p&&q.bubbleT>0.4)){
    const pool=pr>1.5&&Math.random()<.5?LINES.price:
     LINES[p.state==='sleep'?'sleep':p.state]||LINES.work;
    if(pool)bubble(p,pool[Math.floor(Math.random()*pool.length)]);}
@@ -935,7 +936,7 @@ function drawProp(p,light){
 function drawCat(light){
  const charging=G.charging,r=charging?chargeRadius():0;
  const squash=charging?1-clamp(r/132,0,1)*0.22:1+G.catPop*0.24;
- const size=134*(charging?1+clamp(r/132,0,1)*0.18:1+G.catPop*0.3);
+ const size=92*(charging?1+clamp(r/132,0,1)*0.18:1+G.catPop*0.3);
  const x=G.catX,y=H-6;
  shadow(x,H-4,size*0.36,.4);
  ctx.save();ctx.translate(x,y);
@@ -984,7 +985,8 @@ function draw(){
  for(let di=0;di<5;di++)drawBuilding(di,di*dw,dw,groundY,light,hour);
  if(!G){ctx.restore();return;}
  for(const p of G.props)if(p.alive)drawProp(p,light);
- // 市民依 lane 由遠到近
+ drawCat(light);
+ // 市民依 lane 由遠到近(畫在貓前面,名字泡泡不被擋)
  const sorted=[...G.citizens].filter(p=>!p.gone).sort((a,b)=>a.lane-b.lane);
  for(const p of sorted)drawCitizen(p,light);
  for(const cop of G.cops)drawCop(cop,light);
@@ -1021,7 +1023,6 @@ function draw(){
   ctx.fillStyle=danger?'rgba(138,36,56,.92)':'rgba(30,90,60,.92)';
   rr(clamp(ch.x-tw/2,4,W-tw-4),Math.max(4,ch.y-r-32),tw,22,11);ctx.fill();
   ctx.fillStyle='#fff';ctx.fillText(label,ch.x,Math.max(19,ch.y-r-17));}
- drawCat(light);
  for(const r of G.rings){ctx.strokeStyle=r.color;ctx.globalAlpha=Math.max(0,r.life);
   ctx.lineWidth=6*r.life+1;ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,6.28);ctx.stroke();ctx.globalAlpha=1;}
  for(const p of G.parts){const a=clamp(p.life/(p.maxLife||1),0,1);

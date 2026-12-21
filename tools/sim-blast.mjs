@@ -204,7 +204,7 @@ function run(strategy,seed,opts={}){
           const dc=crises.filter(c=>!c.dead&&c.type!=='balloon'&&Math.hypot(c.x-tx,c.y-ty)<50)
             .sort((a,b)=>Math.hypot(a.x-tx,a.y-ty)-Math.hypot(b.x-tx,b.y-ty))[0];
           if(dc){cool=1.0;heat+=0.14;
-            if(dc.type==='wall'||dc.type==='tank'){/* 點不動 */}
+            if((dc.type==='wall'&&!dc.cracked)||dc.type==='tank'){/* 未裂護殼/坦克點不動,已裂護殼輕點收割(M9審修對齊實機) */}
             else if(dc.type==='cluster'){dc.vy*=-0.4;}
             else if(dc.type==='plane'){dc.vx+=(dc.x<tx?-1:1)*110;}
             else if(dc.type==='armor'&&!dc.cracked){dc.cracked=true;dc.hp=1;cracked++;defuse++;score+=8;}

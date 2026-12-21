@@ -127,5 +127,10 @@ const ssRate=sim.chainSkill.ranks.reduce((a,r)=>a+r.SS,0)/8;
 assert.ok(ssRate<=0.15,'M9 SS must be rare: '+ssRate);
 assert.ok(sim.chainSkill.feesTotal>0,'M9 operating fees must bite: '+sim.chainSkill.feesTotal);
 assert.ok(sim.chainSkill.capsEnd<=150,'M9 caps must not hoard unbounded: '+sim.chainSkill.capsEnd);
+// M9 審者回歸閘門(探針實測抓到,修了不准退回)
+assert.ok(!html.includes('不算逃c.dead=true'),'plane escape dead/leaks must not be swallowed by line comment (happy drained per frame)');
+assert.ok(html.includes('c.dead=true;G.stats.leaks++;G.chain=0; // M9審修'),'plane escape must leak exactly once');
+assert.ok(html.includes('!c.gone&&!c.leaving'),'leaving citizens must not count as population');
+assert.ok(html.includes("dc.type==='wall'&&!dc.cracked"),'cracked wall must be tap-harvestable like armor');
 console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9 systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

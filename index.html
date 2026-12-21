@@ -579,7 +579,7 @@ function newGame(){
 }
 const hourOf=()=> (START_HOUR+G.t/15)%24;
 const priceOf=()=>1+(100-G.districtHp[2])*0.018*(G.priceMul||1)*(1-0.05*((G.prosperity&&G.prosperity[2])||0))*((G.repairing&&G.repairing[2]&&G.districtHp[2]<70)?0.55:1); // 修復中臨時攤位壓物價,防死亡螺旋
-const popCount=()=>G.citizens.filter(c=>!c.gone).length;
+const popCount=()=>G.citizens.filter(c=>!c.gone&&!c.leaving).length; // M9審修:拖行李離城中不算人口(與sim instant-gone對齊,空城判定不灌水)
 // M9 生存判定:空城不是守住。幸福上限跟人口+存活街區連動(人走/區夷平,上限就降)
 const aliveDistricts=()=>G.districtHp.filter(h=>h>0).length;
 const happyCap=()=>Math.min(25+75*popCount()/14,40+12*aliveDistricts());
@@ -904,7 +904,8 @@ function update(dt){
    hurtHappy(22,'副核心落地!',G.boss2.x,H-150);G.shake=16;}}
  for(const c of G.crises){c.age+=dt;if(c.baseVy===undefined)c.baseVy=Math.max(30,c.vy);c.vy+=(c.baseVy-c.vy)*Math.min(1,dt*0.9); // M7審修:被推/甩上天的危機要落回來,不然永遠消失+影子半徑負值凍結
   c.x+=(c.vx+weather.wind+(G.affixes&&G.affixes.includes('gale')?22:0)+(G.typhoonT>0?55*Math.sin(G.t*1.7):0))*dt;c.y+=c.vy*dt;
-  if(c.type==='plane'){if((c.vx>0&&c.x>W+40)||(c.vx<0&&c.x<-40)){ // 進場中的飛機在畫面外不算逃c.dead=true;G.stats.leaks++;G.chain=0;
+  if(c.type==='plane'){if((c.vx>0&&c.x>W+40)||(c.vx<0&&c.x<-40)){ // 進場中的飛機在畫面外不算逃,飛出城只漏一次
+    c.dead=true;G.stats.leaks++;G.chain=0; // M9審修:舊版c.dead/leaks被行尾註解吞掉,hurtHappy每幀扣2幸福一架飛機秒殺全城
     hurtHappy(2,'飛機逃了',clamp(c.x,30,W-30),c.y);}} // 紙飛機飛出城=漏,甩尾掃才算守住
   else{if(c.x<16){c.x=16;c.vx=Math.abs(c.vx);}if(c.x>W-16){c.x=W-16;c.vx=-Math.abs(c.vx);}}
   if(c.y>H-72&&!c.dead){c.dead=true;
@@ -2129,7 +2130,7 @@ function release(){if(!G||!G.charging)return;
   if(dc){G.cool=1.0;G.heat+=0.14*G.heatMul; // M8審修:精準純拆彈139下S2848零漏=退化取代蓄力,拆中冷卻1秒/熱0.38
    burst(dc.x,dc.y,14,'#7bf1ff',170,'spark');beep(1175,.14,'triangle',.18);
    // M9動詞生態:霧只能輕點拆/裝甲輕點拆甲/護殼坦克紙飛機點不動
-   if(dc.type==='wall'){float(dc.x,dc.y-30,'護殼點不動!甩尾敲','#ffd76b',13);return;}
+   if(dc.type==='wall'&&!dc.cracked){float(dc.x,dc.y-30,'護殼點不動!甩尾敲','#ffd76b',13);return;} // M9審修:已敲裂的護殼輕點可收割(同裝甲),未裂才擋
    if(dc.type==='tank'){float(dc.x,dc.y-32,'太重拆不動!蓄滿爆','#ffd76b',13);return;}
    if(dc.type==='cluster'){dc.vy*=-0.4;float(dc.x,dc.y-26,'群聚!蓄力爆','#ffb84d',12);return;}
    if(dc.type==='plane'){dc.vx+=(dc.x<ch.x?-1:1)*110;float(dc.x,dc.y-26,'吹偏!甩尾掃','#9dffb0',12);return;}

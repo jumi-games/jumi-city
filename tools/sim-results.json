@@ -1,0 +1,81 @@
+{
+ "runsPerStrategy": 300,
+ "shift": {
+  "idle": {
+   "medianHappy": 0,
+   "medianSatisfied": 0,
+   "winRate": 0,
+   "meanSatisfied": 0
+  },
+  "random": {
+   "medianHappy": 0,
+   "medianSatisfied": 0,
+   "winRate": 0,
+   "meanSatisfied": 0.07
+  },
+  "same": {
+   "medianHappy": 0,
+   "medianSatisfied": 0,
+   "winRate": 0,
+   "meanSatisfied": 0.28
+  },
+  "nearest": {
+   "medianHappy": 0,
+   "medianSatisfied": 6,
+   "winRate": 0.007,
+   "meanSatisfied": 6.52
+  },
+  "reader": {
+   "medianHappy": 78,
+   "medianSatisfied": 20,
+   "winRate": 0.723,
+   "meanSatisfied": 19.71
+  }
+ },
+ "vault": {
+  "pressAt60": {
+   "pool": 60,
+   "ev": 59.8,
+   "boomP": 0.003
+  },
+  "pressAt600": {
+   "pool": 600,
+   "ev": 582,
+   "boomP": 0.03
+  },
+  "pressAt10000": {
+   "pool": 10000,
+   "ev": 5000,
+   "boomP": 0.5
+  },
+  "note": "個人 EV/時間在小池最高（既有 button 經濟本質），城市入口加 10 分鐘冷卻+停電後果抑制連按；不宣稱退化門檻全過，見差距清單"
+ },
+ "seat": {
+  "stand30": {
+   "meanKeptSeconds": 28.3,
+   "caughtRate": 0.058
+  },
+  "stand60": {
+   "meanKeptSeconds": 42.7,
+   "caughtRate": 0.289
+  },
+  "stand90": {
+   "meanKeptSeconds": 42.5,
+   "caughtRate": 0.528
+  },
+  "stand120": {
+   "meanKeptSeconds": 32.3,
+   "caughtRate": 0.731
+  },
+  "standNever": {
+   "meanKeptSeconds": 0,
+   "caughtRate": 1
+  }
+ },
+ "thresholds": {
+  "idleWinRate": 0,
+  "randomVsReaderSatisfied": 0.004,
+  "nearestVsReaderSatisfied": 0.331,
+  "sameVsReaderSatisfied": 0.014
+ }
+}

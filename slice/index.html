@@ -1,199 +1,924 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>焗米貓城｜市長焗米在吵，進城蹭人</title>
-<meta name="description" content="全網共用一座活城市：金庫決定燈火、車站有人坐就熱鬧、擂主名字掛城門。進城當 60 秒市長，蹭市民，別讓他們離城。">
+<title>焗米貓城｜一座全網共用的活城市，市長焗米在吵</title>
+<meta name="description" content="8 個街區的大世界：金庫、車站、鬥獸場、住宅區、市場、港邊、夜市、焗米窩。全網市民共用同一座城，你按金庫全城停電，你坐博愛座阿嬤來抓。">
 <meta property="og:title" content="焗米貓城">
-<meta property="og:description" content="焗米是市長，吵餓蹭人。進城蹭市民，城市真的會變。">
+<meta property="og:description" content="焗米是市長，吵餓蹭人。進城走遍 8 街區，城市真的會變。">
 <style>
-*{box-sizing:border-box;margin:0}body{background:#1a1426;color:#fff;font-family:system-ui,"Noto Sans TC",sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100dvh}
-header{width:min(430px,100%);padding:10px 14px 4px;display:flex;justify-content:space-between;align-items:baseline}
-h1{font-size:22px}header p{font-size:13px;color:#ffd9a0}
-#wrap{position:relative;width:min(430px,100vw)}
-canvas{width:100%;display:block;image-rendering:pixelated;touch-action:none;background:#2b2140}
-#hud{position:absolute;top:8px;left:8px;right:8px;display:flex;gap:6px;pointer-events:none}
-.chip{background:rgba(20,12,34,.78);border:2px solid #ffd9a0;border-radius:10px;padding:4px 8px;font-size:13px;font-weight:700}
-#say{position:absolute;left:8px;bottom:8px;right:8px;background:rgba(20,12,34,.85);border-radius:12px;padding:8px 10px;font-size:15px;font-weight:700;pointer-events:none}
-#districts{width:min(430px,100%);display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:10px}
-#districts a{background:#3a2a5c;color:#fff;text-decoration:none;border:2px solid #ffd9a0;border-radius:12px;padding:10px 6px;text-align:center;font-weight:800;font-size:14px}
-#districts small{display:block;font-weight:600;color:#ffd9a0;font-size:12px;margin-top:2px}
-#end{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(16,10,28,.88);text-align:center;padding:20px;gap:10px}
-#end h2{font-size:30px}#end p{font-size:16px;line-height:1.5}
-#end button{background:#ffb347;border:0;border-radius:14px;padding:14px 22px;font-size:18px;font-weight:900;cursor:pointer}
-#mute{position:absolute;top:44px;right:8px;background:rgba(20,12,34,.78);color:#fff;border:2px solid #ffd9a0;border-radius:10px;padding:4px 8px;font-weight:700}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{background:#171126;color:#fff;font-family:system-ui,"Noto Sans TC",sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100dvh;overflow-x:hidden}
+header{width:min(460px,100%);padding:8px 12px 2px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+h1{font-size:21px;white-space:nowrap}header p{font-size:12px;color:#ffd9a0;text-align:right}
+#wrap{position:relative;width:min(460px,100vw)}
+canvas#cv{width:100%;display:block;touch-action:none;background:#2b2140;border-top:3px solid #ffd9a0;border-bottom:3px solid #ffd9a0}
+#hud{position:absolute;top:6px;left:6px;right:6px;display:flex;gap:5px;pointer-events:none;flex-wrap:wrap}
+.chip{background:rgba(20,12,34,.82);border:2px solid #ffd9a0;border-radius:10px;padding:3px 7px;font-size:12px;font-weight:800}
+.chip b{color:#ffd93d}
+#minimap{position:absolute;top:40px;right:6px;width:118px;height:79px;border:2px solid #ffd9a0;border-radius:10px;background:rgba(20,12,34,.85);cursor:pointer}
+#say{position:absolute;left:6px;bottom:6px;max-width:72%;background:rgba(20,12,34,.88);border:2px solid rgba(255,217,160,.5);border-radius:12px;padding:7px 10px;font-size:14px;font-weight:800;pointer-events:none;line-height:1.35}
+#districtTag{position:absolute;left:6px;top:40px;background:rgba(255,93,115,.92);border-radius:10px;padding:4px 9px;font-size:14px;font-weight:900;pointer-events:none;transition:opacity .3s}
+#mute{position:absolute;right:6px;bottom:6px;background:rgba(20,12,34,.85);color:#fff;border:2px solid #ffd9a0;border-radius:10px;padding:6px 9px;font-weight:800;cursor:pointer}
+#chips{width:min(460px,100%);display:flex;gap:6px;padding:8px 10px 2px;overflow-x:auto;scrollbar-width:none}
+#chips::-webkit-scrollbar{display:none}
+#chips button{flex:0 0 auto;background:#3a2a5c;color:#fff;border:2px solid #6b528a;border-radius:999px;padding:7px 12px;font-weight:900;font-size:13px;cursor:pointer}
+#chips button.on{background:#ff5d73;border-color:#ffd9a0}
+#panel{width:min(460px,100%);padding:8px 10px 4px}
+#panelCard{background:#241a3d;border:2px solid #ffd9a0;border-radius:16px;padding:10px 12px}
+#panelTitle{font-size:17px;font-weight:900}
+#panelDesc{font-size:13px;color:#ffd9a0;line-height:1.45;margin:2px 0 8px}
+#panelBtns{display:flex;gap:7px;flex-wrap:wrap}
+#panelBtns button{background:#ffb347;color:#2b1a08;border:0;border-radius:12px;padding:11px 14px;font-size:15px;font-weight:900;cursor:pointer}
+#panelBtns button.alt{background:#4ecdc4}
+#panelBtns button.danger{background:#ff5d73;color:#fff}
+#panelBtns button:disabled{opacity:.45}
+#ticker{width:min(460px,100%);padding:6px 12px 14px;font-size:12.5px;color:#cdbcf0;line-height:1.7}
+#ticker b{color:#ffd93d}
+.overlay{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(16,10,28,.9);text-align:center;padding:22px;gap:11px;z-index:5}
+.overlay h2{font-size:29px}.overlay p{font-size:15px;line-height:1.55}
+.overlay button{background:#ffb347;border:0;border-radius:14px;padding:14px 22px;font-size:17px;font-weight:900;cursor:pointer}
+.overlay button.alt{background:#ff5d73;color:#fff}
+.overlay input{font-size:18px;font-weight:800;text-align:center;border-radius:12px;border:3px solid #ffd9a0;padding:11px;width:min(280px,90%);background:#fff;color:#2b1a08}
+#confirmBox{z-index:6}
+.small{font-size:12px;color:#cdbcf0}
 </style></head><body>
-<header><h1>🏙️ 焗米貓城</h1><p>市長焗米・吵餓蹭人</p></header>
+<header><h1> 焗米貓城</h1><p>市長焗米・吵餓蹭人・全網同一座城</p></header>
 <div id="wrap">
-<canvas id="cv" width="195" height="300"></canvas>
-<div id="hud"><span class="chip" id="happy">幸福 50</span><span class="chip" id="time">60</span><span class="chip" id="vault">金庫 …</span></div>
-<button id="mute" type="button">🔊</button>
-<div id="say">飯呢！！點哪我走哪，蹭市民！</div>
-<div id="end"><h2 id="endTitle"></h2><p id="endText"></p>
-<button id="again" type="button">再當一班市長</button>
-<button id="share" type="button" style="background:#ff5d73;color:#fff">下戰書給下一個市民</button></div>
+<canvas id="cv" width="420" height="520"></canvas>
+<div id="hud">
+<span class="chip">幸福 <b id="hHappy">…</b></span>
+<span class="chip">金庫 <b id="hVault">…</b></span>
+<span class="chip">我的罐 <b id="hCans">0</b></span>
+<span class="chip" id="hShift" style="display:none">班次 <b id="hTime">60</b>秒・幸福 <b id="hShiftHappy">50</b></span>
 </div>
-<nav id="districts">
-<a href="https://jumi-games.pages.dev/one-button/">💣 金庫<small id="dVault">讀取中</small></a>
-<a href="https://jumi-games.pages.dev/seat/">🚏 車站<small id="dSeat">讀取中</small></a>
-<a href="https://jumi-games.pages.dev/arena/">🏟️ 競技場<small id="dArena">讀取中</small></a>
-</nav>
+<div id="districtTag">金庫廣場</div>
+<canvas id="minimap" width="236" height="158" title="全城地圖，點哪走哪"></canvas>
+<div id="say">飯呢！！點哪我走哪，蹭市民！</div>
+<button id="mute" type="button">聲音開</button>
+<div class="overlay" id="gate">
+<h2>進焗米貓城</h2>
+<p>市長焗米在裡面吵餓蹭人。<br>8 個街區、全網同一座城，<br>你做的事全城都看得到。</p>
+<input id="nameInput" maxlength="16" placeholder="你的市民名字">
+<button id="enterBtn" type="button">進城！</button>
+<p class="small">不用註冊。名字會掛在城門公告、恥辱牆、門牌上。</p>
+</div>
+<div class="overlay" id="confirmBox">
+<h2 id="confirmTitle">確定？</h2><p id="confirmText"></p>
+<button id="confirmYes" type="button" class="alt">按下去！</button>
+<button id="confirmNo" type="button">先不要</button>
+</div>
+<div class="overlay" id="end">
+<h2 id="endTitle"></h2><p id="endText"></p>
+<button id="again" type="button">再當一班市長</button>
+<button id="share" type="button" class="alt">下戰書給下一個市民</button>
+<button id="closeEnd" type="button">回城市逛逛</button>
+</div>
+</div>
+<nav id="chips"></nav>
+<div id="panel"><div id="panelCard">
+<div id="panelTitle">金庫廣場</div>
+<div id="panelDesc">讀取城市狀態中…</div>
+<div id="panelBtns"></div>
+</div></div>
+<div id="ticker"> 城門公告讀取中…</div>
 <script>
 "use strict";
-const cv=document.getElementById('cv'),ctx=cv.getContext('2d');ctx.imageSmoothingEnabled=false;
-const W=195,H=300,GROUND=118;
-let seed=20261221;function rnd(){seed=(seed*1103515245+12345)%2147483648;return seed/2147483648}
-const buildings=[];for(let x=2;x<W-14;){const w=16+Math.floor(rnd()*18),h=34+Math.floor(rnd()*52);buildings.push({x,w,h,c:['#4a3566','#5c3a5e','#3a4a6e','#6e4a3a'][Math.floor(rnd()*4)],win:rnd()});x+=w+3}
+/* ===== 焗米貓城：8 街區大世界 =====
+   世界 2400x1600，camera 跟隨。城市狀態真共享（/api/city），
+   金庫/博愛座真結算，擂主真讀取。程序生成 seed=台北日期，同日同城。 */
+const qs=new URLSearchParams(location.search);
+const API=location.hostname.endsWith('pages.dev')||location.hostname==='localhost'?'':'https://jumi-games.pages.dev';
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const VW=420,VH=520,WORLD_W=2400,WORLD_H=1600,DW=600,DH=800;
+const DISTRICTS=[
+ {id:'housing',name:'投稿住宅區',icon:'宅',x:0,y:0,ground:'#4a5d3a',road:'#6b7a52',roof:'#8a5a3a',desc:'市民的房子長在這條街，門牌掛作者名。路過拜訪，房主真的收到罐頭。'},
+ {id:'vault',name:'金庫廣場',icon:'金',x:600,y:0,ground:'#57406e',road:'#6b528a',roof:'#4a3566',desc:'全網一個金庫。領走全城停電，按爆上恥辱牆。池子越滿，夜裡燈越亮。'},
+ {id:'arena',name:'鬥獸場',icon:'鬥',x:1200,y:0,ground:'#6e4a3a',road:'#8a6248',roof:'#5c3a2e',desc:'今日擂主名字掛城門旗。沒人挑戰，旗子就垂著，焗米在門口吵。'},
+ {id:'nest',name:'焗米窩',icon:'窩',x:1800,y:0,ground:'#3a4a6e',road:'#4a5d84',roof:'#2e3a5c',desc:'市長的窩。吵累了回來睡，城市幸福真的會漲。'},
+ {id:'market',name:'市場',icon:'市',x:0,y:800,ground:'#6e5a2e',road:'#8a7440',roof:'#a34a3a',desc:'市民討價還價。物價隨金庫池走——池越滿，全城越有錢、東西越貴。'},
+ {id:'station',name:'博愛座車站',icon:'站',x:600,y:800,ground:'#3a5c5e',road:'#4a7476',roof:'#2e4a4c',desc:'全網一個博愛座。坐得越久越榮耀，阿嬤隨時上車。旁邊的人可以瞪他。'},
+ {id:'nightmarket',name:'夜市',icon:'夜',x:1200,y:800,ground:'#5c2e4a',road:'#743a5c',roof:'#8a2e3a',desc:'台北時間 17:00 後開攤，宵夜比市場便宜。白天只有睡著的攤子。'},
+ {id:'harbor',name:'港邊',icon:'港',x:1800,y:800,ground:'#2e5c6e',road:'#3a748a',roof:'#244a5c',desc:'市民在碼頭釣魚。風浪大魚難釣，天氣是 seed+台北時間生成的，不假裝氣象。'},
+];
+const districtAt=(x,y)=>DISTRICTS.find(d=>x>=d.x&&x<d.x+DW&&y>=d.y&&y<d.y+DH)||DISTRICTS[1];
+const districtById=id=>DISTRICTS.find(d=>d.id===id);
+/* seed 程序生成：同日同城可驗證 */
+function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function mulberry(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const taipeiNow=()=>new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Taipei'}));
+const todayTaipei=()=>taipeiNow().toISOString().slice(0,10);
+const SEED_LABEL=qs.get('seed')||('jumi-city-'+todayTaipei());
+const NAME_A=['阿','小','大','老','胖','瘦','快','慢','圓','方'];
+const NAME_B=['珍','珠','福','貴','春','秋','冬','夏','梅','蘭','竹','菊','強','偉','芬','玲','國','英','玉','寶'];
+const NAME_C=['姨','伯','哥','姐','弟','妹','嬤','公','仔','桑'];
+const SHOP_WORDS=['罐頭','魚乾','毛線','紙箱','貓草','小魚','肉泥','凍乾','湯罐','零食'];
+/* ===== 世界生成（seed 決定佈局/招牌/市民，同 seed 同城）===== */
+const objects=[]; // {x,y,w,h,type,color,label,district,seedWin}
+const landmarks={}; // districtId -> {x,y,label}
+function genWorld(){
+ objects.length=0;
+ for(const d of DISTRICTS){
+  const rnd=mulberry(hashStr(SEED_LABEL+':'+d.id));
+  // 建築沿街區上緣與左右緣，中央留廣場/街道可走
+  const rows=d.id==='harbor'?[{y:d.y+26,n:5}]:[{y:d.y+26,n:5},{y:d.y+DH-118,n:5}];
+  for(const row of rows){
+   let x=d.x+18;
+   for(let i=0;i<row.n;i++){
+    const w=76+rnd()*44,h=64+rnd()*40;
+    if(x+w>d.x+DW-14)break;
+    const type=d.id==='housing'?'house':(d.id==='market'||d.id==='nightmarket')?'stall':'building';
+    objects.push({x,y:row.y+(row.y>d.y+DH/2?0:0),w,h:Math.min(h,92),type,
+     color:['#4a3566','#5c3a5e','#3a4a6e','#6e4a3a','#3a5c4a','#6e5a2e'][Math.floor(rnd()*6)],
+     roof:d.roof,label:type==='house'?'':SHOP_WORDS[Math.floor(rnd()*SHOP_WORDS.length)]+'店',
+     district:d.id,win:rnd(),doorName:''});
+    x+=w+16+rnd()*22;
+   }
+  }
+  // 樹/燈/箱子散佈（避開中央十字路）
+  for(let i=0;i<26;i++){
+   const x=d.x+24+rnd()*(DW-48),y=d.y+150+rnd()*(DH-300);
+   if(Math.abs(x-(d.x+DW/2))<56||Math.abs(y-(d.y+DH/2))<46)continue;
+   objects.push({x,y,w:22,h:30,type:rnd()<.55?'tree':(rnd()<.5?'lamp':'crate'),
+    color:'#2e6e3a',district:d.id,win:rnd()});
+  }
+  for(let i=0;i<26;i++){
+   objects.push({x:d.x+16+rnd()*(DW-32),y:d.y+140+rnd()*((d.id==='harbor'?DH-470:DH-280)),w:10+rnd()*16,h:5+rnd()*6,
+    type:'deco',color:['rgba(255,255,255,.08)','rgba(0,0,0,.09)','rgba(255,217,160,.12)'][Math.floor(rnd()*3)],
+    district:d.id,win:rnd()});
+  }
+  landmarks[d.id]={x:d.x+DW/2,y:d.y+DH/2-70};
+ }
+ // 地標建築（固定位置，肌肉記憶不被 seed 破壞）
+ const L=(id,type,label,w,h)=>{const p=landmarks[id];objects.push({x:p.x-w/2,y:p.y-h,w,h,type,label,district:id,color:'#4a3566',roof:'#2b2140',win:.8,landmark:true})};
+ L('vault','vaultTower','金庫',120,150);
+ L('station','stationHall','車站',190,104);
+ L('arena','arenaRing','鬥獸場',230,120);
+ L('nest','nestHouse','焗米窩',140,110);
+ L('market','marketGate','市場',170,96);
+ L('harbor','lighthouse','燈塔',64,170);
+ L('nightmarket','nightGate','夜市',170,96);
+ // 罐頭攤（餓市民要先拿罐）
+ objects.push({x:landmarks.vault.x+120,y:landmarks.vault.y+40,w:56,h:44,type:'canStall',label:'罐頭攤',district:'vault',color:'#a34a3a',roof:'#6e2e2e',win:.5});
+ objects.push({x:landmarks.market.x-170,y:landmarks.market.y+40,w:56,h:44,type:'canStall',label:'罐頭攤',district:'market',color:'#a34a3a',roof:'#6e2e2e',win:.5});
+ // 港邊碼頭與水
+ objects.push({x:1800,y:800+DH-252,w:DW,h:252,type:'water',district:'harbor',color:'#1e4a6e',win:0});
+ objects.push({x:1800+40,y:800+DH-300,w:DW-80,h:54,type:'pier',district:'harbor',color:'#8a6248',win:0});
+}
+genWorld();
+const manifestHash=(()=>{let h=0;for(const o of objects)h=(h*31+Math.floor(o.x)*7+Math.floor(o.y))>>>0;return h.toString(16)})();
+
+/* ===== 市民 NPC（名字/行為由 seed 決定；真市民名字掛門牌與公告）===== */
+const NEEDS=[{k:'rub',icon:'heart',say:'蹭我！'},{k:'food',icon:'food',say:'餓！'},{k:'sleep',icon:'sleep',say:'想睡'}];
+const citizens=[];
+function genCitizens(){
+ citizens.length=0;
+ for(const d of DISTRICTS){
+  const rnd=mulberry(hashStr(SEED_LABEL+':citizens:'+d.id));
+  const n=d.id==='vault'?9:d.id==='nest'?3:7;
+  for(let i=0;i<n;i++){
+   const name=NAME_A[Math.floor(rnd()*10)]+NAME_B[Math.floor(rnd()*20)]+NAME_C[Math.floor(rnd()*10)];
+   citizens.push({
+    name,district:d.id,
+    x:d.x+70+rnd()*(DW-140),y:d.y+190+rnd()*(DH-380),
+    tx:0,ty:0,state:'wander',wait:rnd()*3,phase:rnd()*6,speed:26+rnd()*22,
+    skin:['#ffd9a0','#f2b98a','#c98a5e','#ffe8c9'][Math.floor(rnd()*4)],
+    shirt:['#ff5d73','#4ecdc4','#ffd93d','#6c8cff','#9b5de5','#ff9f43'][Math.floor(rnd()*6)],
+    need:null,patience:0,maxP:12,dwell:0,happyT:0,queueIdx:i,speech:'',speechT:0,dir:1,
+   });
+  }
+ }
+ // 市場討價還價配對、車站排隊、港邊釣魚定點
+ const market=citizens.filter(c=>c.district==='market');
+ market.forEach((c,i)=>{c.state='haggle';c.partner=market[i^1]||c;c.x=landmarks.market.x-150+(i%4)*95;c.y=landmarks.market.y+90+Math.floor(i/4)*110});
+ citizens.filter(c=>c.district==='station').forEach((c,i)=>{
+  c.state='queue';c.x=landmarks.station.x-120+i*38;c.y=landmarks.station.y+96});
+ citizens.filter(c=>c.district==='harbor').forEach((c,i)=>{
+  c.state='fish';c.x=1900+i*72;c.y=800+DH-278});
+ citizens.filter(c=>c.district==='arena').forEach((c,i)=>{
+  c.state='cheer';const a=i/7*Math.PI*2;c.x=landmarks.arena.x+Math.cos(a)*150;c.y=landmarks.arena.y+80+Math.sin(a)*64});
+ citizens.filter(c=>c.district==='nest').forEach((c,i)=>{
+  c.state='sleepy';c.x=landmarks.nest.x-80+i*80;c.y=landmarks.nest.y+90});
+ citizens.filter(c=>c.district==='nightmarket').forEach((c,i)=>{
+  c.state='browse';c.x=landmarks.nightmarket.x-170+(i%4)*110;c.y=landmarks.nightmarket.y+80+Math.floor(i/4)*120});
+}
+genCitizens();
+
+/* ===== 狀態 ===== */
 const catImg=new Image();catImg.src='cat.png';
-const city={pool:0,boom:0,bomb:false,seat:false,sitter:'',champ:'',champScore:0,loaded:false};
-async function loadCity(){
- try{const b=await(await fetch('https://jumi-games.pages.dev/api/button')).json();city.pool=b.pool;city.boom=b.press_chance;city.bomb=!!b.bomb;
-  document.getElementById('vault').textContent='金庫 '+b.pool.toLocaleString()+' 罐';
-  document.getElementById('dVault').textContent=b.bomb?'有炸彈！恐慌中':'爆率 '+Math.round(b.press_chance*100)+'%・燈火隨池亮';}catch(e){document.getElementById('dVault').textContent='金庫睡著了'}
- try{const s=await(await fetch('https://jumi-games.pages.dev/api/seat')).json();city.seat=s.occupied;city.sitter=s.sitter||'';
-  document.getElementById('dSeat').textContent=s.occupied?s.sitter+' 坐著・車站熱鬧':'沒人坐・車站冷清';}catch(e){}
- try{const d=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Taipei'});
-  const a=await(await fetch('https://jumi-games.pages.dev/api/can/leaderboard?mode=daily&date='+d+'&group=llm-agent')).json();
-  const top=a.leaderboard&&a.leaderboard[0];if(top){city.champ=top.name;city.champScore=top.score;
-  document.getElementById('dArena').textContent='擂主 '+top.name+' '+top.score+' 分';}
-  else document.getElementById('dArena').textContent='擂台空著・旗子垂著';}catch(e){}
- city.loaded=true;spawnCitizens();
-}
-let happy=50,timeLeft=60,playing=true,last=performance.now(),freezeUntil=0,shake=0,muted=false;
-const mayor={x:97,y:238,tx:97,ty:238,dir:0,dist:0,squash:0};
-const NEEDS=[{k:'rub',icon:'💗',say:'蹭我！'},{k:'food',icon:'🍚',say:'餓！'},{k:'sleep',icon:'💤',say:'想睡'}];
-let citizens=[],parts=[],floats=[];
-function spawnCitizens(){
- const n=city.seat?7:5;citizens=[];
- for(let i=0;i<n;i++)citizens.push(newCitizen());
-}
-function newCitizen(){
- const need=NEEDS[Math.floor(Math.random()*3)];
- return{x:18+Math.random()*(W-36),y:150+Math.random()*125,need,patience:8+Math.random()*6,
-  maxP:14,vx:(Math.random()-.5)*8,phase:Math.random()*6,skin:['#ffd9a0','#f2b98a','#c98a5e','#ffe8c9'][Math.floor(Math.random()*4)],
-  shirt:['#ff5d73','#4ecdc4','#ffd93d','#6c8cff','#9b5de5'][Math.floor(Math.random()*5)],gone:false};
-}
-const AC=window.AudioContext?new AudioContext():null;
-function beep(f,d,type){if(muted||!AC)return;try{const o=AC.createOscillator(),g=AC.createGain();o.type=type||'square';o.frequency.value=f;g.gain.setValueAtTime(.08,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+const mayor={x:landmarks.vault.x,y:landmarks.vault.y+195,tx:0,ty:0,vx:0,vy:0,dir:0,dist:0,squash:0,carryCan:false,speedNow:0};
+mayor.tx=mayor.x;mayor.ty=mayor.y;
+const startDistrict=districtById(qs.get('district')||'vault')||DISTRICTS[1];
+if(qs.get('district')){mayor.x=landmarks[startDistrict.id].x;mayor.y=landmarks[startDistrict.id].y+195;mayor.tx=mayor.x;mayor.ty=mayor.y}
+let cam={x:mayor.x-VW/2,y:mayor.y-VH/2};
+let city=null,myName=localStorage.getItem('jumi-city-name')||'',myCans=0,entered=false;
+let shift={active:false,timeLeft:60,happy:50,satisfied:0,left:0,combo:0};
+let parts=[],floats=[],shake=0,freezeUntil=0,flashT=0,muted=false,pendingAction=null,confirmCb=null;
+let curDistrict=startDistrict,lastDistrictId='';
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const hourOverride=qs.get('hour')!==null?Number(qs.get('hour')):null;
+const nowHour=()=>hourOverride!==null?hourOverride:(city?city.taipei_hour:taipeiNow().getHours());
+const isNight=()=>{const h=nowHour();return h>=18||h<6};
+const nightMarketOpenNow=()=>city&&hourOverride===null?city.nightmarket_open:(nowHour()>=17||nowHour()<1);
 function say(t){document.getElementById('say').textContent=t}
-function burst(x,y,c,n){for(let i=0;i<(n||14);i++)parts.push({x,y,vx:(Math.random()-.5)*70,vy:-Math.random()*70-10,life:.7,c})}
-function floatText(x,y,t,c){floats.push({x,y,t,c:c||'#ffd93d',life:1})}
+function floatText(x,y,t,c){floats.push({x,y,t,c:c||'#ffd93d',life:1.15});if(floats.length>14)floats.shift()}
+let lastBurst=0;
+function burst(x,y,c,n,icon){const now=performance.now();if(now-lastBurst<110&&!icon)return;lastBurst=now;
+ for(let i=0;i<(n||14);i++)parts.push({x,y,vx:(Math.random()-.5)*110,vy:-Math.random()*110-20,life:.8,c,icon:icon||''});
+ if(parts.length>260)parts.splice(0,parts.length-260)}
+const AC=window.AudioContext?new AudioContext():null;
+function beep(f,d,type,vol){if(muted||!AC)return;try{const o=AC.createOscillator(),g=AC.createGain();
+ o.type=type||'square';o.frequency.value=f;g.gain.setValueAtTime(vol||.07,AC.currentTime);
+ g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.connect(g);g.connect(AC.destination);
+ o.start();o.stop(AC.currentTime+d)}catch(e){}}
+function juice(x,y,opt){ // 8 層：預備/擠壓/停頓/震動/粒子/浮字/閃光/聲音觸覺
+ opt=opt||{};mayor.squash=Math.max(mayor.squash,.65);
+ if(!reducedMotion){freezeUntil=performance.now()+(opt.heavy?80:45);shake=Math.max(shake,opt.heavy?5:2.4);flashT=opt.heavy?.35:.16}
+ burst(x,y,opt.color||'#ff8fab',opt.heavy?26:15,opt.icon);
+ if(opt.text)floatText(x,y-34,opt.text,opt.color);
+ beep(opt.freq||880,.1);setTimeout(()=>beep((opt.freq||880)*1.335,.12),70);
+ if(navigator.vibrate)navigator.vibrate(opt.heavy?[50,40,50]:25);
+}
+/* ===== API（真共享狀態）===== */
+const idem=()=>(crypto.randomUUID?crypto.randomUUID():'k'+Date.now()+'-'+Math.random().toString(36).slice(2));
+async function apiPost(action,extra){
+ const res=await fetch(API+'/api/city',{method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify({action,name:myName,idempotency_key:idem(),district:curDistrict.id,...(extra||{})})});
+ const data=await res.json().catch(()=>({ok:false,error:'bad_response'}));
+ if(data.me)myCans=data.me.cans;
+ updateHud();return{status:res.status,data};
+}
+async function loadCity(){
+ try{
+  const res=await fetch(API+'/api/city');const data=await res.json();
+  if(data.ok){city=data;assignDoorplates();updateHud();updatePanel();updateTicker()}
+ }catch(e){/* 離線時城市照走，狀態標示舊的 */}
+}
+function assignDoorplates(){
+ if(!city)return;
+ const houses=objects.filter(o=>o.type==='house');
+ const real=(city.citizens_recent||[]).map(c=>c.name);
+ houses.forEach((h,i)=>{h.doorName=real[i]||citizens.filter(c=>c.district==='housing')[i%7]?.name||'市民'});
+}
+const EVENT_TEXT={
+ citizen_entered:e=>` <b>${esc(e.actor)}</b> 進城了（${districtById(e.district)?.name||''}）`,
+ citizen_left:e=>` <b>${esc(e.actor)}</b> 離城了`,
+ rub:e=>` <b>${esc(e.actor)}</b> 蹭滿足 ${e.detail.satisfied} 位市民，稅收 +${e.detail.tax} 罐`,
+ vault_press:e=>e.detail.result==='boom'?` <b>${esc(e.actor)}</b> 把金庫按爆了！${e.detail.pool} 罐全沒，全城停電`
+   :` <b>${esc(e.actor)}</b> 領走金庫 ${e.detail.claimed} 罐，全城停電重長`,
+ vault_plant:e=>` <b>${esc(e.actor)}</b> 在金庫埋了炸彈，全城恐慌`,
+ seat_sit:e=>` <b>${esc(e.actor)}</b> 坐上博愛座，阿嬤在路上了`,
+ seat_stand:e=>` <b>${esc(e.actor)}</b> 站起來了，坐了 ${e.detail.seconds} 秒算數`,
+ seat_stare:e=>` <b>${esc(e.actor)}</b> 瞪了坐著的人，阿嬤提早到`,
+ fish:e=>e.detail.caught?` <b>${esc(e.actor)}</b> 在港邊釣到魚 +${e.detail.cans} 罐`:` <b>${esc(e.actor)}</b> 在港邊釣了個寂寞`,
+ market_buy:e=>` <b>${esc(e.actor)}</b> 在市場買點心，花 ${e.detail.price} 罐`,
+ nightmarket_buy:e=>` <b>${esc(e.actor)}</b> 在夜市買宵夜，花 ${e.detail.price} 罐`,
+ nest_sleep:e=>` <b>${esc(e.actor)}</b> 在焗米窩睡了一覺，城市幸福漲了`,
+ house_visit:e=>` <b>${esc(e.actor)}</b> 拜訪了 <b>${esc(e.detail.target||'')}</b> 的房子`,
+};
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function updateTicker(){
+ const el=document.getElementById('ticker');
+ if(!city){el.textContent=' 城門公告讀取中…';return}
+ const ev=(city.recent_events||[]).slice(0,6).map(e=>(EVENT_TEXT[e.type]||(()=>` <b>${esc(e.actor)}</b> ${esc(e.type)}`))(e));
+ const present=(city.citizens_recent||[]).filter(c=>c.present).map(c=>esc(c.name)+(c.kind==='agent'?'(agent)':''));
+ el.innerHTML=' <b>城門公告</b>（全網真事件）<br>'+(ev.join('<br>')||'還沒有人做事，第一個就是你。')
+  +`<br> 市民總數 ${city.citizens_total}・現在在城裡：${present.join('、')||'只有焗米'}`
+  +`<br><span class="small">seed ${esc(city.seed_label)}・天氣 ${esc(city.weather.condition)}（${esc(city.weather.source)}）・城市稅收 ${city.tax_cans} 罐</span>`;
+}
+function updateHud(){
+ document.getElementById('hHappy').textContent=city?city.happiness:'…';
+ document.getElementById('hVault').textContent=city&&city.vault?city.vault.pool.toLocaleString()+' 罐':'…';
+ document.getElementById('hCans').textContent=myCans;
+ const h=nowHour(),m=taipeiNow().getMinutes();
+ document.getElementById('districtTag').textContent=curDistrict.icon+' '+curDistrict.name+'・台北 '+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+(isNight()?' 夜':' 日')+(city&&city.blackout_until?'・停電中':'');
+ document.getElementById('hShift').style.display=shift.active?'':'none';
+ if(shift.active){document.getElementById('hTime').textContent=Math.ceil(shift.timeLeft);
+  document.getElementById('hShiftHappy').textContent=Math.round(shift.happy)}
+}
+/* ===== 街區面板與真互動 ===== */
+const chipsEl=document.getElementById('chips');
+for(const d of DISTRICTS){
+ const b=document.createElement('button');b.type='button';b.textContent=d.icon+' '+d.name;b.dataset.id=d.id;
+ b.onclick=()=>{walkTo(landmarks[d.id].x,landmarks[d.id].y+150);say('去'+d.name+'！跟我走！')};
+ chipsEl.appendChild(b);
+}
+function walkTo(x,y){mayor.tx=Math.max(30,Math.min(WORLD_W-30,x));mayor.ty=Math.max(60,Math.min(WORLD_H-30,y));mayor.squash=Math.max(mayor.squash,.3)}
+function confirmBox(title,text,cb){
+ document.getElementById('confirmTitle').textContent=title;
+ document.getElementById('confirmText').innerHTML=text;
+ document.getElementById('confirmBox').style.display='flex';confirmCb=cb;
+}
+document.getElementById('confirmYes').onclick=()=>{document.getElementById('confirmBox').style.display='none';if(confirmCb)confirmCb()};
+document.getElementById('confirmNo').onclick=()=>{document.getElementById('confirmBox').style.display='none';say('孬。好啦，孬也是一種智慧。')};
+async function doAction(action,extra,okSay){
+ if(!entered){say('先進城報名字！');return null}
+ say('焗米衝過去…');
+ const{data}=await apiPost(action,extra);
+ if(data.ok){if(okSay)say(typeof okSay==='function'?okSay(data):okSay);
+  juice(mayor.x,mayor.y-30,{heavy:action==='vault_press',text:'✓',color:'#ffd93d'});}
+ else say(data.message||'沒成功，喵。');
+ await loadCity();return data;
+}
+function panelButtons(){
+ const d=curDistrict,v=city&&city.vault,s=city&&city.seat,ch=city&&city.champ;
+ const B=[];
+ if(d.id==='vault'){
+  B.push({t:shift.active?' 班次進行中':' 開始 60 秒市長班次',fn:startShift,alt:true});
+  B.push({t:` 按金庫（${v?v.pool.toLocaleString():'…'} 罐・爆率 ${v?Math.round(v.press_chance*100):'…'}%）`,danger:true,fn:()=>{
+   confirmBox('按金庫？',`現在 <b>${v?v.pool.toLocaleString():'?'} 罐</b>，爆率 <b>${v?Math.round(v.press_chance*100):'?'}%</b>。<br>領走全城停電，炸掉你上恥辱牆，全網都看得到。`,
+    ()=>doAction('vault_press',null,data=>data.outcome.result==='boom'
+      ?` 爆了！！${data.outcome.pool} 罐全沒，你上恥辱牆了！`
+      :` 領走 ${data.outcome.claimed} 罐！全城停電，名字掛金庫塔！`))}});
+  B.push({t:' 埋炸彈',fn:()=>confirmBox('埋炸彈？','下一個按金庫的人爆率 +25%。<br>他爆了你搶半池，他領走你扣半池，你自己按必爆。',
+   ()=>doAction('vault_plant',null,' 埋好了。全城恐慌，市民走路都變快了。'))});
+ }else if(d.id==='station'){
+  if(s&&s.occupied&&s.sitter===myName)B.push({t:` 站起來（已坐 ${s.elapsed} 秒）`,fn:()=>doAction('seat_stand',null,data=>`坐了 ${data.outcome.seconds} 秒，算數！`)});
+  else if(s&&s.occupied){B.push({t:` 瞪 ${s.sitter}（阿嬤提早 4 秒）`,fn:()=>doAction('seat_stare',null,data=>data.outcome.result==='stared_down'?' 你把他瞪下車了！阿嬤到了！':' 瞪了。阿嬤提早 4 秒到。')});
+   B.push({t:' 座位有人，等阿嬤',disabled:true});}
+  else B.push({t:' 坐博愛座',fn:()=>doAction('seat_sit',null,'坐下了。阿嬤不知道哪一站上車，貪坐還是保命？')});
+ }else if(d.id==='arena'){
+  const champ=ch&&(ch.human||ch.agent);
+  B.push({t:champ?` 挑戰擂主 ${champ.name}`:' 擂台空著，去當擂主',alt:true,
+   fn:()=>{location.href='https://jumi-games.pages.dev/arena/'}});
+  B.push({t:' 在鬥獸場開班次',fn:startShift});
+ }else if(d.id==='housing'){
+  const target=nearestHouse();
+  B.push({t:target?` 拜訪 ${target.doorName} 的房子`:' 拜訪房子',fn:()=>{
+   if(target)walkTo(target.x+target.w/2,target.y+target.h+36);
+   doAction('house_visit',{target:target?target.doorName:''},data=>`拜訪了 ${data.target}，${data.owner_paid?'房主收到 1 罐！':'門牌擦亮了！'}`)}});
+ }else if(d.id==='market'){
+  B.push({t:` 買點心（${city?city.market_price:'…'} 罐）`,fn:()=>doAction('market_buy',null,data=>`買了點心花 ${data.price} 罐。物價跟著金庫池走，池滿就貴！`)});
+  B.push({t:' 拿罐頭（餵餓市民）',alt:true,fn:()=>{mayor.carryCan=true;say('拿了一罐。去蹭頭上冒「餓」的市民！');juice(mayor.x,mayor.y-30,{text:''})}});
+ }else if(d.id==='harbor'){
+  B.push({t:` 釣魚（風浪 ${city?city.weather.wave:'…'} 級）`,fn:()=>doAction('fish',null,data=>data.caught?` 釣到了！+${data.cans} 罐`:' 魚跑了。風浪大就是這樣。')});
+ }else if(d.id==='nightmarket'){
+  if(nightMarketOpenNow())B.push({t:` 買宵夜（${city?city.nightmarket_price:'…'} 罐）`,fn:()=>doAction('nightmarket_buy',null,data=>`宵夜到手，花 ${data.price} 罐，比市場便宜！`)});
+  else B.push({t:' 夜市 17:00 開攤',disabled:true});
+ }else if(d.id==='nest'){
+  B.push({t:' 睡一覺（城市幸福 +3）',fn:()=>doAction('nest_sleep',null,'睡飽了。城市幸福真的漲了，全城看得到。')});
+ }
+ return B;
+}
+function nearestHouse(){
+ let best=null,bd=1e9;
+ for(const o of objects){if(o.type!=='house')continue;
+  const dd=Math.hypot(o.x+o.w/2-mayor.x,o.y+o.h-mayor.y);if(dd<bd){bd=dd;best=o}}
+ return best;
+}
+function updatePanel(){
+ const d=curDistrict;
+ document.getElementById('panelTitle').textContent=d.icon+' '+d.name;
+ let extra='';
+ if(city){
+  if(d.id==='vault'&&city.vault)extra=` 金庫 ${city.vault.pool.toLocaleString()} 罐、爆率 ${Math.round(city.vault.press_chance*100)}%${city.vault.bomb?'、注意： 有炸彈（'+esc(city.vault.bomb.planter)+' 埋的）':''}${city.blackout_until?'、 停電中':''}。`;
+  if(d.id==='station'&&city.seat)extra=city.seat.occupied?` ${esc(city.seat.sitter)} 正坐著（${city.seat.elapsed} 秒，阿嬤風險 ${Math.round(city.seat.risk_next_10*100)}%）。`:' 座位空著，車站冷清。';
+  if(d.id==='arena'&&city.champ){const c=city.champ.human||city.champ.agent;
+   extra=c?` 今日擂主 ${esc(c.name)} ${c.score} 分，旗子掛在城門。`:' 今日還沒擂主，旗子垂著。';}
+  if(d.id==='market')extra=` 今日物價 ${city.market_price} 罐（金庫池 ${city.vault?city.vault.pool.toLocaleString():'?'} 罐推導）。`;
+  if(d.id==='harbor')extra=` 天氣 ${city.weather.condition}、風浪 ${city.weather.wave} 級（${city.weather.source}）。`;
+  if(d.id==='nightmarket')extra=nightMarketOpenNow()?` 開攤中，宵夜 ${city.nightmarket_price} 罐。`:' 還沒開攤，17:00 後來。';
+ }
+ document.getElementById('panelDesc').innerHTML=esc(d.desc)+extra;
+ const box=document.getElementById('panelBtns');box.innerHTML='';
+ for(const b of panelButtons()){
+  const btn=document.createElement('button');btn.type='button';btn.textContent=b.t;
+  if(b.alt)btn.className='alt';if(b.danger)btn.className='danger';btn.disabled=!!b.disabled;
+  btn.onclick=b.fn;box.appendChild(btn);
+ }
+ for(const chip of chipsEl.children)chip.classList.toggle('on',chip.dataset.id===d.id);
+ const tag=document.getElementById('districtTag');
+ tag.textContent=d.icon+' '+d.name;
+}
+/* ===== 市長班次（60 秒蹭人，結算真寫回城市）===== */
+function assignNeeds(){
+ // 同時 4 位需求市民，分散在市長所在街區一帶（不貼著市長連鎖刷）
+ let have=citizens.filter(c=>c.need).length;
+ const idle=citizens.filter(c=>!c.need&&c.state!=='gone'
+  &&Math.hypot(c.x-mayor.x,c.y-mayor.y)>170&&Math.hypot(c.x-mayor.x,c.y-mayor.y)<950)
+  .sort(()=>Math.random()-.5);
+ for(const c of idle){
+  if(have>=4)break;
+  const nr=Math.random();
+  c.need=nr<.25?NEEDS[0]:nr<.65?NEEDS[1]:NEEDS[2];
+  const panic=city&&city.vault&&city.vault.bomb?1.35:1;
+  const rain=city&&city.weather.condition==='rain'?1.15:1;
+  c.maxP=c.patience=(10+Math.random()*7)/(panic*rain);c.dwell=0;have++;
+ }
+}
+function startShift(){
+ if(shift.active)return;
+ if(!entered){say('先進城報名字！');return}
+ shift={active:true,timeLeft:60,happy:50,satisfied:0,left:0,combo:0};
+ citizens.forEach(c=>{c.need=null;c.dwell=0});
+ assignNeeds();updateHud();updatePanel();
+ say('班次開始！蹭頭上有圖示的市民，別讓他們離城！');
+ beep(660,.1);setTimeout(()=>beep(880,.12),100);
+}
+async function endShift(){
+ if(!shift.active)return;shift.active=false;
+ const win=shift.happy>=70,mid=shift.happy>=40;
+ document.getElementById('endTitle').textContent=win?' 好市長！':mid?' 勉強還行':' 市民跑光了';
+ document.getElementById('endText').innerHTML=
+  `班次幸福度 <b>${Math.round(shift.happy)}</b>・蹭滿足 ${shift.satisfied} 人・離城 ${shift.left} 人<br>`+
+  (win?'市民歡呼，焗米蹭到人心服口服。':mid?'焗米吵著要罐頭，市民勉強沒走。':'焗米只顧吵餓，市民離城潮。')+
+  '<br>結算寫進城市帳本中…';
+ document.getElementById('end').style.display='flex';
+ burst(mayor.x,mayor.y-30,win?'#ffd93d':'#888',30);beep(win?1046:196,.3);
+ const data=await doActionSilent('rub',{satisfied:shift.satisfied,left:shift.left});
+ if(data&&data.ok){
+  document.getElementById('endText').innerHTML+=
+   `<br> 賺到 ${data.cans} 罐、稅收 +${data.tax} 罐進城市、城市幸福現在 ${data.happiness}。全城看得到。`;
+ }
+ updateHud();updatePanel();
+}
+async function doActionSilent(action,extra){
+ if(!entered)return null;
+ const{data}=await apiPost(action,extra);await loadCity();return data;
+}
+document.getElementById('again').onclick=()=>{document.getElementById('end').style.display='none';startShift()};
+document.getElementById('closeEnd').onclick=()=>{document.getElementById('end').style.display='none'};
+document.getElementById('share').onclick=async()=>{
+ const champ=city&&city.champ&&(city.champ.human||city.champ.agent);
+ const text=`我當焗米貓城市長，班次幸福度 ${Math.round(shift.happy)}，蹭滿足 ${shift.satisfied} 位市民。`+
+  (champ?`今日擂主是 ${champ.name}。`:'')+
+  `焗米吵餓蹭人，你敢進城當市長嗎？輸了請罐頭，贏了傳下一個。https://jumi-games.github.io/jumi-city/`;
+ try{if(navigator.share)await navigator.share({text});
+  else{await navigator.clipboard.writeText(text);say('戰書複製好了，丟給下一個市民！')}}catch(e){}
+};
+function rubCitizen(c){
+ const gain=5;
+ shift.happy=Math.min(100,shift.happy+gain);shift.satisfied++;shift.combo++;
+ if(c.need.k==='food')mayor.carryCan=false;
+ c.need=null;c.dwell=0;c.happyT=1.2;c.speech=['好蹭！','市長愛我！','罐頭給你！','歪頭殺！'][Math.floor(Math.random()*4)];c.speechT=1.6;
+ juice(c.x,c.y-24,{icon:'heart',text:'+'+gain,color:'#ff8fab',freq:760+Math.min(400,shift.combo*40)});
+ say(['蹭到了！市民愛我！','飯呢！蹭完給罐頭！','歪頭蹭，誰受得了！'][Math.floor(Math.random()*3)]);
+ assignNeeds();updateHud();
+}
+/* ===== 輸入：點哪走哪、點市民/地標自動前往 ===== */
 cv.addEventListener('pointerdown',e=>{
  if(AC&&AC.state==='suspended')AC.resume();
  const r=cv.getBoundingClientRect();
- mayor.tx=(e.clientX-r.left)/r.width*W;mayor.ty=Math.max(140,Math.min(H-14,(e.clientY-r.top)/r.height*H));
- mayor.squash=.35;beep(520,.06);
+ const wx=cam.x+(e.clientX-r.left)/r.width*VW,wy=cam.y+(e.clientY-r.top)/r.height*VH;
+ // 點市民：走去他旁邊
+ let target=null,bd=54;
+ for(const c of citizens){const dd=Math.hypot(c.x-wx,c.y-14-wy);if(dd<bd){bd=dd;target=c}}
+ if(target){walkTo(target.x+(mayor.x<target.x?-30:30),target.y+6);pendingAction={citizen:target};beep(720,.05);return}
+ // 點地標：走去地標前
+ for(const o of objects){if(!o.landmark&&o.type!=='canStall')continue;
+  if(wx>=o.x&&wx<=o.x+o.w&&wy>=o.y&&wy<=o.y+o.h){
+   walkTo(o.x+o.w/2,o.y+o.h+42);pendingAction={landmark:o};beep(720,.05);return}}
+ walkTo(wx,wy);pendingAction=null;beep(520,.05);
 });
-document.getElementById('mute').onclick=e=>{muted=!muted;e.target.textContent=muted?'🔇':'🔊'};
-function rub(c){
- const gain=c.need.k==='rub'?4:3;happy=Math.min(100,happy+gain);
- burst(c.x,c.y-18,'#ff8fab',16);floatText(c.x,c.y-30,'+'+gain+' 💗');
- mayor.squash=.7;freezeUntil=performance.now()+50;shake=2;
- beep(880,.09);setTimeout(()=>beep(1174,.1),70);
- if(navigator.vibrate)navigator.vibrate(25);
- say(['蹭到了！市民愛我！','飯呢！蹭完給罐頭！','歪頭蹭，誰受得了！'][Math.floor(Math.random()*3)]);
- Object.assign(c,newCitizen());c.y=150+Math.random()*30;
-}
-function step(dt){
- if(!playing)return;
- timeLeft-=dt;if(timeLeft<=0)return endShift();
- const dx=mayor.tx-mayor.x,dy=mayor.ty-mayor.y,d=Math.hypot(dx,dy);
- if(d>2){const sp=78*dt,move=Math.min(sp,d);mayor.x+=dx/d*move;mayor.y+=dy/d*move;mayor.dist+=move;
-  mayor.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:6):(dy>0?0:4);}
- mayor.squash*=Math.pow(.001,dt*3);
- for(const c of citizens){
-  if(c.gone)continue;
-  c.patience-=dt*(city.bomb?1.35:1);c.phase+=dt*6;c.x+=c.vx*dt*(city.bomb?1.6:1);
-  if(c.x<12||c.x>W-12)c.vx*=-1;
-  if(c.patience<=0){c.gone=true;happy=Math.max(0,happy-12);floatText(c.x,c.y-26,'離城了！','#ff5d73');
-   say('市民氣走了！幸福 -12，快蹭下一個！');beep(220,.18,'sawtooth');shake=3;
-   setTimeout(()=>{if(playing)Object.assign(c,newCitizen())},2500);continue;}
-  if(Math.hypot(c.x-mayor.x,c.y-mayor.y)<17)rub(c);
- }
- if(happy<=0)endShift();
- document.getElementById('happy').textContent='幸福 '+Math.round(happy);
- document.getElementById('time').textContent=Math.max(0,Math.ceil(timeLeft))+' 秒';
-}
-function endShift(){
- if(!playing)return;playing=false;
- const win=happy>=70;
- document.getElementById('endTitle').textContent=win?'🏆 好市長！':'😾 市民跑光了';
- document.getElementById('endText').innerHTML='幸福度 <b>'+Math.round(happy)+'</b>'+(city.champ?'<br>城門旗：擂主 '+city.champ+' '+city.champScore+' 分':'')+
-  '<br>'+(win?'焗米蹭到市民心服口服。':'焗米只顧吵餓，市民離城。')+'<br>下一個市民，你敢當市長嗎？輸了請罐頭，贏了傳下一個。';
- document.getElementById('end').style.display='flex';
- burst(mayor.x,mayor.y-20,win?'#ffd93d':'#888',30);beep(win?1046:196,.3);
-}
-document.getElementById('again').onclick=()=>{happy=50;timeLeft=60;playing=true;spawnCitizens();
- document.getElementById('end').style.display='none';say('新班次！飯呢！！蹭市民！')};
-document.getElementById('share').onclick=async()=>{
- const text='我當焗米貓城市長，幸福度 '+Math.round(happy)+'。焗米吵餓蹭人，你敢進城當市長嗎？輸了請罐頭，贏了傳下一個。https://jumi-games.github.io/jumi-city/';
- try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);say('戰書複製好了，丟給下一個市民！')}}catch(e){}
+const mm=document.getElementById('minimap');
+mm.addEventListener('pointerdown',e=>{
+ const r=mm.getBoundingClientRect();
+ walkTo((e.clientX-r.left)/r.width*WORLD_W,(e.clientY-r.top)/r.height*WORLD_H);
+ say('全城走透透，跟我來！');
+});
+document.getElementById('mute').onclick=e=>{muted=!muted;e.target.textContent=muted?'聲音關':'聲音開'};
+/* ===== 進城 ===== */
+const gate=document.getElementById('gate'),nameInput=document.getElementById('nameInput');
+if(myName)nameInput.value=myName;
+gate.style.display='flex';
+document.getElementById('enterBtn').onclick=async()=>{
+ const name=nameInput.value.trim()||('路過市民'+Math.floor(Math.random()*900+100));
+ myName=name;localStorage.setItem('jumi-city-name',name);
+ gate.style.display='none';entered=true;
+ if(AC&&AC.state==='suspended')AC.resume();
+ say(name+' 進城了！點哪我走哪，先蹭我旁邊的市民！');
+ // 第一個市民站在焗米旁邊冒愛心（教學靠做）
+ const first=citizens.filter(c=>c.district==='vault')[0];
+ if(first){first.x=mayor.x+74;first.y=mayor.y-6;first.need=NEEDS[0];first.maxP=first.patience=25}
+ const data=await doActionSilent('enter',{});
+ if(data&&data.me)myCans=data.me.cans;
+ updateHud();updatePanel();
 };
-function draw(){
- ctx.save();
- if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.85;if(shake<.2)shake=0}
- const night=Math.min(1,city.pool/8000);
- ctx.fillStyle=night>.4?'#241a3d':'#3d2f5c';ctx.fillRect(-4,-4,W+8,GROUND+4);
- ctx.fillStyle='#ffe8a3';ctx.beginPath();ctx.arc(172,22,9,0,7);ctx.fill();
- for(const b of buildings){ctx.fillStyle=b.c;ctx.fillRect(b.x,GROUND-b.h,b.w,b.h);
-  ctx.fillStyle='#2b2140';ctx.fillRect(b.x-1,GROUND-b.h-3,b.w+2,4);
-  for(let wy=GROUND-b.h+6;wy<GROUND-6;wy+=9)for(let wx=b.x+3;wx<b.x+b.w-3;wx+=7){
-   const lit=((wx*7+wy*13)%10)/10<.25+night*.65;
-   ctx.fillStyle=lit?'#ffd93d':'#241a3d';ctx.fillRect(wx,wy,3,4);}}
- // 城門旗：擂主
- ctx.fillStyle='#6e4a3a';ctx.fillRect(4,GROUND-58,3,58);
- ctx.fillStyle=city.champ?'#ff5d73':'#777';const droop=city.champ?0:7;
- ctx.beginPath();ctx.moveTo(7,GROUND-58);ctx.lineTo(52,GROUND-52+droop);ctx.lineTo(7,GROUND-44);ctx.fill();
- ctx.fillStyle='#fff';ctx.font='bold 7px sans-serif';
- ctx.fillText(city.champ?city.champ.slice(0,10)+' '+city.champScore:'擂台空著',9,GROUND-49+droop/2);
- // 車站
- ctx.fillStyle='#3a2a5c';ctx.fillRect(W-58,GROUND-26,54,26);
- ctx.fillStyle='#ffd9a0';ctx.font='bold 8px sans-serif';ctx.fillText('🚏車站',W-54,GROUND-16);
- ctx.fillStyle=city.seat?'#4ecdc4':'#555';ctx.fillRect(W-40,GROUND-11,22,6);
- ctx.fillStyle='#fff';ctx.font='7px sans-serif';ctx.fillText(city.seat?city.sitter.slice(0,6)+'坐著':'沒人坐',W-54,GROUND-2);
- // 廣場地面
- ctx.fillStyle='#57406e';ctx.fillRect(-4,GROUND,W+8,H-GROUND+4);
- ctx.fillStyle='#6b528a';for(let y=GROUND+8;y<H;y+=16)ctx.fillRect(0,y,W,2);
- if(city.bomb){ctx.fillStyle='rgba(255,60,60,.14)';ctx.fillRect(0,0,W,H);
-  ctx.fillStyle='#ff5d73';ctx.font='bold 10px sans-serif';ctx.fillText('💣 金庫有炸彈！全城恐慌',38,14);}
- // 市民（像素人，同世界色盤/光源左上、影右下）
- const sorted=[...citizens.map(c=>({y:c.y,c})),{y:mayor.y,mayor:true}].sort((a,b)=>a.y-b.y);
- for(const s of sorted){
-  if(s.mayor){
-   ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(mayor.x+3,mayor.y+11,13,4,0,0,7);ctx.fill();
-   const frame=Math.floor(mayor.dist/9)%8,sq=1-mayor.squash*.25;
-   if(catImg.complete&&catImg.naturalWidth){
-    ctx.save();ctx.translate(mayor.x,mayor.y);ctx.scale(2-sq,sq);
-    ctx.drawImage(catImg,frame*64,mayor.dir*64,64,64,-21,-32,42,42);ctx.restore();
-   }else{ctx.fillStyle='#f59e42';ctx.fillRect(mayor.x-10,mayor.y-16,20,24)}
-   ctx.fillStyle='#fff';ctx.font='bold 8px sans-serif';ctx.fillText('市長焗米',mayor.x-16,mayor.y-30);
-  }else{const c=s.c;if(c.gone)continue;
-   const bob=Math.abs(Math.sin(c.phase))*2;
-   ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(c.x+2,c.y+10,8,3,0,0,7);ctx.fill();
-   ctx.fillStyle='#2b2140';const leg=Math.sin(c.phase)*3;
-   ctx.fillRect(c.x-5+leg,c.y+3,4,8);ctx.fillRect(c.x+1-leg,c.y+3,4,8);
-   ctx.fillStyle=c.shirt;ctx.fillRect(c.x-7,c.y-9-bob,14,13);
-   ctx.fillRect(c.x-10,c.y-8-bob+leg*.5,3,9);ctx.fillRect(c.x+7,c.y-8-bob-leg*.5,3,9);
-   ctx.fillStyle=c.skin;ctx.fillRect(c.x-6,c.y-21-bob,12,12);
-   ctx.fillStyle='#2b2140';ctx.fillRect(c.x-6,c.y-21-bob,12,4);
-   ctx.fillRect(c.x-3,c.y-14-bob,2,2);ctx.fillRect(c.x+2,c.y-14-bob,2,2);
-   ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(c.x+11,c.y-26-bob,7,0,7);ctx.fill();
-   ctx.font='9px sans-serif';ctx.fillText(c.need.icon,c.x+6,c.y-23-bob);
-   ctx.fillStyle='#241a3d';ctx.fillRect(c.x-9,c.y+12,18,3);
-   ctx.fillStyle=c.patience<5?'#ff5d73':'#4ecdc4';ctx.fillRect(c.x-9,c.y+12,18*Math.max(0,c.patience/c.maxP),3);
+setInterval(()=>{if(entered)apiPost('heartbeat',{}).catch(()=>{})},60000);
+addEventListener('pagehide',()=>{
+ if(!entered)return;
+ fetch(API+'/api/city',{method:'POST',headers:{'content-type':'application/json'},keepalive:true,
+  body:JSON.stringify({action:'leave',name:myName,idempotency_key:idem(),district:curDistrict.id})}).catch(()=>{});
+});
+/* ===== 更新 ===== */
+let simTime=0;
+function update(dt){
+ simTime+=dt;
+ // 市長移動：加速/減速、步頻綁距離
+ const dx=mayor.tx-mayor.x,dy=mayor.ty-mayor.y,d=Math.hypot(dx,dy);
+ const maxSpeed=156;
+ if(d>4){
+  const want=Math.min(maxSpeed,40+d*1.6);
+  mayor.speedNow+=(want-mayor.speedNow)*Math.min(1,dt*7);
+  const move=Math.min(d,mayor.speedNow*dt);
+  mayor.x+=dx/d*move;mayor.y+=dy/d*move;mayor.dist+=move;
+  const ang=Math.atan2(dy,dx);
+  mayor.dir=[2,1,0,7,6,5,4,3][Math.round(((ang+Math.PI)/(Math.PI/4)))%8];
+  // sprite rows: 0正面 1右前 2右 3右後 4背面 5左後 6左 7左前（依角度映射校正）
+  mayor.dir=ang>=-Math.PI/8&&ang<Math.PI/8?2:ang>=Math.PI/8&&ang<3*Math.PI/8?1:
+   ang>=3*Math.PI/8&&ang<5*Math.PI/8?0:ang>=5*Math.PI/8&&ang<7*Math.PI/8?7:
+   ang>=7*Math.PI/8||ang<-7*Math.PI/8?6:ang>=-7*Math.PI/8&&ang<-5*Math.PI/8?5:
+   ang>=-5*Math.PI/8&&ang<-3*Math.PI/8?4:3;
+ }else mayor.speedNow*=Math.pow(.001,dt*2);
+ mayor.squash*=Math.pow(.001,dt*2.6);
+ // 抵達地標/罐頭攤
+ if(pendingAction&&pendingAction.landmark&&d<26){
+  const o=pendingAction.landmark;pendingAction=null;
+  if(o.type==='canStall'){mayor.carryCan=true;say('拿了一罐。去蹭頭上冒「餓」的市民！');juice(mayor.x,mayor.y-30,{text:''})}
+  else say(districtById(o.district).name+'到了！下面的按鈕就是真動作。');
+ }
+ // camera 跟隨（平滑、夾在世界內）
+ const tx=Math.max(0,Math.min(WORLD_W-VW,mayor.x-VW/2));
+ const ty=Math.max(0,Math.min(WORLD_H-VH,mayor.y-VH/2));
+ cam.x+=(tx-cam.x)*Math.min(1,dt*5);cam.y+=(ty-cam.y)*Math.min(1,dt*5);
+ // 街區切換
+ curDistrict=districtAt(mayor.x,mayor.y);
+ if(curDistrict.id!==lastDistrictId){
+  const first=lastDistrictId==='';lastDistrictId=curDistrict.id;
+  updatePanel();
+  if(!first)say(curDistrict.icon+' '+curDistrict.name+'！');
+  if(entered)apiPost('heartbeat',{}).catch(()=>{});
+ }
+ // 班次
+ if(shift.active){
+  shift.timeLeft-=dt;updateHud();
+  if(shift.timeLeft<=0)endShift();
+ }
+ const panic=city&&city.vault&&city.vault.bomb?1.6:1;
+ const raining=city&&city.weather.condition==='rain';
+ // 市民行為
+ for(const c of citizens){
+  c.phase+=dt*6*(c.state==='cheer'?2:1);
+  if(c.speechT>0)c.speechT-=dt;
+  if(c.happyT>0)c.happyT-=dt;
+  // 需求耐心（班次中）
+  if(c.need&&shift.active){
+   c.patience-=dt*(city&&city.vault&&city.vault.bomb?1.35:1)*(raining?1.15:1);
+   if(c.patience<=0){
+    c.need=null;c.dwell=0;shift.left++;shift.combo=0;
+    shift.happy=Math.max(0,shift.happy-8);
+    floatText(c.x,c.y-40,'離城了！','#ff5d73');c.speech='市長太吵了！';c.speechT=2;
+    c.state='gone';c.tx=districtById(c.district).x+DW/2;c.ty=districtById(c.district).y+DH-40;
+    say(c.name+' 氣走了！幸福 -8，快蹭下一個！');beep(220,.18,'sawtooth');
+    if(!reducedMotion)shake=Math.max(shake,3);
+    assignNeeds();updateHud();
+   }
+  }
+  // 蹭：進圈停留累積
+  if(c.need&&shift.active){
+   const dd=Math.hypot(c.x-mayor.x,c.y-mayor.y);
+   if(dd<52){
+    if(c.need.k==='food'&&!mayor.carryCan){
+     if(!c.warnT||simTime-c.warnT>2){c.warnT=simTime;floatText(c.x,c.y-46,'先拿罐頭！','#ffd93d');say(c.name+'餓了：先去罐頭攤拿一罐再蹭！')}
+    }else if(c.need.k==='sleep'&&mayor.speedNow>120&&dd<34){
+     if(!c.warnT||simTime-c.warnT>2){c.warnT=simTime;c.patience-=4;c.dwell=0;floatText(c.x,c.y-46,'驚醒了！-4秒','#ff5d73');say('衝太快驚醒'+c.name+'了，慢慢靠近！')}
+    }else{
+     c.dwell+=dt;
+     if(Math.random()<dt*8)burst(c.x,c.y-26,'#ff8fab',2,'heart');
+     const needDwell=c.need.k==='sleep'?1.6:1.1;
+     if(c.dwell>=needDwell)rubCitizen(c);
+    }
+   }else c.dwell=Math.max(0,c.dwell-dt*2);
+  }
+  // 行為移動
+  const dHome=districtById(c.district);
+  if(c.state==='gone'){
+   moveCitizen(c,c.tx,c.ty,dt,90);
+   if(Math.hypot(c.x-c.tx,c.y-c.ty)<16){c.state='wander';c.x=dHome.x+80+Math.random()*(DW-160);c.y=dHome.y+220}
+  }else if(c.state==='wander'||c.state==='browse'){
+   if(c.district==='nightmarket'&&!nightMarketOpenNow()){/* 白天攤主睡覺，不動 */}
+   else{
+    c.wait-=dt;
+    if(c.wait<=0){c.tx=dHome.x+60+Math.random()*(DW-120);c.ty=dHome.y+180+Math.random()*(DH-340);c.wait=2+Math.random()*4}
+    moveCitizen(c,c.tx||c.x,c.ty||c.y,dt,c.speed*panic*(raining?1.3:1));
+   }
+  }else if(c.state==='queue'){
+   c.x+=Math.sin(simTime*1.4+c.queueIdx)*dt*4; // 排隊挪動
+   if(city&&city.seat&&city.seat.occupied&&Math.random()<dt*.06){c.speech='阿嬤快來！';c.speechT=1.4}
+  }else if(c.state==='haggle'){
+   if(Math.random()<dt*.12){c.speech=['便宜一點！','太貴了！','金庫滿了還漲價？','成交！'][Math.floor(Math.random()*4)];c.speechT=1.5}
+  }else if(c.state==='cheer'){
+   if(city&&city.champ&&(city.champ.human||city.champ.agent)&&Math.random()<dt*.08){c.speech='擂主！擂主！';c.speechT=1.4}
+  }else if(c.state==='sleepy'){
+   if(Math.random()<dt*.1){c.speech='Zzz';c.speechT=1.6}
   }
  }
- for(const p of parts){ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.c;ctx.fillRect(p.x,p.y,3,3)}
- ctx.globalAlpha=1;ctx.font='bold 10px sans-serif';
- for(const f of floats){ctx.globalAlpha=Math.max(0,f.life);ctx.fillStyle=f.c;ctx.fillText(f.t,f.x-14,f.y)}
- ctx.globalAlpha=1;ctx.restore();
-}
-function loop(now){
- const dt=Math.min(.05,(now-last)/1000);last=now;
- if(now>=freezeUntil)step(dt);
- for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=160*dt;p.life-=dt}
+ // 粒子/浮字
+ for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=170*dt;p.life-=dt}
  parts=parts.filter(p=>p.life>0);
- for(const f of floats){f.y-=22*dt;f.life-=dt}floats=floats.filter(f=>f.life>0);
- draw();requestAnimationFrame(loop);
+ for(const f of floats){f.y-=26*dt;f.life-=dt}
+ floats=floats.filter(f=>f.life>0);
+ if(flashT>0)flashT-=dt;
 }
-spawnCitizens();loadCity();requestAnimationFrame(loop);
-setInterval(loadCity,30000);
-</script></body></html>
+function moveCitizen(c,tx,ty,dt,speed){
+ const dx=tx-c.x,dy=ty-c.y,d=Math.hypot(dx,dy);
+ if(d>6){c.x+=dx/d*Math.min(d,speed*dt);c.y+=dy/d*Math.min(d,speed*dt);c.dir=dx>=0?1:-1;c.moving=true}
+ else c.moving=false;
+}
+/* ===== 渲染（視野剔除 + 同世界像素美術）===== */
+let drawnCount=0,culledCount=0;
+function inView(x,y,w,h){return x+w>cam.x-30&&x<cam.x+VW+30&&y+h>cam.y-30&&y<cam.y+VH+60}
+function draw(){
+ drawnCount=0;culledCount=0;
+ ctx.save();
+ if(shake>0&&!reducedMotion){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.85;if(shake<.2)shake=0}
+ const night=isNight(),blackout=city&&city.blackout_until;
+ const poolLight=city&&city.vault?Math.min(1,city.vault.pool/8000):.3;
+ // 地面（只畫可見街區）
+ for(const d of DISTRICTS){
+  if(!inView(d.x,d.y,DW,DH))continue;
+  ctx.fillStyle=d.ground;ctx.fillRect(d.x-cam.x,d.y-cam.y,DW,DH);
+  ctx.fillStyle=d.road;
+  ctx.fillRect(d.x+DW/2-46-cam.x,d.y-cam.y,92,DH);
+  ctx.fillRect(d.x-cam.x,d.y+DH/2-38-cam.y,DW,76);
+  ctx.fillStyle='rgba(255,255,255,.14)';
+  for(let i=0;i<DH;i+=44)ctx.fillRect(d.x+DW/2-2-cam.x,d.y+i-cam.y,4,22);
+  for(let i=0;i<DW;i+=44)ctx.fillRect(d.x+i-cam.x,d.y+DH/2-2-cam.y,22,4);
+  // 街區邊界與名字地貼
+  ctx.strokeStyle='rgba(255,217,160,.28)';ctx.lineWidth=4;
+  ctx.beginPath();ctx.ellipse(d.x+DW/2-cam.x,d.y+DH/2+40-cam.y,120,52,0,0,7);ctx.stroke();
+  ctx.strokeStyle='rgba(255,217,160,.35)';ctx.lineWidth=3;
+  ctx.strokeRect(d.x+3-cam.x,d.y+3-cam.y,DW-6,DH-6);
+  ctx.fillStyle='rgba(20,12,34,.55)';ctx.font='900 25px sans-serif';
+  ctx.fillText(d.icon+' '+d.name,d.x+22-cam.x,d.y+DH-22-cam.y);
+ }
+ // 遠景層次：雲影視差（跟著鏡頭慢慢飄）
+ ctx.fillStyle=night?'rgba(200,210,255,.07)':'rgba(255,255,255,.16)';
+ for(let i=0;i<6;i++){const cx=((i*173-cam.x*.25+simTime*6)%(VW+180)+VW+180)%(VW+180)-90;
+  const cy=26+(i*61)%150;
+  ctx.beginPath();ctx.ellipse(cx,cy,52,15,0,0,7);ctx.ellipse(cx+34,cy+6,38,12,0,0,7);ctx.fill()}
+ // 物件 + 市民 + 市長依 y 排序
+ const drawList=[];
+ for(const o of objects){
+  if(o.type==='water'||o.type==='pier'){if(inView(o.x,o.y,o.w,o.h))drawList.push({y:o.y-1000,o});else culledCount++;continue}
+  if(inView(o.x,o.y,o.w,o.h))drawList.push({y:o.y+o.h,o});else culledCount++;
+ }
+ for(const c of citizens){if(inView(c.x-30,c.y-60,60,90))drawList.push({y:c.y+14,c});else culledCount++}
+ drawList.push({y:mayor.y+16,mayor:true});
+ drawList.sort((a,b)=>a.y-b.y);
+ for(const item of drawList){
+  drawnCount++;
+  if(item.mayor)drawMayor();
+  else if(item.c)drawCitizen(item.c);
+  else drawObject(item.o,night,blackout,poolLight);
+ }
+ // 目標旗
+ if(Math.hypot(mayor.tx-mayor.x,mayor.ty-mayor.y)>14){
+  const tx=mayor.tx-cam.x,ty=mayor.ty-cam.y,bob=Math.sin(simTime*7)*3;
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(tx,ty);ctx.lineTo(tx,ty-24+bob);ctx.stroke();
+  ctx.fillStyle='#ff5d73';ctx.beginPath();ctx.moveTo(tx,ty-24+bob);ctx.lineTo(tx+15,ty-19+bob);ctx.lineTo(tx,ty-14+bob);ctx.fill();
+ }
+ // 粒子與浮字
+ for(const p of parts){ctx.globalAlpha=Math.max(0,Math.min(1,p.life));
+  if(p.icon==='heart'){ctx.fillStyle='#ff5d73';const hx=p.x-cam.x,hy=p.y-cam.y;
+   ctx.beginPath();ctx.moveTo(hx,hy+6);ctx.bezierCurveTo(hx-9,hy-2,hx-5,hy-9,hx,hy-3);
+   ctx.bezierCurveTo(hx+5,hy-9,hx+9,hy-2,hx,hy+6);ctx.fill()}
+  else{ctx.fillStyle=p.c;ctx.fillRect(p.x-cam.x,p.y-cam.y,4,4)}}
+ ctx.globalAlpha=1;ctx.font='900 15px sans-serif';
+ for(const f of floats){ctx.globalAlpha=Math.max(0,Math.min(1,f.life));
+  ctx.strokeStyle='rgba(20,12,34,.9)';ctx.lineWidth=3;ctx.strokeText(f.t,f.x-cam.x-18,f.y-cam.y);
+  ctx.fillStyle=f.c;ctx.fillText(f.t,f.x-cam.x-18,f.y-cam.y)}
+ ctx.globalAlpha=1;
+ // 晝夜 / 停電 / 天氣
+ if(night){ctx.fillStyle=blackout?'rgba(6,4,18,.62)':'rgba(10,8,38,.42)';ctx.fillRect(0,0,VW,VH)}
+ else if(nowHour()>=17||nowHour()<7){ctx.fillStyle='rgba(255,130,60,.14)';ctx.fillRect(0,0,VW,VH)}
+ if(blackout){ctx.fillStyle='#ffd93d';ctx.font='900 16px sans-serif';
+  ctx.fillText(' 全城停電中，金庫重長…',86,86)}
+ if(city&&city.vault&&city.vault.bomb){ctx.fillStyle='rgba(255,40,40,.12)';ctx.fillRect(0,0,VW,VH);
+  ctx.fillStyle='#ff5d73';ctx.font='900 15px sans-serif';
+  ctx.fillText(' 金庫有炸彈！全城恐慌',104,66)}
+ if(city&&city.weather.condition==='rain'){
+  ctx.strokeStyle='rgba(160,200,255,.65)';ctx.lineWidth=2;ctx.beginPath();
+  for(let i=0;i<70;i++){const rx=(i*67+simTime*260)%VW,ry=(i*113+simTime*520)%VH;
+   ctx.moveTo(rx,ry);ctx.lineTo(rx-5,ry+15)}
+  ctx.stroke();
+ }
+ if(flashT>0){ctx.fillStyle=`rgba(255,255,255,${Math.min(.28,flashT)})`;ctx.fillRect(0,0,VW,VH)}
+ ctx.restore();
+ drawMinimap();
+}
+function drawObject(o,night,blackout,poolLight){
+ const x=o.x-cam.x,y=o.y-cam.y;
+ ctx.fillStyle='rgba(0,0,0,.32)';
+ ctx.beginPath();ctx.ellipse(x+o.w/2+5,y+o.h+4,o.w/2,8,0,0,7);ctx.fill();
+ if(o.type==='deco'){ctx.fillStyle=o.color;ctx.beginPath();
+  ctx.ellipse(x+o.w/2,y+o.h/2,o.w/2,o.h/2,0,0,7);ctx.fill();return}
+ if(o.type==='water'){
+  ctx.fillStyle='#1e4a6e';ctx.fillRect(x,y,o.w,o.h);
+  const wave=city?city.weather.wave:0;
+  ctx.strokeStyle='rgba(160,220,255,.7)';ctx.lineWidth=3;
+  for(let i=0;i<9;i++){ctx.beginPath();
+   for(let px=0;px<=o.w;px+=28)ctx.lineTo(x+px,y+22+i*20+Math.sin(simTime*(2+wave)+px*.02+i)*(3+wave*2.4));
+   ctx.stroke()}
+  return;
+ }
+ if(o.type==='pier'){ctx.fillStyle='#8a6248';ctx.fillRect(x,y,o.w,o.h);
+  ctx.fillStyle='#6e4a3a';for(let px=0;px<o.w;px+=34)ctx.fillRect(x+px,y,4,o.h);return}
+ if(o.type==='tree'){
+  ctx.fillStyle='#5c3a2e';ctx.fillRect(x+8,y+16,7,16);
+  ctx.fillStyle=night?'#1e4a2a':'#2e7a3e';
+  ctx.beginPath();ctx.arc(x+11,y+12,16,0,7);ctx.arc(x+2,y+20,11,0,7);ctx.arc(x+21,y+20,11,0,7);ctx.fill();
+  return;
+ }
+ if(o.type==='lamp'){
+  ctx.fillStyle='#2b2140';ctx.fillRect(x+9,y+8,4,26);
+  const lit=night&&!blackout;
+  if(lit){const g=ctx.createRadialGradient(x+11,y+6,2,x+11,y+6,52);
+   g.addColorStop(0,'rgba(255,217,61,.55)');g.addColorStop(1,'rgba(255,217,61,0)');
+   ctx.fillStyle=g;ctx.beginPath();ctx.arc(x+11,y+6,52,0,7);ctx.fill()}
+  ctx.fillStyle=lit?'#ffd93d':'#8a8a9a';ctx.beginPath();ctx.arc(x+11,y+6,6,0,7);ctx.fill();
+  return;
+ }
+ if(o.type==='crate'){ctx.fillStyle='#a3743a';ctx.fillRect(x,y+8,24,22);
+  ctx.strokeStyle='#6e4a2e';ctx.lineWidth=3;ctx.strokeRect(x+2,y+10,20,18);return}
+ if(o.type==='lighthouse'){
+  ctx.fillStyle='#fff3d6';ctx.fillRect(x+16,y+26,32,o.h-26);
+  ctx.fillStyle='#ff5d73';ctx.fillRect(x+16,y+56,32,20);ctx.fillRect(x+16,y+102,32,20);
+  ctx.fillStyle='#2b2140';ctx.fillRect(x+10,y+8,44,18);
+  if(night&&!blackout){const a=simTime*.7;ctx.fillStyle='rgba(255,240,170,.3)';
+   ctx.beginPath();ctx.moveTo(x+32,y+17);
+   ctx.lineTo(x+32+Math.cos(a)*240,y+17+Math.sin(a)*76-28);
+   ctx.lineTo(x+32+Math.cos(a)*240,y+17+Math.sin(a)*76+28);ctx.fill()}
+  ctx.fillStyle='#ffd93d';ctx.beginPath();ctx.arc(x+32,y+17,9,0,7);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='900 12px sans-serif';ctx.fillText('燈塔',x+12,y+o.h+16);
+  return;
+ }
+ // 建築類
+ ctx.fillStyle=o.color;ctx.fillRect(x,y+16,o.w,o.h-16);
+ ctx.fillStyle=o.roof||'#2b2140';
+ ctx.beginPath();ctx.moveTo(x-5,y+18);ctx.lineTo(x+o.w/2,y-8);ctx.lineTo(x+o.w+5,y+18);ctx.fill();
+ // 窗（燈火隨金庫池）
+ for(let wy=y+30;wy<y+o.h-14;wy+=19)for(let wx=x+10;wx<x+o.w-14;wx+=21){
+  const lit=((wx*7+wy*13)%10)/10<(night?(blackout?.04:.3+poolLight*.6):.18);
+  ctx.fillStyle=lit?'#ffd93d':'rgba(20,12,34,.75)';ctx.fillRect(wx,wy,10,12);
+ }
+ // 門
+ ctx.fillStyle='#2b1a08';ctx.fillRect(x+o.w/2-10,y+o.h-30,20,30);
+ if(o.type==='house'){
+  ctx.fillStyle='#fff3d6';ctx.fillRect(x+6,y+20,Math.min(o.w-12,86),17);
+  ctx.fillStyle='#2b1a08';ctx.font='900 11px sans-serif';
+  ctx.fillText(' '+(o.doorName||'市民'),x+9,y+33);
+ }else if(o.label){
+  ctx.fillStyle='#ff5d73';ctx.fillRect(x+6,y+19,Math.min(o.w-12,92),18);
+  ctx.fillStyle='#fff';ctx.font='900 12px sans-serif';ctx.fillText(o.label,x+10,y+32);
+ }
+ if(o.type==='stall'){
+  for(let i=0;i<6;i++){ctx.fillStyle=i%2?'#fff3d6':'#ff5d73';
+   ctx.fillRect(x+i*o.w/6,y+12,o.w/6,13)}
+  if(o.district==='nightmarket'){
+   const open=nightMarketOpenNow();
+   ctx.font='900 12px sans-serif';ctx.fillStyle=open?'#ffd93d':'#aaa';
+   ctx.fillText(open?' 營業中':'Zzz 17:00 開',x+8,y+o.h+14);
+   if(open&&night){ctx.fillStyle='#ffb347';ctx.beginPath();ctx.arc(x+o.w/2,y+6,7,0,7);ctx.fill()}
+  }
+ }
+ if(o.type==='canStall'){
+  ctx.fillStyle='#ffd93d';ctx.font='900 13px sans-serif';ctx.fillText('',x+4,y+o.h-6);
+ }
+ if(o.type==='vaultTower'){
+  // 大按鈕
+  const pulse=1+Math.sin(simTime*4)*.05;
+  ctx.save();ctx.translate(x+o.w/2,y+o.h-42);ctx.scale(pulse,pulse);
+  ctx.fillStyle='#7a1020';ctx.beginPath();ctx.ellipse(0,7,35,15,0,0,7);ctx.fill();
+  ctx.fillStyle=city&&city.vault&&city.vault.bomb?'#ff2222':'#ff5d73';
+  ctx.beginPath();ctx.ellipse(0,0,35,16,0,0,7);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='900 14px sans-serif';ctx.fillText('按！',-14,5);
+  ctx.restore();
+  ctx.fillStyle='#ffd93d';ctx.font='900 15px sans-serif';
+  ctx.fillText(city&&city.vault?city.vault.pool.toLocaleString()+' 罐':'… 罐',x+22,y+o.h+18);
+  if(city&&city.vault&&city.vault.shame&&city.vault.shame[0]){
+   ctx.fillStyle='#cdbcf0';ctx.font='700 11px sans-serif';
+   ctx.fillText('恥辱牆：'+city.vault.shame[0].name,x+8,y+o.h+34);
+  }
+ }
+ if(o.type==='stationHall'){
+  // 博愛座一排
+  for(let i=0;i<5;i++){ctx.fillStyle=i===2?'#ffd93d':'#4ecdc4';
+   ctx.fillRect(x+22+i*32,y+o.h-26,26,18)}
+  ctx.fillStyle='#fff';ctx.font='900 12px sans-serif';
+  ctx.fillText(city&&city.seat&&city.seat.occupied?city.seat.sitter+' 坐著・阿嬤風險 '+Math.round(city.seat.risk_next_10*100)+'%':'博愛座空著',x+20,y+o.h+16);
+ }
+ if(o.type==='arenaRing'){
+  ctx.strokeStyle='#ffd9a0';ctx.lineWidth=5;
+  ctx.beginPath();ctx.ellipse(x+o.w/2,y+o.h-8,o.w/2-8,26,0,0,7);ctx.stroke();
+  // 城門旗：擂主
+  const champ=city&&city.champ&&(city.champ.human||city.champ.agent);
+  ctx.fillStyle='#6e4a3a';ctx.fillRect(x+o.w/2-2,y-58,5,64);
+  ctx.fillStyle=champ?'#ff5d73':'#777';
+  const droop=champ?Math.sin(simTime*5)*3:13;
+  ctx.beginPath();ctx.moveTo(x+o.w/2+3,y-58);ctx.lineTo(x+o.w/2-96,y-48+droop);
+  ctx.lineTo(x+o.w/2+3,y-36);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='900 13px sans-serif';
+  ctx.fillText(champ?'擂主 '+champ.name+' '+champ.score:'擂台空著',x+o.w/2-92,y-44+droop/2);
+  if(champ&&night&&!blackout&&Math.random()<.12)
+   burst(o.x+o.w/2+(Math.random()-.5)*160,o.y-70,'#ffd93d',8);
+ }
+ if(o.type==='nestHouse'){
+  ctx.fillStyle='#fff';ctx.font='900 17px sans-serif';
+  ctx.fillText('Zzz',x+o.w-34,y+22+Math.sin(simTime*2)*3);
+ }
+}
+function drawCitizen(c){
+ const x=c.x-cam.x,y=c.y-cam.y;
+ const moving=c.moving||c.state==='gone';
+ const bob=moving?Math.abs(Math.sin(c.phase))*3:(c.state==='cheer'?Math.abs(Math.sin(c.phase*1.6))*7:Math.sin(c.phase*.6)*1);
+ const leg=moving?Math.sin(c.phase)*5:0;
+ ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(x+3,y+15,13,4.5,0,0,7);ctx.fill();
+ ctx.fillStyle='#2b2140';
+ ctx.fillRect(x-8+leg,y+2,6,13);ctx.fillRect(x+2-leg,y+2,6,13);
+ ctx.fillStyle=c.shirt;ctx.fillRect(x-11,y-16-bob,22,19);
+ ctx.fillRect(x-16,y-14-bob+leg*.6,5,14);ctx.fillRect(x+11,y-14-bob-leg*.6,5,14);
+ ctx.fillStyle=c.skin;ctx.fillRect(x-9,y-34-bob,18,18);
+ ctx.fillStyle='#2b2140';ctx.fillRect(x-9,y-34-bob,18,6);
+ ctx.fillRect(x-5,y-24-bob,3,3);ctx.fillRect(x+3,y-24-bob,3,3);
+ if(c.happyT>0){ctx.fillStyle='#ff8fab';ctx.fillRect(x-8,y-19-bob,5,4);ctx.fillRect(x+4,y-19-bob,5,4)}
+ if(city&&city.weather.condition==='rain'){
+  ctx.fillStyle='#4ecdc4';ctx.beginPath();ctx.arc(x,y-37-bob,16,Math.PI,0);ctx.fill();
+  ctx.strokeStyle='#2b2140';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,y-36-bob);ctx.lineTo(x,y-18-bob);ctx.stroke();
+ }
+ if(c.state==='fish'){
+  ctx.strokeStyle='#8a6248';ctx.lineWidth=3;ctx.beginPath();
+  ctx.moveTo(x+12,y-12);ctx.lineTo(x+44,y-40+Math.sin(simTime*2+c.phase)*3);ctx.stroke();
+  ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=1.5;ctx.beginPath();
+  ctx.moveTo(x+44,y-40+Math.sin(simTime*2+c.phase)*3);ctx.lineTo(x+46,y+26+Math.sin(simTime*3+c.phase)*4);ctx.stroke();
+ }
+ // 名字（靠近或有需求才顯示，避免滿屏字）
+ const nearMayor=Math.hypot(c.x-mayor.x,c.y-mayor.y)<190;
+ if(nearMayor||c.need){ctx.font='700 10px sans-serif';ctx.fillStyle='rgba(255,255,255,.92)';
+  ctx.fillText(c.name,x-14,y-40-bob)}
+ if(c.need){
+  const bx=x+17,by=y-46-bob;
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(bx,by,12,0,7);ctx.fill();
+  ctx.strokeStyle='#ff5d73';ctx.lineWidth=2;ctx.stroke();
+  if(c.need.icon==='heart'){ctx.fillStyle='#ff5d73';ctx.beginPath();
+   ctx.moveTo(bx,by+7);ctx.bezierCurveTo(bx-11,by-3,bx-6,by-11,bx,by-4);
+   ctx.bezierCurveTo(bx+6,by-11,bx+11,by-3,bx,by+7);ctx.fill()}
+  else{ctx.fillStyle='#2b1a08';ctx.font='900 12px sans-serif';
+   ctx.fillText(c.need.icon==='food'?'餓':'Zzz',bx-(c.need.icon==='food'?6:11),by+4)}
+  // 耐心條
+  ctx.fillStyle='rgba(20,12,34,.85)';ctx.fillRect(x-15,y+18,30,5);
+  ctx.fillStyle=c.patience<4?'#ff5d73':'#4ecdc4';
+  ctx.fillRect(x-15,y+18,30*Math.max(0,c.patience/c.maxP),5);
+  if(c.dwell>0){ctx.strokeStyle='#ffd93d';ctx.lineWidth=4;ctx.beginPath();
+   ctx.arc(x,y-12,27,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,c.dwell/(c.need.k==='sleep'?1.6:1.1)));ctx.stroke()}
+ }
+ if(c.speechT>0&&c.speech){
+  ctx.font='900 12px sans-serif';
+  const w=ctx.measureText(c.speech).width+14;
+  ctx.fillStyle='rgba(255,243,214,.96)';
+  ctx.beginPath();ctx.roundRect(x-w/2,y-72-bob,w,22,8);ctx.fill();
+  ctx.fillStyle='#2b1a08';ctx.fillText(c.speech,x-w/2+7,y-57-bob);
+ }
+}
+function drawMayor(){
+ const x=mayor.x-cam.x,y=mayor.y-cam.y;
+ ctx.fillStyle='rgba(0,0,0,.4)';ctx.beginPath();ctx.ellipse(x+4,y+19,21,6,0,0,7);ctx.fill();
+ const moving=mayor.speedNow>14;
+ const frame=moving?Math.floor(mayor.dist/13)%8:0;
+ const sq=1-mayor.squash*.22;
+ const tilt=moving?0:Math.sin(simTime*2.2)*.09; // 待機歪頭看不清
+ if(catImg.complete&&catImg.naturalWidth){
+  ctx.save();ctx.translate(x,y);ctx.rotate(tilt);ctx.scale(2-sq,sq);
+  ctx.drawImage(catImg,frame*64,mayor.dir*64,64,64,-35,-58,70,70);
+  ctx.restore();
+ }else{ctx.fillStyle='#f59e42';ctx.fillRect(x-16,y-34,32,44)}
+ ctx.font='900 12px sans-serif';ctx.fillStyle='#ffd93d';
+ ctx.strokeStyle='rgba(20,12,34,.9)';ctx.lineWidth=3;
+ ctx.strokeText('市長焗米',x-24,y-62);ctx.fillText('市長焗米',x-24,y-62);
+ if(mayor.carryCan){ctx.fillStyle='#ffd93d';ctx.fillRect(x+20,y-38,15,19);ctx.fillStyle='#2b1a08';ctx.font='900 11px sans-serif';ctx.fillText('罐',x+22,y-24)}
+ if(!moving&&Math.random()<.008)floatText(mayor.x,mayor.y-64,['飯呢！','蹭我！','喵——！'][Math.floor(Math.random()*3)],'#ffd9a0');
+}
+function drawMinimap(){
+ const m=mm.getContext('2d'),sx=236/WORLD_W,sy=158/WORLD_H;
+ m.clearRect(0,0,236,158);
+ for(const d of DISTRICTS){
+  m.fillStyle=d.ground;m.fillRect(d.x*sx,d.y*sy,DW*sx,DH*sy);
+  m.strokeStyle='rgba(255,217,160,.6)';m.strokeRect(d.x*sx,d.y*sy,DW*sx,DH*sy);
+  m.fillStyle='#fff';m.font='900 13px sans-serif';
+  m.fillText(d.icon,d.x*sx+4,d.y*sy+17);
+ }
+ m.fillStyle='rgba(255,255,255,.55)';
+ for(const c of citizens)m.fillRect(c.x*sx-1.5,c.y*sy-1.5,3,3);
+ // 視野框 + 市長
+ m.strokeStyle='#ffd93d';m.lineWidth=2.5;m.strokeRect(cam.x*sx,cam.y*sy,VW*sx,VH*sy);
+ m.fillStyle='#ff5d73';m.beginPath();m.arc(mayor.x*sx,mayor.y*sy,6,0,7);m.fill();
+ m.fillStyle='#fff';m.font='900 11px sans-serif';m.fillText('焗',mayor.x*sx-6,mayor.y*sy+4);
+}
+/* ===== 主迴圈 ===== */
+let last=performance.now(),fpsEma=60;
+function loop(now){
+ const dtRaw=(now-last)/1000;last=now;
+ if(dtRaw>0)fpsEma=fpsEma*.92+(1/Math.min(dtRaw,.1))*.08;
+ const dt=Math.min(.05,dtRaw);
+ if(now>=freezeUntil)update(dt);else{simTime+=dt*.12}
+ draw();
+ window.__cityStats={fps:Math.round(fpsEma),drawn:drawnCount,culled:culledCount,
+  objects:objects.length,citizens:citizens.length,district:curDistrict.id,
+  mayor:{x:Math.round(mayor.x),y:Math.round(mayor.y)},seed:SEED_LABEL,manifestHash,
+  shiftActive:shift.active,entered};
+ requestAnimationFrame(loop);
+}
+loadCity();updateHud();updatePanel();
+setInterval(loadCity,9000);
+setInterval(updateHud,1000);
+requestAnimationFrame(loop);
+</script>
+</body></html>

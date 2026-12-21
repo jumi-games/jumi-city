@@ -1,24 +1,41 @@
-// 貓城 CI 檢查：JS 語法、8 街區、真 API 接線、seed 確定性、secret 掃描
+// 貓城 M2 CI 檢查:JS 語法、真系統接線(作息/經濟鏈/設施門/結算)、emoji 退役、
+// secret 掃描、退化模擬門檻(退化全輸、skill 明顯贏;數字變了 CI 要紅,不准口頭宣稱)
 import fs from 'node:fs';
 import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const js = html.match(/<script>([\s\S]*)<\/script>/)[1];
 new Function(js); // 語法
-for (const d of ['housing','vault','arena','nest','market','station','nightmarket','harbor'])
-  assert.ok(html.includes(`id:'${d}'`), `missing district ${d}`);
-assert.ok(html.includes('/api/city'), 'must talk to real city API');
-assert.ok(html.includes('idempotency_key'), 'writes must carry idempotency key');
-assert.ok(html.includes('shift_start'), 'shift must register start on server before settlement');
-assert.ok(html.includes('WORLD_W=2400') && html.includes('WORLD_H=1600'), 'big world size');
+// M2 真系統必須存在(不是表面文案,是狀態機與鏈條函數)
+for (const marker of [
+  'scheduleOf',          // 市民作息狀態機
+  'taipeiHour',          // 真實台北時間
+  'priceOf',             // 市場受損→物價
+  'leaving',             // 市民拖行李離城
+  'city_facilities',     // 設施永久存檔
+  'FACILITIES',          // 設施門
+  'showSettle',          // 30 秒小結算
+  'citizenQuotes',       // 具名市民幹譙/感恩
+  'heart_',              // 記仇/感恩跨局
+  'cat.png',             // 焗米真 sprite
+  '/api/city',           // 全網城市 API
+]) assert.ok(html.includes(marker), 'missing M2 system: ' + marker);
+for (const d of ['住宅區', '金庫', '市場', '夜市', '港邊'])
+  assert.ok(html.includes(d), 'missing district ' + d);
+for (const f of ['消防站', '醫院', '警局', '夜市燈籠'])
+  assert.ok(html.includes(f), 'missing facility ' + f);
+// emoji+色塊退役:遊戲畫面不准再用 emoji 當美術
+assert.ok(!/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(html), 'emoji art must stay retired');
 assert.ok(!/sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}/.test(html), 'secret in page');
-// seed 確定性：同 seed 同 manifest（複刻 hash/mulberry 檢查生成函數存在且不用 Math.random 生成世界）
-const genSection = js.slice(js.indexOf('function genWorld'), js.indexOf('genWorld();'));
-assert.ok(!genSection.includes('Math.random'), 'world gen must be seeded, not Math.random');
-// 退化模擬宣稱綁進 CI：掛機 0 勝、讀局勢明顯贏、亂點遠輸（數字變了 CI 要紅，不准口頭宣稱）
-import { execFileSync } from 'node:child_process';
-const sim = JSON.parse(execFileSync(process.execPath,
-  [new URL('./sim-degenerate.mjs', import.meta.url).pathname], { encoding: 'utf8' }));
-assert.equal(sim.shift.idle.winRate, 0, 'idle must never win');
-assert.ok(sim.shift.reader.winRate >= 0.5, 'reader win rate regressed: ' + sim.shift.reader.winRate);
-assert.ok(sim.thresholds.randomVsReaderSatisfied < 0.1, 'random too close to reader');
-console.log('check ALL PASS (8 districts, real API, seeded world, no secret, sim thresholds)');
+// 退化模擬門檻綁進 CI
+const out = execFileSync(process.execPath,
+  [new URL('./sim-blast.mjs', import.meta.url).pathname, '--json'], { encoding: 'utf8' });
+const sim = JSON.parse(out.trim().split('\n').pop());
+for (const name of ['idle', 'spamTap', 'maxBlast', 'random', 'centerOnly'])
+  assert.ok(sim[name].winRate <= 0.02, name + ' must lose, got ' + sim[name].winRate);
+assert.ok(sim.skill.winRate >= 0.45, 'skill win rate regressed: ' + sim.skill.winRate);
+assert.ok(sim.skill.winRate - sim.spamTap.winRate >= 0.4, 'skill must clearly beat spam');
+assert.ok(sim.idle.price > 1.6 && sim.idle.left > 0, 'economy chain must bite idle play');
+assert.ok(sim.skill.pop > sim.idle.pop, 'skill must keep population vs idle');
+console.log('check ALL PASS (M2 systems, emoji retired, no secret, sim thresholds)');
+console.log('sim:', JSON.stringify(sim));

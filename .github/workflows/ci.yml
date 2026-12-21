@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: City checks (syntax, districts, seeded world, secret scan)
+      - name: City checks (M2 systems, emoji retired, secret scan, sim thresholds)
         run: node tools/check.mjs && node tools/test-city-core.mjs
       - name: Degenerate strategy simulation
-        run: node tools/sim-degenerate.mjs > /tmp/sim.json && cat /tmp/sim.json
+        run: node tools/sim-blast.mjs

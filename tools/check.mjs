@@ -97,7 +97,7 @@ for (const marker of ['doSwipe','city_projects','city_legend','PROJECTS','typhoo
 assert.ok(sim.chainSkill.swipesPerGame>=2,'skill must actually use swipe verb: '+sim.chainSkill.swipesPerGame);
 assert.ok(sim.chainSkill.comboPerGame>=0.2,'blast-tail combo must fire: '+sim.chainSkill.comboPerGame);
 const sRate=sim.chainSkill.ranks.reduce((a,r)=>a+r.S+r.SS,0)/8;
-assert.ok(sRate<=0.25,'S rank must not be crushed by chain score, got '+sRate);
+assert.ok(sRate>=0.15&&sRate<=0.30,'M9.1 skill S rate band 15-30% (防S不可達也防氾濫), got '+sRate);
 assert.ok(Math.max(...sim.chainSkill.prosMax.slice(0,4))<=3,'prosperity must not max before game5');
 // M9: legend advance depends on sampled game8 win, not gated; SS rarity gated below
 // M7 審者回歸閘門(連打8局實測抓到,修了不准退回)
@@ -111,7 +111,7 @@ for (const marker of ['拆彈+15','護盾減傷','換詞綴','enraged','stats.ta
   assert.ok(html.includes(marker),'missing M8 system: '+marker);
 assert.ok(sim.skill.winRate>=0.45&&sim.skill.winRate<=0.95,'human-like skill winrate calibrated: '+sim.skill.winRate);
 assert.ok(sim.chainSkill.tapsPerGame>=1,'tap defuse must be used: '+sim.chainSkill.tapsPerGame);
-assert.ok(sRate>0&&sRate<=0.25,'S reachable but rare: '+sRate);
+assert.ok(sRate>=0.15&&sRate<=0.30,'M9.1 S reachable but not flooded: '+sRate);
 // M9 閘門:生存判定/三動詞生態/經濟壓力/評級拆帳
 for (const marker of ['happyCap','WIN_POP','空城下台',"'wall'","'plane'","'cluster'",'囤積費','營運費','貓草急救包','rankScore','projectsActive','護殼','紙飛機群'])
   assert.ok(html.includes(marker),'missing M9 system: '+marker);
@@ -124,7 +124,7 @@ assert.ok(vg.tapOnly.winRate<=0.02&&vg.swipeOnly.winRate<=0.02,'M9 single-verb d
 assert.ok(vg.noSwipe.winRate<vg.skill.winRate&&vg.noTap.winRate<vg.skill.winRate&&vg.noBlast.winRate<vg.skill.winRate,
   'M9 every verb must matter');
 const ssRate=sim.chainSkill.ranks.reduce((a,r)=>a+r.SS,0)/8;
-assert.ok(ssRate<=0.15,'M9 SS must be rare: '+ssRate);
+assert.ok(ssRate<=0.10,'M9.1 SS must be rare <=10%: '+ssRate);
 assert.ok(sim.chainSkill.feesTotal>0,'M9 operating fees must bite: '+sim.chainSkill.feesTotal);
 assert.ok(sim.chainSkill.capsEnd<=150,'M9 caps must not hoard unbounded: '+sim.chainSkill.capsEnd);
 // M9 審者回歸閘門(探針實測抓到,修了不准退回)
@@ -132,5 +132,26 @@ assert.ok(!html.includes('不算逃c.dead=true'),'plane escape dead/leaks must n
 assert.ok(html.includes('c.dead=true;G.stats.leaks++;G.chain=0; // M9審修'),'plane escape must leak exactly once');
 assert.ok(html.includes('!c.gone&&!c.leaving'),'leaving citizens must not count as population');
 assert.ok(html.includes("dc.type==='wall'&&!dc.cracked"),'cracked wall must be tap-harvestable like armor');
+// M9.1 閘門:評級實機校準(par表同步/SS逐局不氾濫/後段S可達/審者小項回歸)
+{
+  const simSrc=fs.readFileSync(new URL('./sim-blast.mjs',import.meta.url),'utf8');
+  const par='S_PAR=[2600,1700,1850,1800,1600,1650,1700,1750]';
+  assert.ok(html.includes(par)&&simSrc.includes(par),'M9.1 S_PAR must match index/sim verbatim');
+  assert.ok(html.includes('sThr*1.4&&qualitySS(G.stats)&&G.stats.bossKill>0'),
+    'M9.1 SS needs par x1.4 + quality gate + bossKill');
+  assert.ok(simSrc.includes('sThr*1.4&&qSS&&r.bossKill>0'),'M9.1 sim SS gate aligned');
+  for(const [i,r] of sim.chainSkill.ranks.entries())
+    assert.ok(r.SS<=0.10,'M9.1 SS flood in game '+(i+1)+': '+r.SS);
+  const lateS=sim.chainSkill.ranks.slice(4).reduce((a,r)=>a+r.S+r.SS,0)/4;
+  assert.ok(lateS>=0.05,'M9.1 late-game S must stay reachable, got '+lateS);
+  const vgS=vg.skill.ranks.S+vg.skill.ranks.SS;
+  assert.ok(vgS>=0.05&&vgS<=0.40,'M9.1 verbGate skill S band, got '+vgS);
+  assert.ok(html.includes('win?hook.line.slice(0,18):loseCause'),
+    'M9.1 lose cause must not be truncated at 18 chars');
+  assert.ok(!html.includes('#buildBtn{position:fixed')&&html.includes('id="msgRow"'),
+    'M9.1 build button must not overlay bottom-right crisis zone');
+  console.log('M9.1 rank calibration: S+SS avg',sRate.toFixed(3),'SS avg',ssRate.toFixed(3),
+    'lateS',lateS.toFixed(3),'verbGateS',vgS.toFixed(3));
+}
 console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9 systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

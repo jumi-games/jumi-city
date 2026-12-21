@@ -4,18 +4,21 @@
 // /群聚蓄力爆,大招也清不掉動詞門危機)+經濟(完美連鎖才產罐,營運費局數遞增+富人附加+
 // 囤積費,工程維護停擺,不蓋設施後期漏怪更痛)+評級拆帳(rankScore排除稅/大招,門檻乘
 // scoreMul,chain加分封頂,SS品質門收緊)。分數公式與 index.html blast()/release()/doSwipe() 對齊。
+// M9.1:評級改逐局par表S_PAR(審者實機6局S0/6=門檻矯枉過正,按實機rankScore分布下修);
+// sim人因同步對齊實機bot:爆瞄準噪聲96x72/決策+蓄力延遲0.42s/輕點噪聲44(舊版bot最優
+// 模型S19%但實機0%,分布對不上);combo窗1.92=實機1.5+決策延遲0.42(sim冷卻含延遲)。
 function rng(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
 const W=390,H=560,DW=W/5;
 const FAC_COST=25,REPAIR_COST=15;
 const WIN_POP=7,WIN_DIST=3;
 const ultProof=c=>['balloon','ghost','plane'].includes(c.type)||((c.type==='armor'||c.type==='wall')&&!c.cracked);
+const S_PAR=[2600,1700,1850,1800,1600,1650,1700,1750]; // M9.1逐局par,與index.html逐字同步
 function rankOf(r,sessionN,legend=0){
-  const rankMul=1+0.05*Math.min(7,sessionN-1)+0.10*legend;
-  const sThr=(r.duration>=90?3200:r.duration>=75?2000:1750)*rankMul*(r.scoreMul||1);
+  const sThr=S_PAR[Math.min(7,sessionN-1)]*(1+0.10*legend)*(r.scoreMul||1);
   const qS=r.leaks+r.citHit<=26&&r.pop>=9;
   const qSS=r.leaks+r.citHit<=14&&r.left<=3&&r.citHit<=8&&r.pop>=11;
   if(!r.win)return r.rankScore>=sThr*0.45?'B':r.rankScore>=sThr*0.22?'C':'D';
-  return r.rankScore>=sThr*1.3&&qSS&&r.bossKill>0?'SS'
+  return r.rankScore>=sThr*1.4&&qSS&&r.bossKill>0?'SS'
     :r.rankScore>=sThr&&qS?'S'
     :r.rankScore>=sThr*0.72?'A':r.rankScore>=sThr*0.45?'B':r.rankScore>=sThr*0.22?'C':'D';
 }
@@ -200,7 +203,7 @@ function run(strategy,seed,opts={}){
       }else if(shot&&shot.tap){taps++;cool=0.4;heat+=0.16;
         if(heat>1){happy-=8;cool+=2.2;heat=0.4;}
         else{
-          const tx=shot.x+(opts.human?(R()-.5)*36:0),ty=shot.y+(opts.human?(R()-.5)*36:0);
+          const tx=shot.x+(opts.human?(R()-.5)*44:0),ty=shot.y+(opts.human?(R()-.5)*44:0); // M9.1輕點噪聲
           const dc=crises.filter(c=>!c.dead&&c.type!=='balloon'&&Math.hypot(c.x-tx,c.y-ty)<50)
             .sort((a,b)=>Math.hypot(a.x-tx,a.y-ty)-Math.hypot(b.x-tx,b.y-ty))[0];
           if(dc){cool=1.0;heat+=0.14;
@@ -213,7 +216,7 @@ function run(strategy,seed,opts={}){
           crises=crises.filter(c=>!c.dead);}
       }else if(shot&&shot.swipe){
         swipes++;cool=0.65;heat+=0.36;if(heat>1){happy-=8;cool+=2.2;heat=0.4;}
-        const combo=t-lastBlast<=1.5;let kills=0,swipeBudget=3;
+        const combo=t-lastBlast<=1.92;let kills=0,swipeBudget=3; // M9.1 combo窗=實機1.5+決策延遲0.42
         for(const c of [...crises].sort((a,b)=>((b.type==='plane'||b.type==='wall')?1:0)-((a.type==='plane'||a.type==='wall')?1:0))){const px=c.x-shot.x1,py=c.y-shot.y1;
           const dx=shot.x2-shot.x1,dy=shot.y2-shot.y1,len=Math.hypot(dx,dy)||1;
           const proj=Math.max(0,Math.min(len,(px*dx+py*dy)/len));
@@ -235,8 +238,8 @@ function run(strategy,seed,opts={}){
         if(kills>0){score+=Math.round(kills*14*(combo?2:1)*scoreMul);
           if(combo){comboTail++;chain++;}}
         crises=crises.filter(c=>!c.dead);
-      }else if(shot){blasts++;lastBlast=t;cool=0.55+shot.r/130+shot.r/150+(opts.human?0.3:0);
-        if(opts.human){shot={...shot,x:shot.x+(R()-.5)*72,y:shot.y+(R()-.5)*54};}
+      }else if(shot){blasts++;lastBlast=t;cool=0.55+shot.r/130+shot.r/150+(opts.human?0.42:0); // M9.1決策+蓄力延遲
+        if(opts.human){shot={...shot,x:shot.x+(R()-.5)*96,y:shot.y+(R()-.5)*72};} // M9.1人因瞄準噪聲
         heat+=0.44*(opts.skills&&opts.skills.includes('b2')?0.7:1);
         if(heat>1){happy-=8;cool+=2.2;heat=0.4;}
         let kills=0,balloonHit=0;
@@ -343,7 +346,7 @@ function makeSkill(verbs={blast:true,tap:true,swipe:true}){
         const must=line.filter(o=>o.type==='plane'||(o.type==='wall'&&!o.cracked)).length;
         const val=line.length+must*2;
         if(!bestLine||val>bestLine.val)bestLine={val,n:line.length,must,y:c.y};}
-      if(bestLine&&(bestLine.must>=2||bestLine.n>=4||(t-lastBlast<=1.5&&bestLine.n>=3)||crises.some(c=>(c.type==='wall'&&!c.cracked||c.type==='plane')&&c.y>H-190&&Math.abs(c.y-bestLine.y)<44)))
+      if(bestLine&&(bestLine.must>=2||bestLine.n>=4||(t-lastBlast<=1.92&&bestLine.n>=3)||crises.some(c=>(c.type==='wall'&&!c.cracked||c.type==='plane')&&c.y>H-190&&Math.abs(c.y-bestLine.y)<44)))
         return{swipe:true,x1:0,y1:bestLine.y,x2:W,y2:bestLine.y};}
     if(!verbs.blast){
       // noBlast:輕點拆單隻+甩尾掃排,群聚/坦克/Boss無解

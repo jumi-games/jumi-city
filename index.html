@@ -40,7 +40,8 @@ button:disabled{opacity:.38;cursor:default}
 .facBtns button{padding:7px 9px;font-size:12px;border-radius:10px;background:#453372;color:#fff}
 .facBtns button.built{background:#ffcf3f;color:#241a3d}
 .facBtns button.repair{background:#2e6b4f;color:#d8ffe9}
-#buildBtn{position:fixed;right:12px;bottom:104px;z-index:5;background:#2e6b4f;color:#fff;border-radius:99px;padding:10px 14px;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+#msgRow{display:flex;align-items:center;gap:6px;padding-right:8px}#msgRow #msg{flex:1;min-width:0}
+#buildBtn{flex:none;background:#2e6b4f;color:#fff;border-radius:99px;padding:6px 10px;font-size:12.5px;box-shadow:0 3px 10px rgba(0,0,0,.4)} /* M9.1審修:蓋設施鈕移出畫布右下危機區,進msg列不遮危機/市民 */
 #m4{max-width:480px;margin:0 auto;padding:10px 10px 26px;background:#191233}
 #m4 h2{margin:4px 0 8px;font-size:18px}
 #m4 .bar{background:#2e2448;border-radius:12px;padding:8px 10px;font-size:12.5px;line-height:1.65;font-weight:700;color:#e8defc;overflow-wrap:anywhere}
@@ -109,9 +110,8 @@ summary{cursor:pointer;font-weight:800;color:#ffe9a8}
   <button id="mute">音開</button>
  </div>
  <div id="questBar"></div>
- <div id="msg">按住蓄力，放開引爆！炸危機，別炸市民！</div>
+ <div id="msgRow"><div id="msg">按住蓄力，放開引爆！炸危機，別炸市民！</div><button id="buildBtn">蓋設施</button></div>
  <canvas id="cv"></canvas>
- <button id="buildBtn">蓋設施</button>
  <button id="ultBtn">焗米大招!</button>
 </div>
 <section id="m4" style="position:relative;z-index:60;padding-bottom:100px;background:#14101f">
@@ -1235,13 +1235,16 @@ function endGame(){
   :'幸福歸零:市民忍無可忍';
  const rs=G.duration/90;
  // M9評級實機校準:rankScore排除稅收/大招分,門檻乘scoreMul(貪吃升級不白拿評級)
- const rankMul=1+0.05*Math.min(7,G.sessionN-1)+0.10*(G.legend||0);
  const rankScore=G.score-G.stats.tax-G.stats.ultScore;
- const sThr=(G.duration>=90?3200:G.duration>=75?2000:1750)*rankMul*(G.scoreMul||1); // 實機bot+sim分布校準(M9連打rankScore)
+ // M9.1評級實機校準:逐局par表(審者6局rankScore2440/1526/1580/793/1692/1735對舊門檻
+ // 3200/2100/1925/2012/2100/2188全A以下=S不可達;par按實機分布+sim人因分布定,技巧bot
+ // S率目標15-30%,SS=parx1.4+品質門+bossKill稀有<=10%)。與sim-blast.mjs S_PAR逐字同步。
+ const S_PAR=[2600,1700,1850,1800,1600,1650,1700,1750];
+ const sThr=S_PAR[Math.min(7,G.sessionN-1)]*(1+0.10*(G.legend||0))*(G.scoreMul||1);
  const qualityS=s=>s.leaks+s.citHit<=26&&popEnd>=9;
  const qualitySS=s=>s.leaks+s.citHit<=14&&s.left<=3&&s.citHit<=8&&popEnd>=11; // M9 SS品質門收緊
  const rank=!win?(rankScore>=sThr*0.45?'B':rankScore>=sThr*0.22?'C':'D') // 輸局評級封頂B
-  :rankScore>=sThr*1.3&&qualitySS(G.stats)&&G.stats.bossKill>0?'SS'
+  :rankScore>=sThr*1.4&&qualitySS(G.stats)&&G.stats.bossKill>0?'SS'
   :rankScore>=sThr&&qualityS(G.stats)?'S'
   :rankScore>=sThr*0.72?'A':rankScore>=sThr*0.45?'B':rankScore>=sThr*0.22?'C':'D';
  if(win&&G.sessionN>=8){store.set('city_legend',(G.legend||0)+1);}
@@ -1281,7 +1284,8 @@ function endGame(){
  $('ultBtn').style.display='none';
  const hook=computeHook(nextCarry);
  $('endHero').innerHTML='<div class="cat"></div><div class="badge" style="color:'+hook.color+'">'+iconSvg(hook.icon,hook.color)+'</div>';
- $('hookLine').textContent=(win?hook.line:loseCause).slice(0,18); // hook.line.slice(0,18) 死因全文在戰報詳情
+ $('hookLine').textContent=win?hook.line.slice(0,18):loseCause; // M9.1審修:死因不截斷(舊版18字切在「(需7」),字級縮小全文顯示
+ $('hookLine').style.fontSize=win?'21px':'16px';
  $('endRank').innerHTML=rank+' <span style="color:#ffcf3f">'+G.score+'</span>';
  $('endChips').innerHTML='<span class="echip">'+iconSvg('people','#9dffb0')+popCount()+'/14</span>'
   +'<span class="echip">'+iconSvg('star')+'完美'+s.perfect+'</span>'

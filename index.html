@@ -12,7 +12,7 @@ body{user-select:none;-webkit-user-select:none;margin:0;background:#14101f;color
 #hud2>*{flex:none}#hud2 #heatBar{flex:1}
 #mute{white-space:nowrap}
 #questBar{margin:3px 8px 0;background:#2e2448;border-left:4px solid #ffcf3f;border-radius:8px;
- padding:5px 9px;font-size:12px;line-height:1.35;flex:none;font-weight:700;color:#ffe9a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ padding:5px 9px;font-size:12px;line-height:1.35;flex:none;font-weight:700;color:#ffe9a8}
 .pill{background:#2a2140;border-radius:999px;padding:3px 9px;white-space:nowrap}
 .pill.hot{background:#6b1f35;color:#ffd7e0}
 #happyBar{flex:1;min-width:70px;height:13px;background:#3a2c55;border-radius:99px;overflow:hidden}
@@ -108,6 +108,7 @@ button:disabled{opacity:.38;cursor:default}
  <p id="endLesson" style="color:#ffe9a8;font-weight:700"></p>
  <div class="war" id="warCard"></div>
  <button id="againBtn">再守一次</button>
+ <button id="endBookBtn" style="background:#453372;color:#fff">市長手冊</button>
  <button id="shareBtn" style="background:#ff5d8f;color:#fff">下戰書</button>
 </div></div>
 <script>
@@ -626,6 +627,8 @@ function showSettle(){
  $('settleStats').innerHTML='分數 '+G.score+'｜幸福 '+Math.max(0,Math.round(G.happy))+
   '｜物價 x'+priceOf().toFixed(2)+'｜人口 '+popCount()+'/14｜罐蓋 '+G.caps+
   '<br>清除危機 '+G.stats.kills+'｜完美連鎖 '+G.stats.perfect+'｜離城市民 '+G.stats.left;
+ const newQ=G.quests?G.quests.find(q=>q.at===at):null;
+ $('settleStats').innerHTML+=(newQ?'<br><b style="color:#ffcf3f">新委託:'+newQ.citizen+' '+questDef(newQ).short+'</b>':'');
  $('settleQuotes').innerHTML=citizenQuotes().map(q=>
   '<div class="quote"><b>'+q[0]+':</b>「'+q[1]+'」</div>').join('');
  const pool=[...UPGRADES].sort(()=>Math.random()-.5).slice(0,3);
@@ -685,13 +688,17 @@ function endGame(){
  const best=+(localStorage.getItem('city_best')||0);
  if(G.score>best)localStorage.setItem('city_best',G.score);
  checkQuests(true);
+ if(G.quests)for(const q of G.quests)if(!q.done&&!q.failed){q.failed=true;
+  const p=G.citizens.find(x=>x.name===q.citizen);
+  if(p&&!p.gone)bubble(p,'我的委託沒完成…');}
+ updateQuestBar();
  const s=G.stats;
  const st=meta.stats();
  if(win){st.wins++;st.weatherWins[weather.id]=(st.weatherWins[weather.id]||0)+1;}
  if(rank.startsWith('S'))st.sRank++;
  st.bossKill+=s.bossKill;st.perfect+=s.perfect;store.set('city_stats',st);
  checkGoals();
- const questLine=G.quests?G.quests.map(q=>(q.done?'完成':q.failed?'失敗':'未完')+' '+q.citizen+'委託').join('｜'):'';
+ const questLine=G.quests?G.quests.map(q=>(q.done?'完成':'失敗')+' '+q.citizen+'委託').join('｜'):'';
  const lesson=s.balloonHit>=2?'氣球是市民——下次看到氣球忍住別炸,讓它落地 +4。'
   :s.left>=3?'市民離城 '+s.left+' 人——市場一受損物價就漲,要優先保市場、早點修。'
   :s.citHit>=6?'你炸傷市民 '+s.citHit+' 次——看作息:買菜逛夜市時人擠在市場夜市,圈圈縮小。'
@@ -960,7 +967,11 @@ function drawCitizen(p,light){
   ctx.fillStyle='#ffcf3f';ctx.beginPath();ctx.arc(0,0,8,0,6.28);ctx.fill();
   ctx.strokeStyle='#8a6424';ctx.lineWidth=1.6;ctx.stroke();
   ctx.fillStyle='#5c3a10';ctx.font='900 11px system-ui';ctx.textAlign='center';
-  ctx.fillText('!',0,4);ctx.restore();}
+  ctx.fillText('!',0,4);ctx.restore();
+  ctx.font='bold 9px system-ui';ctx.textAlign='center';
+  const nm=p.name,tw2=ctx.measureText(nm).width+7;
+  ctx.fillStyle='rgba(90,58,16,.88)';rr(p.x+13-tw2/2,hy-24,tw2,12,6);ctx.fill();
+  ctx.fillStyle='#ffe9a8';ctx.fillText(nm,p.x+13,hy-15);}
  // 名字:有事時顯示(氣泡/受傷/離城/記仇感恩)
  if(p.bubbleT>0||injured||p.leaving||p.heart!==0){
   ctx.font='bold 9.5px system-ui';
@@ -1279,11 +1290,11 @@ $('ultBtn').onclick=()=>{if(!G||G.ult<3||paused)return;G.ult=0;
 
 function refreshBookLine(){
  const el=$('bookLine');if(!el)return;
- el.textContent='故事卡 '+meta.stories().length+'/14｜技能 '+meta.skills().length+'/9(點數 '+meta.points()+')｜委託累計完成 '+meta.stats().quests+'｜長期目標 '+meta.stats().goalsClaimed.length+'/'+GOALS.length;
+ el.textContent='故事卡 '+meta.stories().length+'/14｜技能 '+meta.skills().length+'/5上限(點數 '+meta.points()+')｜委託累計完成 '+meta.stats().quests+'｜長期目標 '+meta.stats().goalsClaimed.length+'/'+GOALS.length;
 }
 function renderBook(){
  const owned=meta.skills(),pts=meta.points(),stories=meta.stories(),st=meta.stats();
- $('bookInfo').innerHTML='技能點 <b>'+pts+'</b>｜已學 '+owned.length+'/5 上限(9 選 5,逼取捨不能全滿)。完成委託解鎖故事卡、S 評級、長期目標獲得點數。分支依序點,洗點花 10 罐蓋。';
+ $('bookInfo').innerHTML='技能點 <b>'+pts+'</b>｜罐蓋 <b>'+(+(localStorage.getItem('city_caps')||0))+'</b>｜已學 '+owned.length+'/5 上限(9 選 5,逼取捨不能全滿)。完成委託解鎖故事卡、S 評級、長期目標獲得點數。分支依序點,洗點花 10 罐蓋。';
  const sl=$('skillList');sl.innerHTML='';
  for(const line of SKILL_LINES){
   const row=document.createElement('div');row.className='distRow';
@@ -1318,10 +1329,11 @@ function renderBook(){
   return '<div class="quote"><b>'+(done?'[完成] ':'')+g.n+'</b> '+cur+'/'+max+'｜獎勵 '+g.reward+'</div>';}).join('');
 }
 $('bookBtn').onclick=()=>{renderBook();$('bookOv').style.display='flex';};
+$('endBookBtn').onclick=()=>{renderBook();$('bookOv').style.display='flex';};
 $('bookClose').onclick=()=>{$('bookOv').style.display='none';refreshBookLine();};
 $('respecBtn').onclick=()=>{const n=meta.skills().length;
  const caps=+(localStorage.getItem('city_caps')||0);
- if(n===0||caps<10){say('洗點要 10 罐蓋,目前 '+caps);return;}
+ if(n===0||caps<10){$('bookInfo').innerHTML='<b style="color:#ff8fab">洗點要 10 罐蓋,目前 '+caps+(n===0?',而且你還沒學技能':'')+'</b>';return;}
  localStorage.setItem('city_caps',caps-10);if(G)G.caps=Math.max(0,G.caps-10);
  store.set('city_skills',[]);store.set('city_skill_points',meta.points()+n);
  say('洗點完成,退回 '+n+' 技能點');renderBook();refreshBookLine();};

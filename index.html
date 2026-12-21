@@ -1,0 +1,199 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>焗米貓城｜市長焗米在吵，進城蹭人</title>
+<meta name="description" content="全網共用一座活城市：金庫決定燈火、車站有人坐就熱鬧、擂主名字掛城門。進城當 60 秒市長，蹭市民，別讓他們離城。">
+<meta property="og:title" content="焗米貓城">
+<meta property="og:description" content="焗米是市長，吵餓蹭人。進城蹭市民，城市真的會變。">
+<style>
+*{box-sizing:border-box;margin:0}body{background:#1a1426;color:#fff;font-family:system-ui,"Noto Sans TC",sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100dvh}
+header{width:min(430px,100%);padding:10px 14px 4px;display:flex;justify-content:space-between;align-items:baseline}
+h1{font-size:22px}header p{font-size:13px;color:#ffd9a0}
+#wrap{position:relative;width:min(430px,100vw)}
+canvas{width:100%;display:block;image-rendering:pixelated;touch-action:none;background:#2b2140}
+#hud{position:absolute;top:8px;left:8px;right:8px;display:flex;gap:6px;pointer-events:none}
+.chip{background:rgba(20,12,34,.78);border:2px solid #ffd9a0;border-radius:10px;padding:4px 8px;font-size:13px;font-weight:700}
+#say{position:absolute;left:8px;bottom:8px;right:8px;background:rgba(20,12,34,.85);border-radius:12px;padding:8px 10px;font-size:15px;font-weight:700;pointer-events:none}
+#districts{width:min(430px,100%);display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:10px}
+#districts a{background:#3a2a5c;color:#fff;text-decoration:none;border:2px solid #ffd9a0;border-radius:12px;padding:10px 6px;text-align:center;font-weight:800;font-size:14px}
+#districts small{display:block;font-weight:600;color:#ffd9a0;font-size:12px;margin-top:2px}
+#end{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(16,10,28,.88);text-align:center;padding:20px;gap:10px}
+#end h2{font-size:30px}#end p{font-size:16px;line-height:1.5}
+#end button{background:#ffb347;border:0;border-radius:14px;padding:14px 22px;font-size:18px;font-weight:900;cursor:pointer}
+#mute{position:absolute;top:44px;right:8px;background:rgba(20,12,34,.78);color:#fff;border:2px solid #ffd9a0;border-radius:10px;padding:4px 8px;font-weight:700}
+</style></head><body>
+<header><h1>🏙️ 焗米貓城</h1><p>市長焗米・吵餓蹭人</p></header>
+<div id="wrap">
+<canvas id="cv" width="195" height="300"></canvas>
+<div id="hud"><span class="chip" id="happy">幸福 50</span><span class="chip" id="time">60</span><span class="chip" id="vault">金庫 …</span></div>
+<button id="mute" type="button">🔊</button>
+<div id="say">飯呢！！點哪我走哪，蹭市民！</div>
+<div id="end"><h2 id="endTitle"></h2><p id="endText"></p>
+<button id="again" type="button">再當一班市長</button>
+<button id="share" type="button" style="background:#ff5d73;color:#fff">下戰書給下一個市民</button></div>
+</div>
+<nav id="districts">
+<a href="https://jumi-games.pages.dev/one-button/">💣 金庫<small id="dVault">讀取中</small></a>
+<a href="https://jumi-games.pages.dev/seat/">🚏 車站<small id="dSeat">讀取中</small></a>
+<a href="https://jumi-games.pages.dev/arena/">🏟️ 競技場<small id="dArena">讀取中</small></a>
+</nav>
+<script>
+"use strict";
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');ctx.imageSmoothingEnabled=false;
+const W=195,H=300,GROUND=118;
+let seed=20261221;function rnd(){seed=(seed*1103515245+12345)%2147483648;return seed/2147483648}
+const buildings=[];for(let x=2;x<W-14;){const w=16+Math.floor(rnd()*18),h=34+Math.floor(rnd()*52);buildings.push({x,w,h,c:['#4a3566','#5c3a5e','#3a4a6e','#6e4a3a'][Math.floor(rnd()*4)],win:rnd()});x+=w+3}
+const catImg=new Image();catImg.src='cat.png';
+const city={pool:0,boom:0,bomb:false,seat:false,sitter:'',champ:'',champScore:0,loaded:false};
+async function loadCity(){
+ try{const b=await(await fetch('https://jumi-games.pages.dev/api/button')).json();city.pool=b.pool;city.boom=b.press_chance;city.bomb=!!b.bomb;
+  document.getElementById('vault').textContent='金庫 '+b.pool.toLocaleString()+' 罐';
+  document.getElementById('dVault').textContent=b.bomb?'有炸彈！恐慌中':'爆率 '+Math.round(b.press_chance*100)+'%・燈火隨池亮';}catch(e){document.getElementById('dVault').textContent='金庫睡著了'}
+ try{const s=await(await fetch('https://jumi-games.pages.dev/api/seat')).json();city.seat=s.occupied;city.sitter=s.sitter||'';
+  document.getElementById('dSeat').textContent=s.occupied?s.sitter+' 坐著・車站熱鬧':'沒人坐・車站冷清';}catch(e){}
+ try{const d=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Taipei'});
+  const a=await(await fetch('https://jumi-games.pages.dev/api/can/leaderboard?mode=daily&date='+d+'&group=llm-agent')).json();
+  const top=a.leaderboard&&a.leaderboard[0];if(top){city.champ=top.name;city.champScore=top.score;
+  document.getElementById('dArena').textContent='擂主 '+top.name+' '+top.score+' 分';}
+  else document.getElementById('dArena').textContent='擂台空著・旗子垂著';}catch(e){}
+ city.loaded=true;spawnCitizens();
+}
+let happy=50,timeLeft=60,playing=true,last=performance.now(),freezeUntil=0,shake=0,muted=false;
+const mayor={x:97,y:238,tx:97,ty:238,dir:0,dist:0,squash:0};
+const NEEDS=[{k:'rub',icon:'💗',say:'蹭我！'},{k:'food',icon:'🍚',say:'餓！'},{k:'sleep',icon:'💤',say:'想睡'}];
+let citizens=[],parts=[],floats=[];
+function spawnCitizens(){
+ const n=city.seat?7:5;citizens=[];
+ for(let i=0;i<n;i++)citizens.push(newCitizen());
+}
+function newCitizen(){
+ const need=NEEDS[Math.floor(Math.random()*3)];
+ return{x:18+Math.random()*(W-36),y:150+Math.random()*125,need,patience:8+Math.random()*6,
+  maxP:14,vx:(Math.random()-.5)*8,phase:Math.random()*6,skin:['#ffd9a0','#f2b98a','#c98a5e','#ffe8c9'][Math.floor(Math.random()*4)],
+  shirt:['#ff5d73','#4ecdc4','#ffd93d','#6c8cff','#9b5de5'][Math.floor(Math.random()*5)],gone:false};
+}
+const AC=window.AudioContext?new AudioContext():null;
+function beep(f,d,type){if(muted||!AC)return;try{const o=AC.createOscillator(),g=AC.createGain();o.type=type||'square';o.frequency.value=f;g.gain.setValueAtTime(.08,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+function say(t){document.getElementById('say').textContent=t}
+function burst(x,y,c,n){for(let i=0;i<(n||14);i++)parts.push({x,y,vx:(Math.random()-.5)*70,vy:-Math.random()*70-10,life:.7,c})}
+function floatText(x,y,t,c){floats.push({x,y,t,c:c||'#ffd93d',life:1})}
+cv.addEventListener('pointerdown',e=>{
+ if(AC&&AC.state==='suspended')AC.resume();
+ const r=cv.getBoundingClientRect();
+ mayor.tx=(e.clientX-r.left)/r.width*W;mayor.ty=Math.max(140,Math.min(H-14,(e.clientY-r.top)/r.height*H));
+ mayor.squash=.35;beep(520,.06);
+});
+document.getElementById('mute').onclick=e=>{muted=!muted;e.target.textContent=muted?'🔇':'🔊'};
+function rub(c){
+ const gain=c.need.k==='rub'?4:3;happy=Math.min(100,happy+gain);
+ burst(c.x,c.y-18,'#ff8fab',16);floatText(c.x,c.y-30,'+'+gain+' 💗');
+ mayor.squash=.7;freezeUntil=performance.now()+50;shake=2;
+ beep(880,.09);setTimeout(()=>beep(1174,.1),70);
+ if(navigator.vibrate)navigator.vibrate(25);
+ say(['蹭到了！市民愛我！','飯呢！蹭完給罐頭！','歪頭蹭，誰受得了！'][Math.floor(Math.random()*3)]);
+ Object.assign(c,newCitizen());c.y=150+Math.random()*30;
+}
+function step(dt){
+ if(!playing)return;
+ timeLeft-=dt;if(timeLeft<=0)return endShift();
+ const dx=mayor.tx-mayor.x,dy=mayor.ty-mayor.y,d=Math.hypot(dx,dy);
+ if(d>2){const sp=78*dt,move=Math.min(sp,d);mayor.x+=dx/d*move;mayor.y+=dy/d*move;mayor.dist+=move;
+  mayor.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:6):(dy>0?0:4);}
+ mayor.squash*=Math.pow(.001,dt*3);
+ for(const c of citizens){
+  if(c.gone)continue;
+  c.patience-=dt*(city.bomb?1.35:1);c.phase+=dt*6;c.x+=c.vx*dt*(city.bomb?1.6:1);
+  if(c.x<12||c.x>W-12)c.vx*=-1;
+  if(c.patience<=0){c.gone=true;happy=Math.max(0,happy-12);floatText(c.x,c.y-26,'離城了！','#ff5d73');
+   say('市民氣走了！幸福 -12，快蹭下一個！');beep(220,.18,'sawtooth');shake=3;
+   setTimeout(()=>{if(playing)Object.assign(c,newCitizen())},2500);continue;}
+  if(Math.hypot(c.x-mayor.x,c.y-mayor.y)<17)rub(c);
+ }
+ if(happy<=0)endShift();
+ document.getElementById('happy').textContent='幸福 '+Math.round(happy);
+ document.getElementById('time').textContent=Math.max(0,Math.ceil(timeLeft))+' 秒';
+}
+function endShift(){
+ if(!playing)return;playing=false;
+ const win=happy>=70;
+ document.getElementById('endTitle').textContent=win?'🏆 好市長！':'😾 市民跑光了';
+ document.getElementById('endText').innerHTML='幸福度 <b>'+Math.round(happy)+'</b>'+(city.champ?'<br>城門旗：擂主 '+city.champ+' '+city.champScore+' 分':'')+
+  '<br>'+(win?'焗米蹭到市民心服口服。':'焗米只顧吵餓，市民離城。')+'<br>下一個市民，你敢當市長嗎？輸了請罐頭，贏了傳下一個。';
+ document.getElementById('end').style.display='flex';
+ burst(mayor.x,mayor.y-20,win?'#ffd93d':'#888',30);beep(win?1046:196,.3);
+}
+document.getElementById('again').onclick=()=>{happy=50;timeLeft=60;playing=true;spawnCitizens();
+ document.getElementById('end').style.display='none';say('新班次！飯呢！！蹭市民！')};
+document.getElementById('share').onclick=async()=>{
+ const text='我當焗米貓城市長，幸福度 '+Math.round(happy)+'。焗米吵餓蹭人，你敢進城當市長嗎？輸了請罐頭，贏了傳下一個。https://jumi-games.github.io/jumi-city/';
+ try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);say('戰書複製好了，丟給下一個市民！')}}catch(e){}
+};
+function draw(){
+ ctx.save();
+ if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.85;if(shake<.2)shake=0}
+ const night=Math.min(1,city.pool/8000);
+ ctx.fillStyle=night>.4?'#241a3d':'#3d2f5c';ctx.fillRect(-4,-4,W+8,GROUND+4);
+ ctx.fillStyle='#ffe8a3';ctx.beginPath();ctx.arc(172,22,9,0,7);ctx.fill();
+ for(const b of buildings){ctx.fillStyle=b.c;ctx.fillRect(b.x,GROUND-b.h,b.w,b.h);
+  ctx.fillStyle='#2b2140';ctx.fillRect(b.x-1,GROUND-b.h-3,b.w+2,4);
+  for(let wy=GROUND-b.h+6;wy<GROUND-6;wy+=9)for(let wx=b.x+3;wx<b.x+b.w-3;wx+=7){
+   const lit=((wx*7+wy*13)%10)/10<.25+night*.65;
+   ctx.fillStyle=lit?'#ffd93d':'#241a3d';ctx.fillRect(wx,wy,3,4);}}
+ // 城門旗：擂主
+ ctx.fillStyle='#6e4a3a';ctx.fillRect(4,GROUND-58,3,58);
+ ctx.fillStyle=city.champ?'#ff5d73':'#777';const droop=city.champ?0:7;
+ ctx.beginPath();ctx.moveTo(7,GROUND-58);ctx.lineTo(52,GROUND-52+droop);ctx.lineTo(7,GROUND-44);ctx.fill();
+ ctx.fillStyle='#fff';ctx.font='bold 7px sans-serif';
+ ctx.fillText(city.champ?city.champ.slice(0,10)+' '+city.champScore:'擂台空著',9,GROUND-49+droop/2);
+ // 車站
+ ctx.fillStyle='#3a2a5c';ctx.fillRect(W-58,GROUND-26,54,26);
+ ctx.fillStyle='#ffd9a0';ctx.font='bold 8px sans-serif';ctx.fillText('🚏車站',W-54,GROUND-16);
+ ctx.fillStyle=city.seat?'#4ecdc4':'#555';ctx.fillRect(W-40,GROUND-11,22,6);
+ ctx.fillStyle='#fff';ctx.font='7px sans-serif';ctx.fillText(city.seat?city.sitter.slice(0,6)+'坐著':'沒人坐',W-54,GROUND-2);
+ // 廣場地面
+ ctx.fillStyle='#57406e';ctx.fillRect(-4,GROUND,W+8,H-GROUND+4);
+ ctx.fillStyle='#6b528a';for(let y=GROUND+8;y<H;y+=16)ctx.fillRect(0,y,W,2);
+ if(city.bomb){ctx.fillStyle='rgba(255,60,60,.14)';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#ff5d73';ctx.font='bold 10px sans-serif';ctx.fillText('💣 金庫有炸彈！全城恐慌',38,14);}
+ // 市民（像素人，同世界色盤/光源左上、影右下）
+ const sorted=[...citizens.map(c=>({y:c.y,c})),{y:mayor.y,mayor:true}].sort((a,b)=>a.y-b.y);
+ for(const s of sorted){
+  if(s.mayor){
+   ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(mayor.x+3,mayor.y+11,13,4,0,0,7);ctx.fill();
+   const frame=Math.floor(mayor.dist/9)%8,sq=1-mayor.squash*.25;
+   if(catImg.complete&&catImg.naturalWidth){
+    ctx.save();ctx.translate(mayor.x,mayor.y);ctx.scale(2-sq,sq);
+    ctx.drawImage(catImg,frame*64,mayor.dir*64,64,64,-21,-32,42,42);ctx.restore();
+   }else{ctx.fillStyle='#f59e42';ctx.fillRect(mayor.x-10,mayor.y-16,20,24)}
+   ctx.fillStyle='#fff';ctx.font='bold 8px sans-serif';ctx.fillText('市長焗米',mayor.x-16,mayor.y-30);
+  }else{const c=s.c;if(c.gone)continue;
+   const bob=Math.abs(Math.sin(c.phase))*2;
+   ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(c.x+2,c.y+10,8,3,0,0,7);ctx.fill();
+   ctx.fillStyle='#2b2140';const leg=Math.sin(c.phase)*3;
+   ctx.fillRect(c.x-5+leg,c.y+3,4,8);ctx.fillRect(c.x+1-leg,c.y+3,4,8);
+   ctx.fillStyle=c.shirt;ctx.fillRect(c.x-7,c.y-9-bob,14,13);
+   ctx.fillRect(c.x-10,c.y-8-bob+leg*.5,3,9);ctx.fillRect(c.x+7,c.y-8-bob-leg*.5,3,9);
+   ctx.fillStyle=c.skin;ctx.fillRect(c.x-6,c.y-21-bob,12,12);
+   ctx.fillStyle='#2b2140';ctx.fillRect(c.x-6,c.y-21-bob,12,4);
+   ctx.fillRect(c.x-3,c.y-14-bob,2,2);ctx.fillRect(c.x+2,c.y-14-bob,2,2);
+   ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(c.x+11,c.y-26-bob,7,0,7);ctx.fill();
+   ctx.font='9px sans-serif';ctx.fillText(c.need.icon,c.x+6,c.y-23-bob);
+   ctx.fillStyle='#241a3d';ctx.fillRect(c.x-9,c.y+12,18,3);
+   ctx.fillStyle=c.patience<5?'#ff5d73':'#4ecdc4';ctx.fillRect(c.x-9,c.y+12,18*Math.max(0,c.patience/c.maxP),3);
+  }
+ }
+ for(const p of parts){ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.c;ctx.fillRect(p.x,p.y,3,3)}
+ ctx.globalAlpha=1;ctx.font='bold 10px sans-serif';
+ for(const f of floats){ctx.globalAlpha=Math.max(0,f.life);ctx.fillStyle=f.c;ctx.fillText(f.t,f.x-14,f.y)}
+ ctx.globalAlpha=1;ctx.restore();
+}
+function loop(now){
+ const dt=Math.min(.05,(now-last)/1000);last=now;
+ if(now>=freezeUntil)step(dt);
+ for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=160*dt;p.life-=dt}
+ parts=parts.filter(p=>p.life>0);
+ for(const f of floats){f.y-=22*dt;f.life-=dt}floats=floats.filter(f=>f.life>0);
+ draw();requestAnimationFrame(loop);
+}
+spawnCitizens();loadCity();requestAnimationFrame(loop);
+setInterval(loadCity,30000);
+</script></body></html>

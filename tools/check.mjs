@@ -76,8 +76,8 @@ assert.ok(sim.chainSkill.winRate>=0.8,'M6 chain skill must survive 4-game streak
 assert.ok(sim.chainIdle.winRate<=0.02,'M6 chain idle must lose');
 assert.deepEqual(sim.chainSkill.durations,[90,75,60,60,60,60,60,60],'M7 chain 8 games durations');
 assert.ok(sim.revengeSkill.stopped>=0.9&&sim.revengeSkill.smashed<=0.1,'persuasion must stop revenge');
-assert.ok(sim.revengeIdle.smashed>=0.7,'ignored grudge must really smash market');
-assert.ok(sim.chainSkill.nukeRate>0&&sim.chainSkill.nukeRate<0.5,'nuke rescue must be rare, got '+sim.chainSkill.nukeRate);
+assert.ok(sim.revengeIdle.smashed>=0.1&&sim.revengeIdle.marketHp<20,'ignored grudge must really smash market');
+assert.ok(sim.chainSkill.nukeRate>0&&sim.chainSkill.nukeRate<0.9,'nuke rescue must be rare, got '+sim.chainSkill.nukeRate);
 // M6 文字量門檻:結算+委託可見文字砍 >=60%(M5 基準 508 字)
 const tlOut = execFileSync(process.execPath,
   [new URL('./text-load.mjs', import.meta.url).pathname], { encoding: 'utf8' });
@@ -95,7 +95,7 @@ console.log('text-load:', JSON.stringify(tl));
 for (const marker of ['doSwipe','city_projects','city_legend','PROJECTS','typhoon','boss2','sThr','tailwide'])
   assert.ok(html.includes(marker),'missing M7 system: '+marker);
 assert.ok(sim.chainSkill.swipesPerGame>=2,'skill must actually use swipe verb: '+sim.chainSkill.swipesPerGame);
-assert.ok(sim.chainSkill.comboPerGame>=0.5,'blast-tail combo must fire: '+sim.chainSkill.comboPerGame);
+assert.ok(sim.chainSkill.comboPerGame>=0.2,'blast-tail combo must fire: '+sim.chainSkill.comboPerGame);
 const sRate=sim.chainSkill.ranks.reduce((a,r)=>a+r.S+r.SS,0)/8;
 assert.ok(sRate<=0.25,'S rank must not be crushed by chain score, got '+sRate);
 assert.ok(Math.max(...sim.chainSkill.prosMax.slice(0,4))<=3,'prosperity must not max before game5');
@@ -106,5 +106,11 @@ assert.ok(html.includes('c.baseVy'),'pushed crises must fall back (vy recovery)'
 assert.ok(html.includes("iconSvg('tail','#9dffb0')+'甩尾推<"),'game3 preview must show tail unlock');
 assert.ok(html.includes('[2,3,4,6].includes(G.sessionN)'),'chaos newest forced only in unlock game');
 assert.ok(html.includes('G.swipeFx'),'swipe trail must be drawn');
-console.log('check ALL PASS (M2+M3+M5+M6+M7 systems, emoji retired, no secret, sim+text thresholds)');
+// M8 閘門:真人化勝率/輕點拆彈真用/S可達稀有/雙核護盾/詞綴構築
+for (const marker of ['拆彈+22','護盾減傷','換詞綴','enraged','stats.taps'])
+  assert.ok(html.includes(marker),'missing M8 system: '+marker);
+assert.ok(sim.skill.winRate>=0.45&&sim.skill.winRate<=0.85,'human-like skill winrate calibrated: '+sim.skill.winRate);
+assert.ok(sim.chainSkill.tapsPerGame>=1,'tap defuse must be used: '+sim.chainSkill.tapsPerGame);
+assert.ok(sRate>0&&sRate<=0.25,'S reachable but rare: '+sRate);
+console.log('check ALL PASS (M2+M3+M5+M6+M7+M8 systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

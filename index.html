@@ -623,7 +623,7 @@ function spawnCrisis(){
   const dir=Math.random()<.5?1:-1,y0=90+Math.random()*(H*0.42);
   for(let i=0;i<3;i++)G.crises.push({x:dir>0?-30-i*54:W+30+i*54,y:y0+((i%2)?16:-10),type:'plane',
    vy:16+Math.random()*8,vx:dir*(48+Math.random()*16),hp:1,r:15,age:0,dead:false,baseVy:20});
-  if(!G.taught.plane){G.taught.plane=1;say('紙飛機群橫排飛來!爆炸只會吹偏——快速滑動甩尾掃掉整排!');}
+  if(!G.taught.plane){G.taught.plane=1;say('紙飛機:甩尾掃整排,爆只吹偏!');}
   return;}
  else{const kind=Math.random();
   if(t>12&&kind<(G.affixes&&G.affixes.includes('balloonrush')?.26:.14))type='balloon';else if(t>8&&kind<.3)type='fast';
@@ -643,7 +643,7 @@ function spawnCrisis(){
  if(type==='ghost')Object.assign(base,{vy:38,vx:(Math.random()-.5)*20,hp:1,r:17});
  if(type==='meteor')Object.assign(base,{vy:148,vx:(Math.random()-.5)*36,hp:1,r:15});
  if(type==='wall')Object.assign(base,{vy:44,vx:(Math.random()-.5)*14,hp:2,r:21});
- const teach={armor:'裝甲危機!冷甲輕點拆甲;甲燒紅過熱時改用爆裂甲,輕點燙手!',ghost:'霧危機!半透明時輕點拆;凝實發青圈時改用爆,輕點會穿過去!風向會翻,抓提前量!',wall:'護殼危機!甩尾敲裂殼——裂殼會噴出群聚碎片,接著蓄力爆一起收!',balloon:'氣球市民!平穩落地+4;失控俯衝(紅圈)時輕點推一把煞車,不然摔下來!'};
+ const teach={armor:'裝甲:冷甲輕點拆,燒紅改用爆!',ghost:'霧:半透明輕點,青圈凝實用爆!',wall:'護殼:甩尾敲裂,碎片蓄力爆收!',balloon:'氣球:紅圈俯衝輕點煞車,落地+4!'}; // M10審修:390px msg列只容約19字,長教學被ellipsis截掉後半(核心動詞教不到)
  if(teach[type]&&!G.taught[type]){G.taught[type]=1;say(teach[type]);}
  if((weather.id==='rain'||weather.id==='storm')&&type==='fire')base.vy*=weather.id==='storm'?0.72:0.8;
  if(weather.id==='fog')base.vy*=0.88; // 濃霧補償:落速慢
@@ -883,7 +883,7 @@ function update(dt){
   const prosSum=G.prosperity.reduce((a,b)=>a+b,0);
   G.lastTax=Math.round((alive*4+prosSum)*popR*vaultMul*(G.taxMul||1)*(weather.id==='festival'?1.5:1)*(G.affixes&&G.affixes.includes('harvest')?1.5:1));
   G.score+=G.lastTax;G.stats.tax+=G.lastTax; // M9稅收只給分(rankScore排除),罐蓋靠完美連鎖
-  if(G.caps>110){const fee=Math.ceil((G.caps-110)*0.06); // M10囤積稅加重:>110每5秒課6%,囤著不如投資G.caps-=fee;G.stats.fees+=fee;
+  if(G.caps>110){const fee=Math.ceil((G.caps-110)*0.06);G.caps-=fee;G.stats.fees+=fee; // M10囤積稅>110每5秒課6%(M10審修:扣款曾被行尾註解吞掉,畫面說扣罐蓋沒扣)
    localStorage.setItem('city_caps',G.caps);float(W/2,H-196,'囤積費-'+fee+'罐','#ff8fab',12);} // 囤罐有代價
   float(W/2,H-168,'稅+'+G.lastTax,'#9dffb0',12);}
  G.heat=Math.max(0,G.heat-dt*0.40); // M9三動詞輪用熱預算放寬,退化連點仍過熱
@@ -916,11 +916,11 @@ function update(dt){
   if(c.type==='ghost')c.vx+=(G.windDir*42-c.vx)*Math.min(1,dt*1.6); // M10霧隨風向移動,查表瞄原地會偏
   if(c.type==='balloon'&&!c.dive&&c.age>c.diveAt&&c.y>110){c.dive=true;c.baseVy=92; // M10氣球失控俯衝
    float(c.x,c.y-34,'氣球俯衝!推一把','#ff8fab',13);if(!G.taught.balloon){G.taught.balloon=1;
-    say('氣球失控俯衝!輕點推一把煞車,不然摔下來扣幸福!');}}
+    say('氣球俯衝!輕點煞車,別摔!');}}
   c.vy+=(c.baseVy-c.vy)*Math.min(1,dt*0.9); // M7審修:被推/甩上天的危機要落回來,不然永遠消失+影子半徑負值凍結
   c.x+=(c.vx+weather.wind+(G.affixes&&G.affixes.includes('gale')?22:0)+(G.typhoonT>0?55*Math.sin(G.t*1.7):0))*dt;c.y+=c.vy*dt;
   if(c.type==='plane'){if((c.vx>0&&c.x>W+40)||(c.vx<0&&c.x<-40)){ // 進場中的飛機在畫面外不算逃,飛出城只漏一次
-    c.dead=true;G.stats.leaks++;G.chain=0; // M9審修:舊版c.dead/leaks被行尾註解吞掉,hurtHappy每幀扣2幸福一架飛機秒殺全城
+    c.dead=true;G.stats.leaks++;G.stats.leakTypes.plane=(G.stats.leakTypes.plane||0)+1;G.leakTimes.push(G.t);G.chain=0; // M10審修:飛機漏也要進leakTypes/leakTimes(結算漏最多+核彈漏8觸發不漏計)
     hurtHappy(3,'飛機逃了',clamp(c.x,30,W-30),c.y);}} // 紙飛機飛出城=漏,甩尾掃才算守住
   else{if(c.x<16){c.x=16;c.vx=Math.abs(c.vx);}if(c.x>W-16){c.x=W-16;c.vx=-Math.abs(c.vx);}}
   if(c.y>H-72&&!c.dead){c.dead=true;

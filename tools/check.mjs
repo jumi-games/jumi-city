@@ -129,7 +129,7 @@ assert.ok(sim.chainSkill.feesTotal>0,'M9 operating fees must bite: '+sim.chainSk
 assert.ok(sim.chainSkill.capsEnd<=150,'M9 caps must not hoard unbounded: '+sim.chainSkill.capsEnd);
 // M9 審者回歸閘門(探針實測抓到,修了不准退回)
 assert.ok(!html.includes('不算逃c.dead=true'),'plane escape dead/leaks must not be swallowed by line comment (happy drained per frame)');
-assert.ok(html.includes('c.dead=true;G.stats.leaks++;G.chain=0; // M9審修'),'plane escape must leak exactly once');
+assert.ok(html.includes('c.dead=true;G.stats.leaks++;G.stats.leakTypes.plane='),'plane escape must leak exactly once + count type (M10審修)');
 assert.ok(html.includes('!c.gone&&!c.leaving'),'leaving citizens must not count as population');
 assert.ok(html.includes("dc.type==='wall'&&!dc.cracked"),'cracked wall must be tap-harvestable like armor');
 // M9.1 閘門:評級實機校準(par表同步/SS逐局不氾濫/後段S可達/審者小項回歸)
@@ -170,6 +170,12 @@ assert.ok(sim.econ.manager.composite>sim.econ.hoard.composite+5&&sim.econ.manage
   'M10 manager must beat hoard and splurge: '+JSON.stringify(sim.econ));
 assert.ok(sim.econ.hoard.winRate<sim.econ.manager.winRate&&sim.econ.splurge.winRate<sim.econ.manager.winRate,
   'M10 hoard/splurge winrate must lose to manager');
+// M10獨立審回歸閘門(上線版連打8局:囤積費扣款被註解吞/飛機漏不計/教學截斷)
+assert.ok(html.includes('G.caps-=fee;G.stats.fees+=fee; // M10囤積稅'),'hoard fee deduction must not be swallowed by line comment');
+assert.ok(!/\/\/[^\n]*(G\.caps[-+]=|G\.stats\.[a-zA-Z]+\+\+)/.test(html),'no state mutation inside line comments (M9 plane/M10 hoard class)');
+assert.ok(html.includes('G.leakTimes.push(G.t);G.chain=0; // M10審修'),'plane leak must count in leakTimes (nuke trigger)');
+for(const teach of ['裝甲:冷甲輕點拆,燒紅改用爆!','霧:半透明輕點,青圈凝實用爆!','護殼:甩尾敲裂,碎片蓄力爆收!','氣球:紅圈俯衝輕點煞車,落地+4!'])
+  assert.ok(html.includes(teach),'M10 teach must fit 390px msg row: '+teach);
 console.log('M10 gates: reader',vg.skill.winRate,'lookup',vg.lookup.winRate,'nukeAbuse',vg.nukeAbuse.winRate,
   'popCV',sim.popSmooth.cv,'vs legacy',sim.popLegacy.cv,'nukeTrue',sim.popSmooth.nukeRate,'vs legacy',sim.nukeLegacyChain.nukeRate,
   'econ',JSON.stringify(sim.econ));

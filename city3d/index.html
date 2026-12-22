@@ -28,16 +28,16 @@
   #score .big{font-size:21px;color:#ffd98a;}
   #hint{left:50%;transform:translateX(-50%);bottom:10px;font-size:12px;font-weight:700;
     text-align:center;white-space:nowrap;max-width:96vw;overflow:hidden;text-overflow:ellipsis;}
-  #toast{top:132px;left:50%;transform:translateX(-50%);font-size:15px;font-weight:900;
+  #toast{bottom:188px;left:50%;transform:translateX(-50%);font-size:15px;font-weight:900;
     color:#ffe1d6;background:rgba(120,20,10,.72);border:1px solid rgba(255,180,150,.55);
     border-radius:999px;padding:6px 14px;opacity:0;transition:opacity .25s;white-space:nowrap;}
   #charge{left:50%;transform:translateX(-50%);bottom:52px;width:min(62vw,300px);opacity:0;transition:opacity .12s;}
   #charge .lab{text-align:center;font-size:12px;font-weight:900;margin-bottom:4px;}
   #chargeBar{height:12px;border-radius:999px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.4);overflow:hidden;}
   #chargeFill{height:100%;width:0%;background:linear-gradient(90deg,#57e6a9,#ffd23e,#ff5a3c);border-radius:999px;}
-  #mini{right:10px;bottom:46px;pointer-events:auto;}
+  #mini{right:10px;top:218px;pointer-events:auto;}
   #mini canvas{border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(8,12,28,.7);}
-  #fps{right:10px;bottom:158px;font:11px ui-monospace,Menlo,monospace;color:#cfe0ff;text-align:right;}
+  #fps{display:none;right:10px;bottom:158px;font:11px ui-monospace,Menlo,monospace;color:#cfe0ff;text-align:right;}
   #arrow{position:fixed;z-index:4;width:34px;height:34px;margin:-17px 0 0 -17px;display:none;
     align-items:center;justify-content:center;font-size:20px;pointer-events:none;
     filter:drop-shadow(0 2px 5px rgba(0,0,0,.8));}
@@ -48,11 +48,107 @@
   #over p{margin:4px 0 14px;color:#ffe9c4;}
   #again{font-size:16px;font-weight:900;padding:10px 26px;border:0;border-radius:999px;
     background:#ff9f2e;color:#2a1503;cursor:pointer;}
+  /* ---- economy / quests / modals / postcard / first-person cat eyes ---- */
+  #econ{left:10px;top:124px;font-size:12px;line-height:1.55;font-weight:800;min-width:118px;}
+  #joy{position:fixed;z-index:7;left:18px;bottom:52px;width:118px;height:118px;border-radius:50%;
+    background:rgba(10,14,34,.42);border:2px solid rgba(255,255,255,.35);touch-action:none;
+    pointer-events:auto;backdrop-filter:blur(3px);}
+  #joyKnob{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;
+    transform:translate(-50%,-50%);background:rgba(255,159,46,.88);
+    border:2px solid rgba(255,255,255,.65);box-shadow:0 4px 14px rgba(0,0,0,.5);
+    display:flex;align-items:center;justify-content:center;font-size:22px;}
+  .roundBtn{position:fixed;z-index:7;right:14px;border-radius:50%;pointer-events:auto;cursor:pointer;
+    border:2px solid rgba(255,255,255,.5);color:#ffe9c4;font-weight:900;touch-action:none;
+    background:rgba(90,45,5,.78);backdrop-filter:blur(3px);}
+  .roundBtn:active{transform:scale(.94);}
+  #blastBtn{bottom:104px;width:80px;height:80px;font-size:15px;background:rgba(150,35,15,.82);}
+  #interactBtn{bottom:196px;width:68px;height:68px;font-size:12px;display:none;}
+  #skyBtn{position:fixed;z-index:7;right:10px;top:172px;pointer-events:auto;font-size:12px;font-weight:900;
+    padding:7px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.45);
+    background:rgba(10,14,34,.68);color:#ffe9c4;cursor:pointer;}
+  body.mode-sky #joy,body.mode-sky #blastBtn{display:none;}
+  body.fp #fpWalk{display:none !important;}
+  #econ .warn{color:#ff9d8a;} #econ .good{color:#8affc9;}
+  #quests{left:10px;top:212px;max-width:min(52vw,260px);font-size:11px;line-height:1.5;font-weight:700;}
+  #quests b{color:#ffd98a;}
+  #timer{color:#8affc9;}
+  #fpBtn{position:fixed;z-index:7;right:10px;top:128px;pointer-events:auto;font-size:13px;font-weight:900;
+    padding:8px 13px;border-radius:999px;border:1px solid rgba(255,255,255,.45);
+    background:rgba(90,45,5,.78);color:#ffe9c4;cursor:pointer;}
+  #fpBtn:active{transform:scale(.96);}
+  .modal{position:fixed;inset:0;z-index:9;display:none;align-items:center;justify-content:center;
+    background:rgba(5,8,20,.55);pointer-events:auto;padding:16px;box-sizing:border-box;}
+  .modal .card{max-width:min(92vw,420px);width:100%;text-align:center;padding:20px 22px;box-sizing:border-box;
+    max-height:92vh;overflow-y:auto;}
+  .modal h2{margin:0 0 8px;font-size:23px;}
+  .modal p{margin:5px 0;color:#ffe9c4;line-height:1.55;font-size:14px;}
+  .bigBtn{font-size:16px;font-weight:900;padding:11px 28px;border:0;border-radius:999px;
+    background:#ff9f2e;color:#2a1503;cursor:pointer;margin:6px 4px 0;}
+  .ghostBtn{font-size:14px;font-weight:800;padding:10px 20px;border-radius:999px;cursor:pointer;margin:6px 4px 0;
+    background:rgba(255,255,255,.12);color:#fff7e8;border:1px solid rgba(255,255,255,.4);}
+  #postcard{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;
+    justify-content:flex-end;text-align:center;pointer-events:auto;padding:18px 16px 30px;box-sizing:border-box;
+    background:linear-gradient(180deg,rgba(8,10,28,.18) 0%,rgba(8,10,28,.05) 42%,rgba(8,10,28,.78) 78%);}
+  #postcardCat{width:min(62vw,300px,38vh);aspect-ratio:1;flex:0 0 auto;
+    background:url(../cat.png) 0% 0%/800% 800% no-repeat;
+    filter:drop-shadow(0 14px 28px rgba(0,0,0,.65));}
+  body:not(.started) #title,body:not(.started) #chips,body:not(.started) #score,
+  body:not(.started) #econ,body:not(.started) #quests,body:not(.started) #fpBtn,
+  body:not(.started) #skyBtn,body:not(.started) #joy,body:not(.started) #blastBtn,
+  body:not(.started) #interactBtn,body:not(.started) #mini,body:not(.started) #fps,
+  body:not(.started) #hint{display:none !important;}
+  #postcard h1{margin:2px 0 4px;font-size:clamp(28px,7vw,46px);font-weight:900;letter-spacing:.04em;
+    text-shadow:0 3px 14px rgba(0,0,0,.85);}
+  #postcard p{margin:0 0 14px;font-size:15px;font-weight:700;color:#ffe9c4;max-width:560px;line-height:1.6;
+    text-shadow:0 2px 10px rgba(0,0,0,.9);}
+  #startBtn{font-size:19px;font-weight:900;padding:14px 42px;border:0;border-radius:999px;
+    background:#ff9f2e;color:#2a1503;cursor:pointer;box-shadow:0 8px 26px rgba(0,0,0,.5);}
+  #startBtn:active{transform:scale(.96);}
+  #citImg{width:132px;height:132px;object-fit:cover;border-radius:18px;border:3px solid #ffd98a;
+    background:#2a2f45;}
+  #citHearts{font-size:20px;letter-spacing:2px;}
+  .choiceRow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;}
+  #settleStats{text-align:left;display:inline-block;font-size:14px;line-height:1.8;color:#ffe9c4;}
+  /* first-person overlay: foggy eyes (left foggier), whiskers, nose, paws */
+  #fpOverlay{position:fixed;inset:0;z-index:5;pointer-events:none;display:none;overflow:hidden;}
+  body.fp #fpOverlay{display:block;}
+  #fpFog{position:absolute;inset:-4%;
+    background:
+      radial-gradient(ellipse 62% 72% at 18% 46%, rgba(235,242,255,.52) 0%, rgba(220,232,250,.28) 42%, rgba(220,232,250,0) 72%),
+      radial-gradient(ellipse 46% 58% at 84% 46%, rgba(235,242,255,.26) 0%, rgba(220,232,250,.12) 45%, rgba(220,232,250,0) 72%),
+      radial-gradient(ellipse 88% 82% at 50% 50%, rgba(0,0,0,0) 52%, rgba(4,4,10,.55) 100%);}
+  #fpWhiskers{position:absolute;inset:0;width:100%;height:100%;opacity:.85;}
+  #fpNose{position:absolute;left:50%;bottom:11%;transform:translateX(-50%);width:0;height:0;
+    border-left:17px solid transparent;border-right:17px solid transparent;
+    border-top:15px solid rgba(232,110,130,.92);filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));}
+  #fpMouth{position:absolute;left:50%;bottom:8.2%;transform:translateX(-50%);width:44px;height:20px;
+    border-bottom:4px solid rgba(60,32,20,.75);border-radius:0 0 44px 44px;}
+  .paw{position:absolute;bottom:-46px;width:118px;height:128px;border-radius:52px 52px 30px 30px;
+    background:linear-gradient(180deg,#f6a24a 0%,#f2994a 58%,#fff4e2 59%,#fff4e2 100%);
+    box-shadow:0 -4px 18px rgba(0,0,0,.45);will-change:transform;}
+  .paw::before{content:"";position:absolute;top:14px;left:50%;transform:translateX(-50%);
+    width:52px;height:38px;border-radius:50%;background:rgba(255,170,185,.9);}
+  .paw::after{content:"";position:absolute;top:6px;left:14px;width:20px;height:26px;border-radius:50%;
+    background:rgba(255,170,185,.9);box-shadow:34px -4px 0 rgba(255,170,185,.9),68px 0 0 rgba(255,170,185,.9);}
+  #pawL{left:6%;} #pawR{right:6%;}
+  #fpWalk{position:fixed;z-index:7;right:14px;bottom:96px;display:none;pointer-events:auto;
+    width:76px;height:76px;border-radius:50%;font-size:13px;font-weight:900;cursor:pointer;
+    border:2px solid rgba(255,255,255,.5);background:rgba(90,45,5,.72);color:#ffe9c4;touch-action:none;}
+  body.fp #fpWalk{display:block;}
+  body.fp #mini,body.fp #fps{display:none;}
+  @media (max-width:480px){
+    #econ{font-size:11px;top:118px;min-width:104px;padding:6px 9px;}
+    #quests{top:198px;font-size:10.5px;max-width:50vw;padding:6px 9px;}
+    #joy{width:108px;height:108px;left:14px;bottom:46px;}
+    #hint{display:none;}
+    #fpBtn{top:122px;font-size:12px;padding:7px 10px;}
+    .paw{width:92px;height:104px;bottom:-38px;}
+  }
   @media (max-width:480px){
     #title h1{font-size:17px;} #title p{font-size:11px;}
-    #chips{top:78px;} #toast{top:118px;font-size:13px;}
+    #chips{top:78px;} #toast{bottom:178px;font-size:13px;}
     #score{font-size:11.5px;} #score .big{font-size:17px;}
-    #hint{font-size:11px;bottom:8px;} #mini{bottom:40px;}
+    #hint{font-size:11px;bottom:8px;}
   }
 </style>
 <script type="importmap">
@@ -63,18 +159,67 @@
 <div id="app"></div>
 <div class="hud pill" id="title">
   <h1>🐱 焗米貓城 3D</h1>
-  <p><span id="clock">台北 --:--</span> · 44×44 街區 · 8 大區<br>危機從天上掉下來，別讓它落地！</p>
+  <p><span id="clock">台北 --:--</span> · ⚠️ 別讓危機落地</p>
 </div>
 <div class="hud" id="chips"></div>
 <div class="hud pill" id="score">
   <div>分數 <span class="big" id="scoreNum">0</span></div>
   <div id="hearts">❤️❤️❤️❤️❤️</div>
   <div id="combo">連擊 ×0</div>
+  <div>⏱️ 班次 <span id="timer">2:00</span></div>
 </div>
+<div class="hud pill" id="econ"></div>
+<div class="hud pill" id="quests"></div>
+<button id="fpBtn">🐱 焗米眼睛</button>
+<button id="skyBtn">🏙️ 天空</button>
+<button id="fpWalk">🐾<br>按住走</button>
+<div id="joy"><div id="joyKnob">🐾</div></div>
+<button class="roundBtn" id="interactBtn">🐾 互動</button>
+<button class="roundBtn" id="blastBtn">💥<br>按住炸</button>
+<div id="fpOverlay">
+  <div id="fpFog"></div>
+  <svg id="fpWhiskers" viewBox="0 0 100 100" preserveAspectRatio="none">
+    <g fill="none" stroke="rgba(255,250,240,.85)" stroke-width=".32" stroke-linecap="round">
+      <path d="M2,62 Q22,60 38,66"/><path d="M1,70 Q22,70 38,71"/><path d="M3,78 Q22,80 37,76"/>
+      <path d="M98,62 Q78,60 62,66"/><path d="M99,70 Q78,70 62,71"/><path d="M97,78 Q78,80 63,76"/>
+    </g>
+  </svg>
+  <div id="fpNose"></div><div id="fpMouth"></div>
+  <div class="paw" id="pawL"></div><div class="paw" id="pawR"></div>
+</div>
+<div id="postcard">
+  <div id="postcardCat" role="img" aria-label="焗米"></div>
+  <h1>🐱 焗米貓城 3D</h1>
+  <p>守住 120 秒班次：按住蓄力、放開引爆天上掉下來的危機，顧好市場與夜市的經濟、市民的委託，還有城邊的霧門。</p>
+  <button id="startBtn">▶ 開始守城</button>
+</div>
+<div class="modal" id="citCard"><div class="card pill">
+  <img id="citImg" alt="市民證">
+  <h2 id="citName"></h2>
+  <div id="citHearts"></div>
+  <p id="citInfo"></p><p id="citMemory"></p><p id="citQuest"></p>
+  <button class="bigBtn" id="citAccept" style="display:none">接下委託</button>
+  <button class="ghostBtn" id="citClose">關閉</button>
+</div></div>
+<div class="modal" id="exploreModal"><div class="card pill">
+  <h2 id="exploreTitle"></h2>
+  <p id="exploreText"></p>
+  <div class="choiceRow">
+    <button class="ghostBtn" data-choice="retreat">🏃 撤退</button>
+    <button class="bigBtn" data-choice="trade">🤝 交易</button>
+    <button class="bigBtn" data-choice="deep">🌫️ 深入</button>
+  </div>
+</div></div>
+<div class="modal" id="settle"><div class="card pill">
+  <h2 id="settleTitle"></h2>
+  <div id="settleStats"></div>
+  <p id="settleQuote"></p>
+  <button class="bigBtn" id="settleAgain">再來一班</button>
+</div></div>
 <div class="hud" id="toast"></div>
 <div class="hud" id="charge"><div class="lab">蓄力中…放開引爆！</div>
   <div id="chargeBar"><div id="chargeFill"></div></div></div>
-<div class="hud pill" id="hint">拖曳環繞 · 雙指縮放/平移 · 按住蓄力、放開引爆（別炸到市民！）</div>
+<div class="hud pill" id="hint">🕹️ 走/跑 · 👆 拖鏡頭 · 🐾 互動 · 💥 按住炸</div>
 <div class="hud" id="mini"><canvas id="miniCv" width="104" height="104"></canvas></div>
 <div class="hud" id="fps">…</div>
 <div id="arrow">⚠️</div>
@@ -907,10 +1052,16 @@ function updateAgents(dt, t) {
   citHead.instanceMatrix.needsUpdate = true;
 
   trucks.forEach((a, i) => {
-    stepAgent(a, dt, 0.3);
-    const p = agentPos(a, 0.95); // right-hand lane
-    const ry = a.axis === 'x' ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2)
-                              : (a.dir > 0 ? 0 : Math.PI);
+    let p, ry;
+    if (a.delivery) { // market -> night/port delivery subset (see systems below)
+      stepDeliveryTruck(a, dt);
+      p = { x: a.x, z: a.z }; ry = a.heading || 0;
+    } else {
+      stepAgent(a, dt, 0.3);
+      p = agentPos(a, 0.95); // right-hand lane
+      ry = a.axis === 'x' ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2)
+                          : (a.dir > 0 ? 0 : Math.PI);
+    }
     const fx = Math.sin(ry), fz = Math.cos(ry); // forward
     dummy.rotation.set(0, ry, 0);
     dummy.position.set(p.x - fx * 0.9, 2.15, p.z - fz * 0.9);
@@ -1053,7 +1204,8 @@ el.addEventListener('pointerdown', e => {
   el.setPointerCapture(e.pointerId);
   interacted = true; lastTouch = perfNow(); camTween = null;
   if (pointers.size === 1 && e.button === 0 && !e.shiftKey)
-    press = { x: e.clientX, y: e.clientY, t0: perfNow(), charging: false, moved: 0 };
+    press = { x: e.clientX, y: e.clientY, t0: perfNow(), charging: false, moved: 0,
+      noCharge: !!tapTargetAt(e.clientX, e.clientY, true) }; // citizen/gate taps never charge
   else { press = null; cancelCharge(); }
 });
 el.addEventListener('pointermove', e => {
@@ -1063,6 +1215,7 @@ el.addEventListener('pointermove', e => {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: prev.btn });
   lastTouch = perfNow();
   if (pointers.size === 2) {
+    if (fp.active) return;
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -1074,8 +1227,22 @@ el.addEventListener('pointermove', e => {
   if (press) {
     press.moved = Math.max(press.moved, Math.hypot(e.clientX - press.x, e.clientY - press.y));
     if (press.moved > (press.charging ? 34 : 11)) { press = null; cancelCharge(); }
-    else if (press.charging) { const p = groundPoint(e.clientX, e.clientY); if (p) charge.point = p; return; }
+    else if (press.charging) {
+      if (!fp.active) { const p = groundPoint(e.clientX, e.clientY); if (p) charge.point = p; }
+      return;
+    }
     else return; // still deciding: don't orbit yet, might become a charge
+  }
+  if (fp.active) { // drag = look around through Jumi's eyes
+    fp.yaw -= dx * 0.0052;
+    fp.pitch = clamp(fp.pitch - dy * 0.0042, -0.85, 0.95);
+    fp.walkTarget = null;
+    return;
+  }
+  if (game.started && player.mode === 'player') { // drag = orbit follow camera
+    player.camYaw -= dx * 0.0055;
+    player.camPitch = clamp(player.camPitch + dy * 0.004, 0.08, 1.15);
+    return;
   }
   if (prev.btn === 2 || prev.btn === 1 || e.shiftKey) panBy(dx, dy);
   else {
@@ -1091,9 +1258,14 @@ function endPointer(e) {
   if (wasPress) {
     const held = perfNow() - press.t0;
     if (press.charging && charge.active) detonate();
-    else if (held < 0.22 && press.moved < 11) { // quick tap = small blast
-      const p = groundPoint(e.clientX, e.clientY);
-      if (p) blastAt(p.x, p.z, 10);
+    else if (held < 0.65 && press.moved < 11) {
+      // tap priority: named citizen > fog gate > landmark/secret > blast (or FP walk-to)
+      if (!handleTap(e.clientX, e.clientY)) {
+        const p = groundPoint(e.clientX, e.clientY);
+        if (p && fp.active) fp.walkTarget = { x: p.x, z: p.z };
+        else if (p && held < 0.22 && player.mode === 'sky')
+          blastAt(p.x, p.z, 10); // sky mode quick tap = small blast; GTA mode uses 💥 button
+      }
     }
     press = null;
   }
@@ -1101,13 +1273,15 @@ function endPointer(e) {
 el.addEventListener('pointerup', endPointer);
 el.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); press = null; cancelCharge(); });
 el.addEventListener('wheel', e => {
-  e.preventDefault(); interacted = true; lastTouch = perfNow(); camTween = null;
+  e.preventDefault(); if (fp.active) return;
+  interacted = true; lastTouch = perfNow(); camTween = null;
   orbit.dist = clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.09), 30, 820);
 }, { passive: false });
 
 /* ================= crisis & blast gameplay ================= */
 const game = { score: 0, hearts: 5, combo: 0, best: 0, killed: 0, landed: 0,
-  over: false, elapsed: 0, spawnT: 3.5 };
+  over: false, elapsed: 0, spawnT: 3.5, started: false, timeLeft: 120, settled: false,
+  questsDone: 0, modalOpen: false };
 const crises = [];
 const CRISIS_TYPES = [
   { name: '火球', color: 0xff5a2e }, { name: '隕石', color: 0xb84ae0 },
@@ -1262,6 +1436,7 @@ function blastAt(x, z, radius) {
         game.killed++; game.combo++; game.best = Math.max(game.best, game.combo);
         const gain = 100 + (game.combo - 1) * 25;
         game.score += gain;
+        onCrisisKilled(c);
         toast(`💥 炸掉${c.type.name} +${gain}！`);
       } else toast(`💢 ${c.type.name}裂開了，再炸一次！`);
     }
@@ -1269,7 +1444,11 @@ function blastAt(x, z, radius) {
   for (const a of citizens) if (a.x !== undefined && Math.hypot(a.x - x, a.z - z) <= radius) {
     hitCitizens++; a.flee = 2.2;
   }
-  for (const a of trucks) if (a.x !== undefined && Math.hypot(a.x - x, a.z - z) <= radius) hitTrucks++;
+  for (const a of trucks) if (a.x !== undefined && Math.hypot(a.x - x, a.z - z) <= radius) {
+    hitTrucks++;
+    if (a.delivery && a.cargo) loseCargo(a, '爆風');
+  }
+  hurtNamedInBlast(x, z, radius);
   if (hitCitizens || hitTrucks) {
     const penalty = hitCitizens * 40 + hitTrucks * 25;
     game.score = Math.max(0, game.score - penalty);
@@ -1286,22 +1465,18 @@ function crisisLands(c) {
     if (a.x !== undefined && Math.hypot(a.x - c.x, a.z - c.z) < 42) a.flee = 3;
   removeCrisis(c);
   game.landed++; game.combo = 0; game.hearts--;
-  toast(`🔥 ${c.type.name}砸中${DIST[c.di] ? DIST[c.di].name : '城市'}！愛心 −1`);
-  updateHUD();
-  if (game.hearts <= 0) {
-    game.over = true;
-    document.getElementById('overText').textContent =
-      `分數 ${game.score} · 炸掉 ${game.killed} 個危機 · 最高連擊 ×${game.best}`;
-    document.getElementById('over').style.display = 'flex';
-  }
+  economy.happiness = clamp(economy.happiness - 8, 0, 100);
+  economy.stock = Math.max(0, economy.stock - 8);
+  economy.districtDamage[c.di] = (economy.districtDamage[c.di] || 0) + 1;
+  hurtNamedInBlast(c.x, c.z, 26, true);
+  for (const a of trucks)
+    if (a.delivery && a.cargo && a.x !== undefined && Math.hypot(a.x - c.x, a.z - c.z) < 26)
+      loseCargo(a, '危機落地');
+  toast(`🔥 ${c.type.name}砸中${DIST[c.di] ? DIST[c.di].name : '城市'}！幸福−8 庫存−8 愛心−1`);
+  updateHUD(); updateEconHUD();
+  if (game.hearts <= 0) settleShift(false);
 }
-document.getElementById('again').onclick = () => {
-  Object.assign(game, { score: 0, hearts: 5, combo: 0, best: 0, killed: 0,
-    landed: 0, over: false, elapsed: 0, spawnT: 3 });
-  for (const c of [...crises]) removeCrisis(c);
-  document.getElementById('over').style.display = 'none';
-  updateHUD();
-};
+document.getElementById('again').onclick = () => resetShift();
 const toastEl = document.getElementById('toast');
 let toastT = 0;
 function toast(msg) { toastEl.textContent = msg; toastEl.style.opacity = 1; toastT = 2.6; }
@@ -1310,6 +1485,9 @@ function updateHUD() {
   document.getElementById('hearts').textContent =
     '❤️'.repeat(Math.max(game.hearts, 0)) + '🖤'.repeat(Math.max(5 - game.hearts, 0));
   document.getElementById('combo').textContent = `連擊 ×${game.combo} · 炸掉 ${game.killed}`;
+  const tl = Math.max(0, Math.ceil(game.timeLeft));
+  document.getElementById('timer').textContent =
+    `${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}`;
 }
 updateHUD();
 
@@ -1344,6 +1522,958 @@ miniCv.addEventListener('pointerdown', e => {
   const z = ((e.clientY - r.top) / r.height) * 2 * HALF - HALF;
   jumpTo(clamp(x, -HALF, HALF), clamp(z, -HALF, HALF), Math.min(orbit.dist, 260));
 });
+
+/* ================= 2D systems in 3D: economy / named citizens /
+   quests / delivery trucks / fog gates / postcard / shift / FP eyes == */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }
+    catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const centerXZ = key => { const [ci, cj] = CENTERS[key];
+  return { x: cellX(ci), z: cellZ(cj) }; };
+const LANDMARKS = { market: centerXZ('market'), night: centerXZ('night'), port: centerXZ('port') };
+
+const economy = { happiness: 72, stock: 60, price: 10, population: 274,
+  caps: Math.max(0, store.get('city_caps', 40) | 0),
+  produced: 0, consumed: 0, delivered: 0, exported: 0,
+  boost: { market: 0, night: 0, port: 0 }, districtDamage: {}, exportAcc: 0 };
+store.set('city_caps', economy.caps); // shared wallet with the 2D city, persisted from boot
+function addCaps(n) { economy.caps = Math.max(0, economy.caps + n);
+  store.set('city_caps', economy.caps); updateEconHUD(); }
+const econEl = document.getElementById('econ');
+function updateEconHUD() {
+  const e = economy;
+  e.price = Math.round(clamp(19 - e.stock * 0.13, 4, 22));
+  e.population = 274 + clamp(Math.round((e.happiness - 50) / 8), -18, 12);
+  const boost = Object.keys(e.boost).filter(k => e.boost[k] > 0)
+    .map(k => DIST[k].name.replace('區', '') + '加速').join(' ');
+  econEl.innerHTML =
+    `😊 幸福 <span class="${e.happiness < 40 ? 'warn' : 'good'}">${Math.round(e.happiness)}</span><br>` +
+    `📦 庫存 <span class="${e.stock < 15 ? 'warn' : ''}">${Math.round(e.stock)}</span> · 💰 物價 ${e.price}<br>` +
+    `👥 人口 ${e.population} · 🥫 罐蓋 ${e.caps}` +
+    (boost ? `<br><span class="good">⚡ ${boost}</span>` : '');
+  crateMesh.count = Math.round(clamp(e.stock, 0, 100) / 100 * crateItems.length);
+}
+let econT = 0;
+function tickEconomy(dt) {
+  if (!game.started || game.settled || game.modalOpen) return;
+  for (const k in economy.boost) economy.boost[k] = Math.max(0, economy.boost[k] - dt);
+  econT += dt;
+  if (econT < 0.5) return;
+  const step = econT; econT = 0;
+  const prodRate = 2.1 * (economy.boost.market > 0 ? 2 : 1)
+                 + 1.5 * (economy.boost.port > 0 ? 2 : 1);
+  const consRate = 3.3 * (economy.boost.night > 0 ? 1.35 : 1);
+  const produced = prodRate * step;
+  economy.stock = clamp(economy.stock + produced, 0, 110);
+  economy.produced += produced;
+  const consumed = Math.min(economy.stock, consRate * step);
+  economy.stock -= consumed; economy.consumed += consumed;
+  if (economy.stock < 15) economy.happiness -= step * 1.1;       // 缺貨：物價漲、幸福掉
+  else if (economy.stock > 28 && economy.stock < 86) economy.happiness += step * 0.32;
+  if (economy.stock > 88) {                                       // 盈餘：港邊出口換罐蓋
+    const ex = Math.min(economy.stock - 84, step * 3.2);
+    economy.stock -= ex; economy.exportAcc += ex;
+    while (economy.exportAcc >= 6) { economy.exportAcc -= 6;
+      economy.exported += 6; addCaps(4); }
+  }
+  economy.happiness = clamp(economy.happiness, 0, 100);
+  updateEconHUD();
+}
+// cargo crate piles at market / night market / port, height follows stock
+const crateItems = [];
+for (const [key, ox, oz] of [['market', 17, 10], ['night', -18, 9], ['port', -13, -14]]) {
+  const c = LANDMARKS[key];
+  for (let k = 0; k < 30; k++)
+    crateItems.push({ x: c.x + ox + (k % 5) * 2.5, y: 1 + Math.floor(k / 10) * 2.05,
+      z: c.z + oz + (Math.floor(k / 5) % 2) * 2.5, ry: (k % 3) * 0.12,
+      sx: 2.2, sy: 1.9, sz: 2.2, c: pick([0xc98a4a, 0xa86e38, 0xe0b06a, 0x8a5a30]) });
+}
+const crateMesh = instanced(BOX, std(0xffffff, 0.9), crateItems, { shadow: true });
+function boostDistrict(key) {
+  if (economy.caps < 8) { toast(`🥫 罐蓋不夠！加速${DIST[key].name}要 8 個（現有 ${economy.caps}）`); return; }
+  addCaps(-8); economy.boost[key] = 20;
+  const c = LANDMARKS[key];
+  burst(c.x, 8, c.z, 0x57e6a9, 46, 20);
+  toast(`⚡ ${DIST[key].name}加速 20 秒！（−8 罐蓋）`);
+  updateEconHUD();
+}
+
+/* ---- 14 named citizens (home/job aligned with ../citizens/citizens.json) ---- */
+const DISTRICT_KEY = { '住宅區': 'home', '金庫': 'vault', '金庫區': 'vault', '市場': 'market',
+  '夜市': 'night', '港邊': 'port', '車站': 'station', '公園': 'park', '焗米窩': 'nest' };
+const NAMED_DATA = [
+  ['阿珍','foodie','住宅區','市場',0xff6b8a],['老王','grumpy','住宅區','金庫',0x5a6e8a],
+  ['小芬','dancer','車站','夜市',0xffd23e],['阿國','timid','港邊','港邊',0x4ac9e0],
+  ['美玲','showoff','住宅區','市場',0xe05aff],['志明','sleepy','車站','金庫',0x8d7fd6],
+  ['春嬌','dancer','夜市','夜市',0xff5a3c],['阿炮','grumpy','港邊','夜市',0x3a3a44],
+  ['小玉','timid','公園','市場',0x57e6a9],['大雄','foodie','港邊','港邊',0xff8a4a],
+  ['阿珠','foodie','夜市','公園',0xf2f2f2],['建國','grumpy','住宅區','車站',0x2e7ac9],
+  ['淑芬','sleepy','焗米窩','夜市',0xffb0c8],['阿明','showoff','港邊','公園',0x2ec4a6],
+];
+const PERSONA_LINE = { foodie: '聞到香味就走不動，市場是他的天堂。',
+  grumpy: '嘴巴很壞，心其實不壞。', dancer: '走路都像在跳舞，夜市的燈最配他。',
+  timid: '膽子小，危機掉下來會先躲起來。', showoff: '最愛被看見，誇他一句開心一整天。',
+  sleepy: '永遠睡不飽，站著也能打瞌睡。' };
+function textSprite(text, bg, fg = '#fff7e8', scale = [11, 2.8]) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
+  const c = cv.getContext('2d');
+  c.fillStyle = bg; c.beginPath(); c.roundRect(28, 6, 200, 52, 26); c.fill();
+  c.fillStyle = fg; c.textAlign = 'center';
+  c.font = '900 34px "PingFang TC","Microsoft JhengHei",sans-serif';
+  c.fillText(text, 128, 45);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true,
+    depthWrite: false }));
+  sp.scale.set(scale[0], scale[1], 1); sp.renderOrder = 6;
+  return sp;
+}
+const named = NAMED_DATA.map(([name, persona, home, job, color], idx) => {
+  const homeC = centerXZ(DISTRICT_KEY[home]), jobC = centerXZ(DISTRICT_KEY[job]);
+  const off = (idx % 5 - 2) * 7, off2 = (Math.floor(idx / 5) - 1) * 8;
+  const mem = store.get('memory_' + name, { grudge: 0, grateful: 0 });
+  const n = { idx, name, persona, home, job, color,
+    homePos: { x: homeC.x + off, z: homeC.z + off2 },
+    jobPos: { x: jobC.x - off, z: jobC.z - off2 },
+    x: homeC.x + off, z: homeC.z + off2, phase: idx * 6.1, fleeT: 0, fleeX: 0, fleeZ: 0,
+    hearts: clamp(store.get('heart_' + name, 3) | 0, 0, 5),
+    grudge: mem.grudge | 0, grateful: mem.grateful | 0 };
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.62, 1.15, 3, 10), std(color, 0.88));
+  body.position.y = 1.45; body.castShadow = true; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.52, 12, 10),
+    std(pick([0xf2c49b, 0xe0a878, 0xf6d4b0]), 0.85));
+  head.position.y = 2.95; head.castShadow = true; g.add(head);
+  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.7, 10), std(color, 0.8));
+  hat.position.y = 3.55; g.add(hat);
+  const nameSp = textSprite(name, 'rgba(10,14,34,.78)');
+  nameSp.position.y = 5.1; g.add(nameSp);
+  n.markerQ = textSprite('！', 'rgba(220,60,30,.95)', '#fff', [3.4, 3.4]);
+  n.markerQ.position.y = 7.3; n.markerQ.visible = false; g.add(n.markerQ);
+  n.markerA = textSprite('？', 'rgba(46,140,220,.95)', '#fff', [3.4, 3.4]);
+  n.markerA.position.y = 7.3; n.markerA.visible = false; g.add(n.markerA);
+  g.position.set(n.x, 0, n.z);
+  scene.add(g); n.group = g;
+  return n;
+});
+function saveNamed(n) { store.set('heart_' + n.name, n.hearts);
+  store.set('memory_' + n.name, { grudge: n.grudge, grateful: n.grateful }); }
+let namedClock = 0;
+function pathPoint(a, b, t) { // Manhattan commute: home -> corner -> work
+  const mx = b.x, mz = a.z;
+  const d1 = Math.abs(mx - a.x), d2 = Math.abs(b.z - mz), total = Math.max(d1 + d2, 0.01);
+  const d = t * total;
+  return d < d1 ? { x: a.x + Math.sign(mx - a.x) * d, z: a.z }
+                : { x: mx, z: mz + Math.sign(b.z - mz) * (d - d1) };
+}
+function updateNamed(dt, t) {
+  namedClock += dt;
+  for (const n of named) {
+    const cyc = (namedClock + n.phase) % 84; // 去上班24 工作24 回家24 在家12
+    let p, moving = true;
+    if (cyc < 24) p = pathPoint(n.homePos, n.jobPos, cyc / 24);
+    else if (cyc < 48) { p = n.jobPos; moving = false; }
+    else if (cyc < 72) p = pathPoint(n.jobPos, n.homePos, (cyc - 48) / 24);
+    else { p = n.homePos; moving = false; }
+    if (n.fleeT > 0) { n.fleeT -= dt;
+      p = { x: p.x + n.fleeX * n.fleeT * 6, z: p.z + n.fleeZ * n.fleeT * 6 }; moving = true; }
+    const dx = p.x - n.x, dz = p.z - n.z;
+    if (Math.hypot(dx, dz) > 0.05) n.group.rotation.y = Math.atan2(dx, dz);
+    n.x = p.x; n.z = p.z;
+    n.group.position.set(p.x, moving ? Math.abs(Math.sin(t * 8 + n.phase)) * 0.22 : 0, p.z);
+    const bobY = 7.3 + Math.sin(t * 4 + n.phase) * 0.35;
+    n.markerQ.position.y = bobY; n.markerA.position.y = bobY;
+  }
+}
+function refreshQuestMarkers() {
+  for (const n of named) {
+    n.markerQ.visible = quests.some(q => q.giver === n.idx && q.state === 'available');
+    n.markerA.visible = quests.some(q => q.giver === n.idx && q.state === 'active');
+  }
+}
+
+/* ---- quests: 3 shouted on the street, accept by tapping the citizen ---- */
+const QUEST_TYPES = [
+  { type: 'blast', target: 2, reward: 14, text: n => `${n}喊：「天上一直掉東西！幫我炸掉 2 個危機！」` },
+  { type: 'delivery', target: 2, reward: 16, text: n => `${n}喊：「貨車別被炸到，護送 2 台配送貨車送達！」` },
+  { type: 'explore', target: 1, reward: 18, text: n => `${n}喊：「城邊霧門後面是什麼？去探索一次回來告訴我！」` },
+];
+let questSeq = 0;
+function makeQuest(typeIdx, giverIdx) {
+  const def = QUEST_TYPES[typeIdx % QUEST_TYPES.length];
+  const giver = giverIdx !== undefined ? giverIdx
+    : Math.floor(rand() * named.length);
+  return { id: ++questSeq, giver, type: def.type, target: def.target, progress: 0,
+    state: 'available', reward: def.reward, text: def.text(named[giver].name) };
+}
+let quests = [makeQuest(0, 0), makeQuest(1, 3), makeQuest(2, 8)];
+const questsEl = document.getElementById('quests');
+function updateQuestHUD() {
+  questsEl.innerHTML = '<b>📣 街上委託</b><br>' + quests.map(q => {
+    const icon = q.state === 'available' ? '❗' : '🔄';
+    const tail = q.state === 'available' ? '（點他接取）' : `（${q.progress}/${q.target}）`;
+    return `${icon} ${named[q.giver].name}：${q.type === 'blast' ? '炸危機' :
+      q.type === 'delivery' ? '護送貨車' : '探索霧門'} ${tail}`;
+  }).join('<br>');
+  refreshQuestMarkers();
+}
+function questProgress(type, amount = 1) {
+  for (const q of [...quests]) {
+    if (q.state !== 'active' || q.type !== type) continue;
+    q.progress += amount;
+    if (q.progress >= q.target) {
+      const giver = named[q.giver];
+      game.questsDone++;
+      giver.hearts = clamp(giver.hearts + 1, 0, 5); giver.grateful++; saveNamed(giver);
+      addCaps(q.reward);
+      toast(`🎉 委託完成！${giver.name}給你 ${q.reward} 罐蓋，心心 +1`);
+      quests[quests.indexOf(q)] = makeQuest(Math.floor(rand() * 3));
+    }
+  }
+  updateQuestHUD();
+}
+function onCrisisKilled(c) {
+  economy.happiness = clamp(economy.happiness + 1, 0, 100);
+  addCaps(1);
+  questProgress('blast');
+  for (const n of named) // 炸掉危機救到附近市民 -> 感恩
+    if (Math.hypot(n.x - c.x, n.z - c.z) < 36) {
+      n.hearts = clamp(n.hearts + 1, 0, 5); n.grateful++; saveNamed(n);
+      toast(`💗 ${n.name}被你救了，感恩心心 +1`);
+      break;
+    }
+  updateEconHUD();
+}
+function hurtNamedInBlast(x, z, radius, landed = false) {
+  for (const n of named) {
+    const d = Math.hypot(n.x - x, n.z - z);
+    if (d <= radius) {
+      n.hearts = clamp(n.hearts - 1, 0, 5); n.grudge++; saveNamed(n);
+      n.fleeT = 2.4;
+      n.fleeX = d > 0.1 ? (n.x - x) / d : 1; n.fleeZ = d > 0.1 ? (n.z - z) / d : 0;
+      toast(`😡 ${n.name}${landed ? '被危機砸傷' : '被你炸傷'}，記仇了！心心 −1`);
+    }
+  }
+}
+
+/* ---- delivery trucks: first 10 run market -> night/port ---- */
+function routeWaypoints(from, to) {
+  return [{ x: to.x, z: from.z }, { x: to.x, z: to.z }];
+}
+trucks.slice(0, 10).forEach((a, i) => {
+  a.delivery = true; a.idx = i; a.cargo = false;
+  a.destKey = i % 2 === 0 ? 'night' : 'port';
+  a.x = LANDMARKS.market.x + (i % 5 - 2) * 6;
+  a.z = LANDMARKS.market.z + 16 + Math.floor(i / 5) * 7;
+  a.heading = 0; a.state = 'load'; a.wait = i * 1.7; a.wp = []; a.wpI = 0;
+});
+function setTruckCargoColor(a) {
+  truckBox.setColorAt(a.idx, tmpColor.set(a.cargo ? 0xffb02e : a.color));
+  if (truckBox.instanceColor) truckBox.instanceColor.needsUpdate = true;
+}
+function loseCargo(a, why) {
+  if (!a.cargo) return;
+  a.cargo = false; setTruckCargoColor(a);
+  economy.stock = Math.max(0, economy.stock - 4);
+  a.state = 'return';
+  a.wp = routeWaypoints(a, { x: LANDMARKS.market.x, z: LANDMARKS.market.z + 16 });
+  a.wpI = 0;
+  toast(`🚚 ${why}波及配送貨車，貨物損失！庫存 −4`);
+  updateEconHUD();
+}
+function stepDeliveryTruck(a, dt) {
+  if (a.driven) return; // player is driving this truck (GTA mode)
+  if (a.wait > 0) { a.wait -= dt;
+    if (a.wait <= 0 && a.state === 'load') {
+      a.cargo = true; setTruckCargoColor(a);
+      a.state = 'toDest';
+      a.wp = routeWaypoints(a, LANDMARKS[a.destKey]); a.wpI = 0;
+    }
+    return;
+  }
+  const target = a.wp[a.wpI];
+  if (!target) return;
+  const dx = target.x - a.x, dz = target.z - a.z, d = Math.hypot(dx, dz);
+  const step = 15 * dt;
+  if (d < Math.max(step, 1.2)) {
+    a.x = target.x; a.z = target.z; a.wpI++;
+    if (a.wpI >= a.wp.length) {
+      if (a.state === 'toDest') {
+        a.cargo = false; setTruckCargoColor(a);
+        if (game.started && !game.settled) {
+          economy.stock = clamp(economy.stock + 6, 0, 110);
+          economy.delivered++; addCaps(2);
+          questProgress('delivery');
+          toast(`🚚 配送送達${DIST[a.destKey].name}！庫存 +6 罐蓋 +2`);
+          updateEconHUD();
+        }
+        a.destKey = a.destKey === 'night' ? 'port' : 'night';
+        a.state = 'return';
+        a.wp = routeWaypoints(a, { x: LANDMARKS.market.x, z: LANDMARKS.market.z + 16 });
+        a.wpI = 0;
+      } else { a.state = 'load'; a.wait = 1.6; }
+    }
+    return;
+  }
+  a.heading = Math.atan2(dx, dz);
+  a.x += dx / d * step; a.z += dz / d * step;
+}
+
+/* ---- 4 fog gates + exploration + secret clue ---- */
+const gates = [];
+for (const [name, x, z, ry] of [
+  ['北霧門', 0, -HALF + 8, 0], ['南霧門', 0, HALF - 8, Math.PI],
+  ['西霧門', -HALF + 8, 0, Math.PI / 2], ['東霧門', cellX(40), 0, -Math.PI / 2]]) {
+  const g = new THREE.Group();
+  const fogDisc = new THREE.Mesh(new THREE.CircleGeometry(9.5, 28),
+    new THREE.MeshBasicMaterial({ color: 0xcfe0f4, transparent: true, opacity: 0.5,
+      side: THREE.DoubleSide, depthWrite: false }));
+  fogDisc.position.y = 9.5; g.add(fogDisc);
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(10, 1.1, 8, 24, Math.PI),
+    std(0x8d9fc4, 0.6, 0.3));
+  arch.position.y = 9.5; arch.castShadow = true; g.add(arch);
+  for (const s of [-1, 1]) {
+    const pillar = new THREE.Mesh(BOX, std(0x5a6e94, 0.8));
+    pillar.scale.set(2.2, 11, 2.2); pillar.position.set(s * 10, 5.5, 0);
+    pillar.castShadow = true; g.add(pillar);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(1.15, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xbfe0ff, toneMapped: false }));
+    orb.position.set(s * 10, 12, 0); g.add(orb);
+  }
+  const label = textSprite('🌫️ ' + name, 'rgba(30,44,80,.85)', '#d8ecff', [24, 6]);
+  label.position.y = 24; g.add(label);
+  g.position.set(x, 0, z); g.rotation.y = ry;
+  scene.add(g);
+  gates.push({ name, x, z, group: g, fogDisc });
+}
+const exploreState = { seq: store.get('city_explore', 0) | 0, secret: null, pending: null };
+const secretRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffd23e,
+  transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false }));
+secretRing.rotation.x = -Math.PI / 2; secretRing.position.y = 0.9;
+secretRing.scale.setScalar(15); secretRing.visible = false; scene.add(secretRing);
+const EXPLORE_NAMES = ['霧中魚市', '倒著走的巷子', '沒人記得的車站', '罐頭山丘', '會唱歌的排水溝',
+  '影子夜市', '第七座橋', '貓腳印廣場', '失物招領城', '月亮倉庫'];
+const EXPLORE_EVENTS = ['霧裡有人推著一車閃閃發亮的罐蓋，問你要不要換。',
+  '街角坐著一隻跟焗米長得很像、但眼睛全清的貓，盯著你看。',
+  '整條街的招牌都寫著你的名字，店員假裝沒事。',
+  '地上散落著新鮮的貨箱，旁邊有腳印往霧深處去。',
+  '遠處傳來夜市的叫賣聲，賣的東西聽起來像「昨天」。'];
+function openExplore(gate) {
+  if (economy.caps < 12) {
+    toast(`🌫️ 探索${gate.name}要 12 罐蓋（現有 ${economy.caps}），先去賺罐蓋！`);
+    return;
+  }
+  addCaps(-12);
+  exploreState.seq++;
+  store.set('city_explore', exploreState.seq);
+  const name = EXPLORE_NAMES[(exploreState.seq * 7 + Math.floor(rand() * 3)) % EXPLORE_NAMES.length];
+  exploreState.pending = { gate: gate.name, seq: exploreState.seq, name };
+  document.getElementById('exploreTitle').textContent =
+    `🌫️ 第 ${exploreState.seq} 次探索：${name}`;
+  document.getElementById('exploreText').textContent =
+    pick(EXPLORE_EVENTS) + '（已花 12 罐蓋）你要撤退、交易，還是深入？';
+  document.getElementById('exploreModal').style.display = 'flex';
+  game.modalOpen = true;
+}
+document.querySelectorAll('#exploreModal [data-choice]').forEach(btn => {
+  btn.onclick = () => {
+    const choice = btn.dataset.choice;
+    document.getElementById('exploreModal').style.display = 'none';
+    game.modalOpen = false;
+    if (choice === 'retreat') { addCaps(4); toast('🏃 你撤退回來，撿回 4 罐蓋。霧門還在那裡。'); }
+    else if (choice === 'trade') {
+      if (economy.stock >= 10) { economy.stock -= 10; addCaps(17);
+        toast('🤝 交易成功：庫存 −10，罐蓋 +17！'); }
+      else { economy.stock = clamp(economy.stock + 12, 0, 110);
+        toast('🤝 對方看你缺貨，送你庫存 +12，說下次再算。'); }
+    } else if (rand() < 0.55) {
+      addCaps(24); economy.stock = clamp(economy.stock + 12, 0, 110);
+      economy.happiness = clamp(economy.happiness + 4, 0, 100);
+      toast('✨ 深入大成功！罐蓋 +24 庫存 +12 幸福 +4');
+    } else {
+      economy.happiness = clamp(economy.happiness - 5, 0, 100);
+      const gate = gates.find(g => g.name === exploreState.pending.gate) || gates[0];
+      const c = spawnCrisis(gate.x * 0.92, gate.z * 0.92);
+      c.di = 'port';
+      toast('😱 深入驚動了霧裡的東西，危機跟著你回來了！幸福 −5');
+    }
+    // secret clue: every 3rd exploration (or lucky) points at a landmark
+    if (exploreState.seq % 3 === 0 || rand() < 0.25) {
+      const key = pick(['market', 'night', 'port']);
+      exploreState.secret = { key, x: LANDMARKS[key].x, z: LANDMARKS[key].z, claimed: false };
+      secretRing.position.x = LANDMARKS[key].x; secretRing.position.z = LANDMARKS[key].z;
+      secretRing.visible = true;
+      setTimeout(() => toast(`🔎 秘密線索：${DIST[key].name}地標下埋了東西，輕點那裡領 +15 罐蓋！`), 600);
+    }
+    exploreState.pending = null;
+    questProgress('explore');
+    updateEconHUD();
+  };
+});
+
+/* ---- tap routing: citizen > gate > secret/landmark ---- */
+const _proj = new THREE.Vector3();
+function screenDist(cx, cy, x, y, z) {
+  _proj.set(x, y, z).project(camera);
+  if (_proj.z > 1) return 1e9;
+  return Math.hypot((_proj.x * 0.5 + 0.5) * window.innerWidth - cx,
+                    (-_proj.y * 0.5 + 0.5) * window.innerHeight - cy);
+}
+function tapTargetAt(cx, cy, suppressOnly = false) {
+  let best = null, bestD = 52;
+  for (const n of named) {
+    const d = screenDist(cx, cy, n.x, 2.6, n.z);
+    if (d < bestD) { bestD = d; best = { kind: 'citizen', citizen: n }; }
+  }
+  if (best) return best;
+  bestD = 62;
+  for (const g of gates) {
+    const d = screenDist(cx, cy, g.x, 10, g.z);
+    if (d < bestD) { bestD = d; best = { kind: 'gate', gate: g }; }
+  }
+  return best;
+}
+function handleTap(cx, cy) {
+  if (!game.started || game.modalOpen) return false;
+  const target = tapTargetAt(cx, cy);
+  if (target && target.kind === 'citizen') { openCitizenCard(target.citizen); return true; }
+  if (target && target.kind === 'gate') { openExplore(target.gate); return true; }
+  const p = groundPoint(cx, cy);
+  if (!p) return false;
+  const s = exploreState.secret;
+  if (s && !s.claimed && Math.hypot(p.x - s.x, p.z - s.z) < 34) {
+    s.claimed = true; secretRing.visible = false; addCaps(15);
+    burst(s.x, 6, s.z, 0xffd23e, 60, 24);
+    toast('🎁 挖到秘密寶藏！罐蓋 +15');
+    return true;
+  }
+  for (const key of ['market', 'night', 'port']) {
+    const c = LANDMARKS[key];
+    if (Math.hypot(p.x - c.x, p.z - c.z) < 32) { boostDistrict(key); return true; }
+  }
+  return false;
+}
+
+/* ---- citizen ID card ---- */
+let currentCitizen = null;
+function openCitizenCard(n) {
+  currentCitizen = n;
+  const img = document.getElementById('citImg');
+  img.onerror = () => { img.onerror = null;
+    img.src = `../citizens/expr-${String(n.idx).padStart(2, '0')}.png`; };
+  img.src = `../citizens/portrait-${String(n.idx).padStart(2, '0')}.jpg`;
+  document.getElementById('citName').textContent = `${n.name} · 市民證`;
+  document.getElementById('citHearts').textContent =
+    '💗'.repeat(n.hearts) + '🖤'.repeat(5 - n.hearts);
+  document.getElementById('citInfo').textContent =
+    `🏠 住${n.home} · 💼 在${n.job}工作。${PERSONA_LINE[n.persona] || ''}`;
+  document.getElementById('citMemory').textContent =
+    n.grudge > n.grateful ? `😡 他記得你炸傷過他 ${n.grudge} 次，感恩 ${n.grateful} 次。`
+    : n.grateful > 0 ? `💗 他記得你的好 ${n.grateful} 次，記仇 ${n.grudge} 次。`
+    : '他還不太認識你。救他、幫他完成委託，心心會變多。';
+  const q = quests.find(q => q.giver === n.idx);
+  document.getElementById('citQuest').textContent = q
+    ? (q.state === 'available' ? `📣 委託：${q.text}（獎勵 ${q.reward} 罐蓋）`
+       : `🔄 委託進行中：${q.progress}/${q.target}`) : '';
+  document.getElementById('citAccept').style.display =
+    q && q.state === 'available' ? '' : 'none';
+  document.getElementById('citCard').style.display = 'flex';
+  game.modalOpen = true;
+}
+document.getElementById('citClose').onclick = () => {
+  document.getElementById('citCard').style.display = 'none'; game.modalOpen = false;
+};
+document.getElementById('citAccept').onclick = () => {
+  const q = quests.find(q => q.giver === currentCitizen.idx && q.state === 'available');
+  if (q) { q.state = 'active'; toast(`📣 接下${currentCitizen.name}的委託！`); updateQuestHUD(); }
+  document.getElementById('citCard').style.display = 'none'; game.modalOpen = false;
+};
+
+/* ---- first-person Jumi eyes ---- */
+const fp = { active: false, yaw: 0, pitch: 0.02, roll: 0,
+  pos: new THREE.Vector3(cellX(21.5), 1.2, cellZ(21.5) + 24),
+  walkTarget: null, walkHold: false, walkPhase: 0, moving: false };
+function toggleFP(force) {
+  fp.active = force !== undefined ? !!force : !fp.active;
+  document.body.classList.toggle('fp', fp.active);
+  document.getElementById('fpBtn').textContent = fp.active ? '🐈 第三人稱' : '🐱 焗米眼睛';
+  cancelCharge();
+  if (fp.active) {
+    if (player.vehicle) exitVehicle();
+    setMode('player');
+    fp.pos.set(player.x, 1.2, player.z);
+    fp.yaw = Math.atan2(-Math.sin(player.heading), -Math.cos(player.heading));
+    fp.pitch = 0.02; fp.walkTarget = null;
+    toast('🐱 焗米眼睛：🕹️走 · 拖曳環視 · 💥按住朝視線炸');
+  } else {
+    player.x = fp.pos.x; player.z = fp.pos.z;
+    player.camYaw = fp.yaw;
+    player.heading = fp.yaw + Math.PI;
+    toast('🐈 第三人稱跟隨焗米。');
+  }
+  return fp.active;
+}
+document.getElementById('fpBtn').onclick = () => toggleFP();
+const fpWalkBtn = document.getElementById('fpWalk');
+fpWalkBtn.addEventListener('pointerdown', e => { e.preventDefault(); fp.walkHold = true; });
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel'])
+  fpWalkBtn.addEventListener(ev, () => fp.walkHold = false);
+function fpSightPoint() {
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  let p;
+  if (dir.y < -0.03) {
+    const t = clamp(-camera.position.y / dir.y, 10, 110);
+    p = camera.position.clone().addScaledVector(dir, t);
+  } else {
+    const flat = new THREE.Vector3(dir.x, 0, dir.z).normalize();
+    p = camera.position.clone().addScaledVector(flat, 64);
+  }
+  p.y = 0;
+  p.x = clamp(p.x, -HALF - 20, HALF + 60); p.z = clamp(p.z, -HALF - 20, HALF + 20);
+  return p;
+}
+const pawL = document.getElementById('pawL'), pawR = document.getElementById('pawR');
+const fpOverlay = document.getElementById('fpOverlay');
+function updateFP(dt) {
+  if (!fp.active) return;
+  // movement comes from the joystick/player system (updatePlayer syncs fp.pos);
+  // tap-to-walk target steers the player here
+  if (fp.walkTarget && joystick.mag < 0.12) {
+    const dx = fp.walkTarget.x - player.x, dz = fp.walkTarget.z - player.z;
+    if (Math.hypot(dx, dz) < 2.2) fp.walkTarget = null;
+    else {
+      const d = Math.hypot(dx, dz), sp = 15 * dt;
+      player.x += dx / d * sp; player.z += dz / d * sp;
+      player.heading = Math.atan2(dx, dz);
+      fp.pos.set(player.x, 1.2, player.z);
+    }
+  }
+  fp.moving = player.moving || !!fp.walkTarget;
+  if (fp.moving) fp.walkPhase += dt * (player.running ? 12 : 9);
+  const bob = fp.moving ? Math.abs(Math.sin(fp.walkPhase)) * 0.16 : Math.sin(perfNow() * 1.6) * 0.03;
+  fp.roll = 0.032 + (fp.moving ? Math.sin(fp.walkPhase) * 0.038 : Math.sin(perfNow() * 0.7) * 0.012);
+  camera.position.set(fp.pos.x, 1.2 + bob, fp.pos.z);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.set(fp.pitch, fp.yaw, fp.roll);
+  const stepL = fp.moving ? Math.max(0, Math.sin(fp.walkPhase)) : 0;
+  const stepR = fp.moving ? Math.max(0, Math.sin(fp.walkPhase + Math.PI)) : 0;
+  pawL.style.transform = `translateY(${-stepL * 34}px) rotate(${-4 - stepL * 7}deg)`;
+  pawR.style.transform = `translateY(${-stepR * 34}px) rotate(${4 + stepR * 7}deg)`;
+  fpOverlay.style.transform = `rotate(${fp.roll * 0.35}rad) scale(1.04)`;
+}
+
+/* ---- postcard start / 120s shift settle / reset ---- */
+function startGame() {
+  if (game.started && !game.settled) return;
+  game.started = true;
+  document.body.classList.add('started');
+  document.getElementById('postcard').style.display = 'none';
+  setMode('player'); // GTA third-person is the default main view
+  player.camYaw = 0; player.camPitch = 0.72;
+  game.spawnT = 2.2;
+  toast('📣 ' + quests[0].text);
+  updateQuestHUD(); updateEconHUD(); updateHUD();
+}
+document.getElementById('startBtn').onclick = startGame;
+function settleShift(win) {
+  if (game.settled) return;
+  game.settled = true; game.over = true; cancelCharge();
+  const e = economy;
+  document.getElementById('settleTitle').textContent = win
+    ? '🎉 班次守住了！貓城還站著' : '😿 班次結束，貓城被砸得有點慘';
+  document.getElementById('settleStats').innerHTML =
+    `分數 ${game.score} · 炸掉危機 ${game.killed} · 落地 ${game.landed}<br>` +
+    `😊 幸福 ${Math.round(e.happiness)} · 📦 庫存 ${Math.round(e.stock)} · 🥫 罐蓋 ${e.caps}<br>` +
+    `🏭 生產 ${Math.round(e.produced)} · 🍜 消費 ${Math.round(e.consumed)}<br>` +
+    `🚚 配送送達 ${e.delivered} · 🚢 出口 ${e.exported} · 📣 委託完成 ${game.questsDone}`;
+  const speaker = named[Math.floor(rand() * named.length)];
+  document.getElementById('settleQuote').textContent = win
+    ? `${speaker.name}說：「焗米老闆今天有在顧城，我心心都給你了。」`
+    : `${speaker.name}說：「下次危機掉下來，記得先看我們這邊啦……」`;
+  document.getElementById('settle').style.display = 'flex';
+}
+function resetShift() {
+  Object.assign(game, { score: 0, hearts: 5, combo: 0, best: 0, killed: 0, landed: 0,
+    over: false, elapsed: 0, spawnT: 2.6, started: true, timeLeft: 120,
+    settled: false, questsDone: 0, modalOpen: false });
+  Object.assign(economy, { happiness: 72, stock: 60, produced: 0, consumed: 0,
+    delivered: 0, exported: 0, boost: { market: 0, night: 0, port: 0 },
+    districtDamage: {}, exportAcc: 0 }); // caps persist (city_caps)
+  for (const c of [...crises]) removeCrisis(c);
+  quests = [makeQuest(0, 0), makeQuest(1, 3), makeQuest(2, 8)];
+  exploreState.secret = null; secretRing.visible = false;
+  if (player.vehicle) exitVehicle();
+  if (fp.active) toggleFP(false);
+  setMode('player');
+  player.x = cellX(21.5); player.z = cellZ(21.5) + 24;
+  player.heading = Math.PI; player.camYaw = 0; player.camPitch = 0.72;
+  document.getElementById('settle').style.display = 'none';
+  document.getElementById('over').style.display = 'none';
+  document.getElementById('postcard').style.display = 'none';
+  toast('📣 新班次開始！' + quests[0].text);
+  updateHUD(); updateEconHUD(); updateQuestHUD();
+}
+document.getElementById('settleAgain').onclick = resetShift;
+updateEconHUD(); updateQuestHUD();
+
+/* ================= GTA controls: third-person Jumi (default),
+   joystick walk/run, drag camera, interact, drive truck/bike ======= */
+const player = { mode: 'player', x: cellX(21.5), z: cellZ(21.5) + 24,
+  heading: Math.PI, speed: 0, moving: false, running: false,
+  camYaw: 0, camPitch: 0.72, walkPhase: 0, vehicle: null };
+const joystick = { active: false, x: 0, y: 0, mag: 0, running: false, pointerId: null };
+const vehicle = { current: null, kind: null, speed: 0 }; // QA-facing summary
+
+// procedural orange-white cat body (real photo only on the postcard)
+const catGroup = new THREE.Group();
+const catParts = {};
+{
+  const orange = new THREE.MeshStandardMaterial({ color: 0xf2994a, roughness: 0.92, emissive: 0x5a2c08, emissiveIntensity: 0.5 }),
+        white = new THREE.MeshStandardMaterial({ color: 0xfff4e2, roughness: 0.92, emissive: 0x554a3a, emissiveIntensity: 0.35 }),
+        darkOrange = std(0xd97a2e, 0.92), pink = std(0xff9db0, 0.8);
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.95, 1.7, 4, 12), orange);
+  body.rotation.x = Math.PI / 2; body.position.y = 1.55; body.castShadow = true;
+  catGroup.add(body);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.82, 12, 10), white);
+  belly.scale.set(0.9, 0.78, 1.5); belly.position.set(0, 1.18, 0.25); catGroup.add(belly);
+  for (let k = 0; k < 3; k++) { // back stripes
+    const stripe = new THREE.Mesh(BOX, darkOrange);
+    stripe.scale.set(1.5, 0.22, 0.34);
+    stripe.position.set(0, 2.32 - Math.abs(k - 1) * 0.14, -0.55 + k * 0.62);
+    catGroup.add(stripe);
+  }
+  const headG = new THREE.Group(); headG.position.set(0, 2.35, 1.85);
+  headG.rotation.z = 0.17; // 歪頭, always
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.92, 16, 12), orange);
+  head.castShadow = true; headG.add(head);
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.52, 12, 10), white);
+  muzzle.scale.set(1.05, 0.72, 0.8); muzzle.position.set(0, -0.3, 0.68); headG.add(muzzle);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.22, 3), pink);
+  nose.rotation.x = Math.PI / 2; nose.position.set(0, -0.12, 1.08); headG.add(nose);
+  // foggy eyes: left much foggier than right, never "fixed"
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8),
+    new THREE.MeshStandardMaterial({ color: 0xdcecf4, roughness: 0.25,
+      transparent: true, opacity: 0.96, emissive: 0x9fc4d8, emissiveIntensity: 0.55 }));
+  eyeL.position.set(-0.36, 0.22, 0.8); headG.add(eyeL);
+  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8),
+    new THREE.MeshStandardMaterial({ color: 0x7ab8c9, roughness: 0.3,
+      transparent: true, opacity: 0.9, emissive: 0x4a7a8e, emissiveIntensity: 0.3 }));
+  eyeR.position.set(0.36, 0.22, 0.8); headG.add(eyeR);
+  const fogPatch = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6),
+    new THREE.MeshBasicMaterial({ color: 0xf2f8fc, transparent: true, opacity: 0.95 }));
+  fogPatch.position.set(0.36, 0.3, 0.96); headG.add(fogPatch); // smaller fog on right
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.95, 4), orange);
+    ear.position.set(s * 0.55, 0.92, 0); ear.rotation.y = Math.PI / 4;
+    ear.rotation.z = -s * 0.16; ear.castShadow = true; headG.add(ear);
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.55, 4), pink);
+    inner.position.set(s * 0.53, 0.86, 0.2); inner.rotation.y = Math.PI / 4;
+    inner.rotation.z = -s * 0.16; headG.add(inner);
+    for (let w = 0; w < 3; w++) { // whiskers
+      const whisker = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.25, 4),
+        new THREE.MeshBasicMaterial({ color: 0xfffaf0 }));
+      whisker.position.set(s * 0.95, -0.22 + w * 0.14, 0.78);
+      whisker.rotation.z = Math.PI / 2 + s * (0.12 - w * 0.13);
+      whisker.rotation.y = -s * 0.35;
+      headG.add(whisker);
+    }
+  }
+  catGroup.add(headG); catParts.head = headG;
+  catParts.legs = [];
+  for (const [lx, lz] of [[-0.55, 1.05], [0.55, 1.05], [-0.55, -1.05], [0.55, -1.05]]) {
+    const leg = new THREE.Group(); leg.position.set(lx, 1.25, lz);
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.75, 3, 8), orange);
+    upper.position.y = -0.55; upper.castShadow = true; leg.add(upper);
+    const paw = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), white);
+    paw.scale.set(1, 0.62, 1.25); paw.position.set(0, -1.12, 0.1); leg.add(paw);
+    catGroup.add(leg); catParts.legs.push(leg);
+  }
+  catParts.tail = [];
+  let tailParent = catGroup, tx = 0, ty = 1.9, tz = -1.75;
+  for (let k = 0; k < 4; k++) {
+    const seg = new THREE.Group(); seg.position.set(tx, ty, tz);
+    const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.27 - k * 0.03, 0.62, 3, 8),
+      k === 3 ? white : orange);
+    mesh.position.set(0, 0.42, -0.16); mesh.rotation.x = 0.5; seg.add(mesh);
+    tailParent.add(seg); catParts.tail.push(seg);
+    tailParent = seg; tx = 0; ty = 0.78; tz = -0.34;
+  }
+  catGroup.scale.setScalar(1.32);
+  catGroup.position.set(player.x, 0, player.z);
+  catGroup.rotation.y = player.heading;
+  scene.add(catGroup);
+}
+
+/* bikes parked around the city (rideable) */
+const bikes = [];
+function makeBike(x, z, heading, color) {
+  const g = new THREE.Group();
+  const frameMat = std(color, 0.55, 0.35), tyreMat = std(0x22242e, 0.9);
+  for (const s of [-1, 1]) {
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.13, 8, 20), tyreMat);
+    wheel.position.set(0, 0.85, s * 1.25); wheel.castShadow = true; g.add(wheel);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 8), frameMat);
+    hub.rotation.z = Math.PI / 2; hub.position.copy(wheel.position); g.add(hub);
+  }
+  const bar = (x1, y1, z1, x2, y2, z2, r = 0.09) => {
+    const a = new THREE.Vector3(x1, y1, z1), b = new THREE.Vector3(x2, y2, z2);
+    const len = a.distanceTo(b);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), frameMat);
+    m.position.copy(a).lerp(b, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
+    g.add(m);
+  };
+  bar(0, 0.85, -1.25, 0, 1.95, -0.25); bar(0, 1.95, -0.25, 0, 1.05, 0.35);
+  bar(0, 1.05, 0.35, 0, 0.85, -1.25); bar(0, 1.05, 0.35, 0, 2.05, 1.05);
+  bar(0, 2.05, 1.05, 0, 0.85, 1.25);
+  const seat = new THREE.Mesh(BOX, std(0x4a3220, 0.9));
+  seat.scale.set(0.55, 0.16, 0.95); seat.position.set(0, 2.05, -0.3); g.add(seat);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.25, 6), frameMat);
+  handle.rotation.z = Math.PI / 2; handle.position.set(0, 2.2, 1.05); g.add(handle);
+  const basket = new THREE.Mesh(BOX, std(0xc98a4a, 0.9));
+  basket.scale.set(0.95, 0.65, 0.7); basket.position.set(0, 1.75, 1.55); g.add(basket);
+  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffd23e, toneMapped: false }));
+  bell.position.set(0.4, 2.32, 1.05); g.add(bell);
+  g.position.set(x, 0, z); g.rotation.y = heading;
+  scene.add(g);
+  const bike = { kind: 'bike', x, z, heading, speed: 0, group: g, label: '🚲 腳踏車' };
+  bikes.push(bike); return bike;
+}
+makeBike(cellX(21.5) + 13, cellZ(21.5) + 30, 0.4, 0xff5a3c);
+makeBike(LANDMARKS.market.x + 14, LANDMARKS.market.z + 8, 1.2, 0x2ec4a6);
+makeBike(LANDMARKS.night.x - 14, LANDMARKS.night.z + 6, -0.7, 0xffd23e);
+makeBike(centerXZ('station').x + 16, centerXZ('station').z + 16, 2.4, 0x4ac9e0);
+
+/* joystick (left thumb): walk, push to rim = run */
+const joyEl = document.getElementById('joy'), joyKnob = document.getElementById('joyKnob');
+function joySet(cx, cy) {
+  const r = joyEl.getBoundingClientRect();
+  let dx = (cx - (r.left + r.width / 2)) / (r.width / 2);
+  let dy = (cy - (r.top + r.height / 2)) / (r.height / 2);
+  const mag = Math.hypot(dx, dy);
+  if (mag > 1) { dx /= mag; dy /= mag; }
+  joystick.x = dx; joystick.y = dy;
+  joystick.mag = Math.min(mag, 1);
+  joystick.running = joystick.mag > 0.86;
+  joyKnob.style.transform =
+    `translate(calc(-50% + ${dx * 34}px), calc(-50% + ${dy * 34}px))`;
+  joyKnob.textContent = joystick.running ? '💨' : '🐾';
+}
+function joyReset() {
+  joystick.active = false; joystick.x = joystick.y = joystick.mag = 0;
+  joystick.running = false; joystick.pointerId = null;
+  joyKnob.style.transform = 'translate(-50%,-50%)'; joyKnob.textContent = '🐾';
+}
+joyEl.addEventListener('pointerdown', e => {
+  e.preventDefault(); joyEl.setPointerCapture(e.pointerId);
+  joystick.active = true; joystick.pointerId = e.pointerId; joySet(e.clientX, e.clientY);
+});
+joyEl.addEventListener('pointermove', e => {
+  if (joystick.active && e.pointerId === joystick.pointerId) joySet(e.clientX, e.clientY);
+});
+for (const ev of ['pointerup', 'pointercancel'])
+  joyEl.addEventListener(ev, e => { if (e.pointerId === joystick.pointerId) joyReset(); });
+
+/* interact scan + button */
+let interactTarget = null, interactT = 0;
+const interactBtn = document.getElementById('interactBtn');
+function scanInteract() {
+  const px = player.vehicle ? player.vehicle.x : player.x;
+  const pz = player.vehicle ? player.vehicle.z : player.z;
+  if (player.vehicle) return { kind: 'exit', label: '🚪 下車' };
+  let best = null, bestD = 20;
+  for (const n of named) { const d = Math.hypot(n.x - px, n.z - pz);
+    if (d < bestD) { bestD = d; best = { kind: 'citizen', citizen: n, label: `💬 ${n.name}` }; } }
+  for (const b of bikes) { const d = Math.hypot(b.x - px, b.z - pz);
+    if (d < 13 && d < bestD + 8) { best = { kind: 'vehicle', vehicle: b, label: '🚲 上車' }; bestD = d; } }
+  for (const a of trucks) if (a.delivery) {
+    const d = Math.hypot(a.x - px, a.z - pz);
+    if (d < 17 && d < bestD + 8) {
+      best = { kind: 'vehicle', vehicle: a, label: '🚚 上貨車' }; bestD = d; } }
+  if (!best) for (const g of gates) { const d = Math.hypot(g.x - px, g.z - pz);
+    if (d < 34) best = { kind: 'gate', gate: g, label: '🌫️ 霧門' }; }
+  if (!best) for (const key of ['market', 'night', 'port']) {
+    const c = LANDMARKS[key];
+    if (Math.hypot(c.x - px, c.z - pz) < 38)
+      best = { kind: 'landmark', key, label: `⚡ ${DIST[key].name.replace('區', '')}加速` };
+  }
+  const s = exploreState.secret;
+  if (s && !s.claimed && Math.hypot(s.x - px, s.z - pz) < 38)
+    best = { kind: 'secret', label: '🎁 挖寶' };
+  return best;
+}
+function enterVehicle(v) {
+  player.vehicle = v; vehicle.current = v;
+  vehicle.kind = v.kind || 'truck'; vehicle.speed = 0;
+  if (v.delivery) { v.driven = true; v.speed = 0; }
+  else v.speed = 0;
+  toast(v.delivery ? '🚚 你開上配送貨車！搖桿油門/轉向，🐾下車' : '🚲 騎上腳踏車！推滿搖桿衝刺');
+}
+function exitVehicle() {
+  const v = player.vehicle;
+  if (!v) return;
+  if (v.delivery) { v.driven = false; v.state = v.cargo ? 'toDest' : 'return';
+    v.wp = routeWaypoints(v, v.cargo ? LANDMARKS[v.destKey]
+      : { x: LANDMARKS.market.x, z: LANDMARKS.market.z + 16 }); v.wpI = 0; }
+  player.x = clamp(v.x + Math.cos(v.heading || 0) * 6, -HALF + 4, HALF + 30);
+  player.z = clamp(v.z - Math.sin(v.heading || 0) * 6, -HALF + 4, HALF - 4);
+  player.vehicle = null; vehicle.current = null; vehicle.kind = null; vehicle.speed = 0;
+  catGroup.visible = true;
+  toast('🐾 下車，繼續用四隻腳跑。');
+}
+interactBtn.onclick = () => {
+  const t = scanInteract() || interactTarget; // always fresh, never a stale label target
+  if (!t) return;
+  if (t.kind === 'citizen') openCitizenCard(t.citizen);
+  else if (t.kind === 'gate') openExplore(t.gate);
+  else if (t.kind === 'landmark') boostDistrict(t.key);
+  else if (t.kind === 'secret') handleTap(window.innerWidth / 2, window.innerHeight / 2) ||
+    (() => { const s = exploreState.secret; s.claimed = true; secretRing.visible = false;
+      addCaps(15); toast('🎁 挖到秘密寶藏！罐蓋 +15'); })();
+  else if (t.kind === 'vehicle') enterVehicle(t.vehicle);
+  else if (t.kind === 'exit') exitVehicle();
+};
+
+/* blast button: hold to charge, release toward facing point */
+const blastBtn = document.getElementById('blastBtn');
+function facingBlastPoint() {
+  if (fp.active) return fpSightPoint();
+  const v = player.vehicle;
+  const bx = v ? v.x : player.x, bz = v ? v.z : player.z;
+  const h = v ? (v.heading || 0) : player.heading;
+  return new THREE.Vector3(
+    clamp(bx + Math.sin(h) * 36, -HALF - 20, HALF + 60), 0,
+    clamp(bz + Math.cos(h) * 36, -HALF - 20, HALF + 20));
+}
+blastBtn.addEventListener('pointerdown', e => {
+  e.preventDefault(); blastBtn.setPointerCapture(e.pointerId);
+  if (game.started && !game.modalOpen && !game.settled)
+    startCharge(facingBlastPoint());
+});
+for (const ev of ['pointerup', 'pointercancel'])
+  blastBtn.addEventListener(ev, () => { if (charge.active) detonate(); });
+
+function setMode(mode) {
+  player.mode = mode;
+  document.body.classList.toggle('mode-sky', mode === 'sky');
+  document.body.classList.toggle('mode-player', mode === 'player');
+  document.getElementById('skyBtn').textContent = mode === 'sky' ? '🐱 跟隨' : '🏙️ 天空';
+  cancelCharge();
+}
+document.getElementById('skyBtn').onclick = () => {
+  if (fp.active) toggleFP(false);
+  setMode(player.mode === 'sky' ? 'player' : 'sky');
+  if (player.mode === 'sky') jumpTo(player.x, player.z, 320);
+};
+setMode('player');
+
+function angleLerp(a, b, t) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+function updatePlayer(dt, t) {
+  const v = player.vehicle;
+  const joyF = -joystick.y, joyS = joystick.x;
+  if (v && game.started && !game.modalOpen) {
+    // driving: joystick Y = throttle, X = steering
+    const isTruck = !!v.delivery;
+    const accel = isTruck ? 26 : 34, maxSpeed = isTruck ? 34 : 40;
+    v.speed = clamp((v.speed || 0) + joyF * accel * dt, -12, maxSpeed);
+    if (Math.abs(joyF) < 0.08) v.speed *= Math.pow(0.25, dt); // coast to stop
+    const steer = joyS * clamp(Math.abs(v.speed) / 14, 0, 1) * (isTruck ? 1.15 : 1.9);
+    v.heading = (v.heading || 0) - steer * dt * Math.sign(v.speed || 1);
+    v.x = clamp(v.x + Math.sin(v.heading) * v.speed * dt, -HALF + 6, HALF + 30);
+    v.z = clamp(v.z + Math.cos(v.heading) * v.speed * dt, -HALF + 6, HALF - 6);
+    vehicle.speed = v.speed;
+    player.x = v.x; player.z = v.z; player.heading = v.heading;
+    player.moving = Math.abs(v.speed) > 1; player.running = Math.abs(v.speed) > 26;
+    if (v.group) { v.group.position.set(v.x, 0, v.z); v.group.rotation.y = v.heading; }
+    if (isTruck && v.cargo && game.started && !game.settled) {
+      const dest = LANDMARKS[v.destKey];
+      if (Math.hypot(v.x - dest.x, v.z - dest.z) < 24) {
+        v.cargo = false; setTruckCargoColor(v);
+        economy.stock = clamp(economy.stock + 6, 0, 110);
+        economy.delivered++; addCaps(2); questProgress('delivery');
+        toast(`🚚 你親自把貨送到${DIST[v.destKey].name}！庫存 +6 罐蓋 +2`);
+        v.destKey = v.destKey === 'night' ? 'port' : 'night';
+        updateEconHUD();
+      }
+    }
+    catGroup.visible = !isTruck; // on the bike you see Jumi; in the truck cab, hidden
+    if (!isTruck) {
+      catGroup.position.set(v.x, 1.55, v.z);
+      catGroup.rotation.y = v.heading;
+      catParts.legs.forEach((leg, i) =>
+        leg.rotation.x = Math.sin(t * 11 + (i % 2) * Math.PI) * 0.55);
+    }
+  } else if (game.started && !game.modalOpen && player.mode !== 'sky') {
+    // on foot (also drives FP walking via joystick)
+    let mx = 0, mz = 0;
+    const baseYaw = fp.active ? fp.yaw : player.camYaw;
+    const fwdX = -Math.sin(baseYaw), fwdZ = -Math.cos(baseYaw);
+    const rightX = -fwdZ, rightZ = fwdX;
+    mx = fwdX * joyF + rightX * joyS;
+    mz = fwdZ * joyF + rightZ * joyS;
+    if (keys.has('w') || keys.has('arrowup')) { mx += fwdX; mz += fwdZ; }
+    if (keys.has('s') || keys.has('arrowdown')) { mx -= fwdX; mz -= fwdZ; }
+    if (keys.has('a') || keys.has('arrowleft')) { mx -= rightX; mz -= rightZ; }
+    if (keys.has('d') || keys.has('arrowright')) { mx += rightX; mz += rightZ; }
+    const mag = Math.hypot(mx, mz);
+    player.moving = mag > 0.12;
+    player.running = joystick.running || keys.has('shift');
+    if (player.moving) {
+      mx /= Math.max(mag, 1); mz /= Math.max(mag, 1);
+      const speed = (player.running ? 23 : 11.5) * clamp(mag, 0.35, 1);
+      player.speed = speed;
+      player.x = clamp(player.x + mx * speed * dt, -HALF + 4, HALF + 34);
+      player.z = clamp(player.z + mz * speed * dt, -HALF + 4, HALF - 4);
+      player.heading = angleLerp(player.heading, Math.atan2(mx, mz), 1 - Math.pow(0.0001, dt));
+      player.walkPhase += dt * (player.running ? 13 : 9);
+    } else player.speed = 0;
+    catGroup.visible = !fp.active;
+    const bob = player.moving ? Math.abs(Math.sin(player.walkPhase)) * 0.22
+                              : Math.sin(t * 1.8) * 0.04;
+    catGroup.position.set(player.x, bob, player.z);
+    catGroup.rotation.y = player.heading;
+    catParts.legs.forEach((leg, i) => {
+      const phase = (i === 0 || i === 3) ? 0 : Math.PI; // diagonal gait
+      leg.rotation.x = player.moving
+        ? Math.sin(player.walkPhase + phase) * (player.running ? 0.85 : 0.55) : 0;
+    });
+    catParts.head.rotation.z = 0.17 + Math.sin(t * 1.3) * 0.05
+      + (player.moving ? Math.sin(player.walkPhase) * 0.04 : 0);
+    catParts.tail.forEach((seg, i) =>
+      seg.rotation.z = Math.sin(t * 2.6 - i * 0.7) * 0.28);
+    if (fp.active) { fp.pos.set(player.x, 1.2, player.z); }
+  } else {
+    catGroup.visible = !fp.active && !player.vehicle;
+    catGroup.position.set(player.x, Math.sin(t * 1.8) * 0.04, player.z);
+    catGroup.rotation.y = player.heading;
+    catParts.tail.forEach((seg, i) => seg.rotation.z = Math.sin(t * 2.6 - i * 0.7) * 0.28);
+  }
+  // third-person follow camera (default main view after start)
+  if (game.started && player.mode === 'player' && !fp.active) {
+    const dist = player.vehicle ? (player.vehicle.delivery ? 38 : 27) : 20;
+    const cp = Math.cos(player.camPitch), sp = Math.sin(player.camPitch);
+    camera.position.set(
+      player.x + Math.sin(player.camYaw) * cp * dist,
+      3.2 + sp * dist,
+      player.z + Math.cos(player.camYaw) * cp * dist);
+    camera.lookAt(player.x, 3.4, player.z);
+  }
+  // interact button label refresh (real-time cadence, not capped game dt)
+  if (t - interactT > 0.3) {
+    interactT = t;
+    interactTarget = game.started && !game.modalOpen ? scanInteract() : null;
+    interactBtn.style.display = interactTarget ? 'block' : 'none';
+    if (interactTarget) interactBtn.textContent = interactTarget.label;
+  }
+}
 
 /* ================= resize ================= */
 function onResize() {
@@ -1384,16 +2514,21 @@ function animate() {
     if (camTween.t >= 1) camTween = null;
   }
   const fly = orbit.dist * 0.55 * dt;
-  if (keys.has('w') || keys.has('arrowup')) panBy(0, fly / (orbit.dist * 0.0016));
-  if (keys.has('s') || keys.has('arrowdown')) panBy(0, -fly / (orbit.dist * 0.0016));
-  if (keys.has('a') || keys.has('arrowleft')) panBy(fly / (orbit.dist * 0.0016), 0);
-  if (keys.has('d') || keys.has('arrowright')) panBy(-fly / (orbit.dist * 0.0016), 0);
-  if (keys.has('q')) orbit.dist = clamp(orbit.dist * (1 - dt * 0.9), 30, 820);
-  if (keys.has('e')) orbit.dist = clamp(orbit.dist * (1 + dt * 0.9), 30, 820);
-  if (!interacted) orbit.az += dt * 0.03;
+  if (!fp.active) {
+    if (keys.has('w') || keys.has('arrowup')) panBy(0, fly / (orbit.dist * 0.0016));
+    if (keys.has('s') || keys.has('arrowdown')) panBy(0, -fly / (orbit.dist * 0.0016));
+    if (keys.has('a') || keys.has('arrowleft')) panBy(fly / (orbit.dist * 0.0016), 0);
+    if (keys.has('d') || keys.has('arrowright')) panBy(-fly / (orbit.dist * 0.0016), 0);
+    if (keys.has('q')) orbit.dist = clamp(orbit.dist * (1 - dt * 0.9), 30, 820);
+    if (keys.has('e')) orbit.dist = clamp(orbit.dist * (1 + dt * 0.9), 30, 820);
+  }
+  if (!game.started) orbit.az += dt * 0.045; // living postcard: slow orbit, citizens live
+  else if (!interacted && !fp.active) orbit.az += dt * 0.03;
   const labelW = clamp(orbit.dist * 0.15, 30, 98);
   for (const sp of labelSprites) sp.scale.set(labelW, labelW * 0.281, 1);
   applyCamera();
+  updatePlayer(dt, t); // GTA follow camera / driving / cat gait
+  updateFP(dt); // overrides camera when in Jumi-eyes mode
   if (shake > 0.003) {
     camera.position.x += rr(-shake, shake); camera.position.y += rr(-shake, shake) * 0.6;
     shake *= Math.pow(0.02, dt);
@@ -1406,11 +2541,18 @@ function animate() {
       sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 10; sc.far = 1100;
       sc.updateProjectionMatrix();
     }
-    sun.position.copy(orbit.target).addScaledVector(sun.userData.dir, 520);
-    sun.target.position.copy(orbit.target);
+    const focus = fp.active ? fp.pos
+      : (game.started && player.mode === 'player')
+        ? _v.set(player.x, 0, player.z) : orbit.target;
+    sun.position.copy(focus).addScaledVector(sun.userData.dir, 520);
+    sun.target.position.copy(focus);
   }
 
   updateAgents(dt, t);
+  updateNamed(dt, t);
+  tickEconomy(dt);
+  for (const g of gates) g.fogDisc.material.opacity = 0.42 + Math.sin(t * 1.7 + g.x) * 0.14;
+  if (secretRing.visible) secretRing.scale.setScalar(15 * (1 + Math.sin(t * 5) * 0.12));
   updateParticles(dt);
   for (const fx of fxRings) if (fx.t < 1) {
     fx.t = Math.min(fx.t + dt * 2.4, 1);
@@ -1425,12 +2567,17 @@ function animate() {
     s.m.visible = s.t < 1;
   }
 
-  // charging: press held still for 160ms starts the charge
-  if (press && !press.charging && now - press.t0 > 0.16) {
-    const p = groundPoint(press.x, press.y);
+  // charging: press held still starts the charge (FP: longer, tap = walk-to;
+  // citizen/gate taps are noCharge so they never conflict)
+  if (press && !press.charging && !press.noCharge && game.started && !game.modalOpen
+      && (fp.active || player.mode === 'sky')
+      && now - press.t0 > (fp.active ? 0.35 : 0.16)) {
+    const p = fp.active ? fpSightPoint() : groundPoint(press.x, press.y);
     if (p) { press.charging = true; startCharge(p); }
   }
   if (charge.active) {
+    if (fp.active) charge.point = fpSightPoint();
+    else if (player.mode === 'player') charge.point = facingBlastPoint();
     charge.power = clamp(charge.power + dt / 1.15, 0, 1);
     const r = 9 + charge.power * 23;
     chargeRing.position.x = charge.point.x; chargeRing.position.z = charge.point.z;
@@ -1439,9 +2586,14 @@ function animate() {
     chargeFill.style.width = `${Math.round(charge.power * 100)}%`;
   }
 
-  // crisis spawning & falling
-  if (!game.over) {
+  // crisis spawning & falling (only after the postcard start; paused in modals)
+  if (game.started && !game.over && !game.modalOpen) {
     game.elapsed += dt;
+    game.timeLeft -= dt;
+    const tl = Math.max(0, Math.ceil(game.timeLeft));
+    document.getElementById('timer').textContent =
+      `${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}`;
+    if (game.timeLeft <= 0) settleShift(game.hearts > 0 && economy.happiness >= 45);
     game.spawnT -= dt;
     if (game.spawnT <= 0 && crises.length < 6) {
       spawnCrisis();
@@ -1449,7 +2601,21 @@ function animate() {
     }
   }
   for (const c of [...crises]) {
-    c.alt -= c.vy * dt;
+    if (game.modalOpen || game.settled) { /* frozen while reading a card */ }
+    else {
+      // 冤死歸零: unseen crisis hovers instead of landing; ignoring it drains happiness
+      _v.set(c.x, c.alt, c.z).project(camera);
+      const seen = _v.z <= 1 && Math.abs(_v.x) < 0.96 && Math.abs(_v.y) < 0.94
+        && camera.position.distanceTo(_v.set(c.x, c.alt, c.z)) < 560;
+      c.seen = seen;
+      if (!seen && c.alt <= 17) {
+        c.alt = 17; c.hovering = true;
+        economy.happiness = clamp(economy.happiness - dt * 0.55, 0, 100);
+        if (!c.warned || now - c.warned > 6) { c.warned = now;
+          toast('👀 有危機在你看不到的地方懸著！幸福緩掉，快轉頭看箭頭！');
+          updateEconHUD(); }
+      } else { c.hovering = false; c.alt -= c.vy * dt; }
+    }
     c.core.position.set(c.x, c.alt, c.z);
     c.core.rotation.x += dt * c.spin; c.core.rotation.y += dt * c.spin * 0.7;
     const pulse = 1 + Math.sin(t * 9) * 0.12;
@@ -1515,6 +2681,13 @@ renderer.setAnimationLoop(animate);
 // QA / debug hook for headless verification
 window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
   spawnCrisis, blastAt, jumpTo, applyDayNight,
+  start: startGame, economy, named, gates, fp, toggleFP,
+  get quests() { return quests; },
+  explore: exploreState, openExplore, openCitizenCard, boostDistrict,
+  resetShift, settleShift, handleTap, tapTargetAt,
+  deliveryTrucks: trucks.filter(a => a.delivery),
+  player, vehicle, joystick, bikes, setMode, enterVehicle, exitVehicle,
+  scanInteract, facingBlastPoint, catGroup,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
     trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,

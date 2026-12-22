@@ -4,8 +4,7 @@ import fs from 'node:fs';
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const js = html.match(/<script>([\s\S]*)<\/script>/)[1];
-new Function(js); // 語法
+for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function(m[1]); // 每段script語法
 // M2 真系統必須存在(不是表面文案,是狀態機與鏈條函數)
 for (const marker of [
   'scheduleOf',          // 市民作息狀態機

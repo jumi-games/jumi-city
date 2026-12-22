@@ -1,0 +1,23 @@
+{
+  "dependencies": {
+    "three": "0.160.0"
+  },
+  "description": "焗米貓城 Vite + Three.js + ECS 模組化骨架（遷移自 city3d/index.html 單檔）",
+  "devDependencies": {
+    "vite": "^6.3.5"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "name": "jumi-city-app",
+  "private": true,
+  "scripts": {
+    "build": "vite build",
+    "check": "node --check vite.config.js && node --check src/main.js && node --check src/ecs/world.js && node --check src/systems/economy.js && node --check src/systems/citizens.js && node --check src/systems/crisis.js && node --check src/systems/explore.js && node --check src/systems/player.js && node --check src/ui/hud.js",
+    "dev": "vite",
+    "preview": "vite preview",
+    "test": "node --test test/systems.test.js"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

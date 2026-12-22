@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const strip = s => s.replace(/<[^>]*>/g, '').replace(/\s+/g, '');
-const endOv = html.slice(html.indexOf('id="endOv"'), html.indexOf('<script>'));
+const endOv = html.slice(html.indexOf('id="endOv"'), html.lastIndexOf('<script>'));
 // 摺疊詳情預設不展開:只計 summary,內容不計
 const details = endOv.match(/<details[^>]*>([\s\S]*?)<\/details>/);
 if (!details) throw new Error('endDetails missing');

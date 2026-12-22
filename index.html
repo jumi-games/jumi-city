@@ -1,4 +1,9 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<script>/* 拍板:玩3D,2D退市長地圖。無?map=1直接進3D大城 */
+(function(){var q=new URLSearchParams(location.search);
+if(q.get('map')==='1'||q.get('2d')==='1'){window.__mapMode=true;return;}
+q.delete('map');q.delete('2d');var s=q.toString();
+location.replace('city3d/'+(s?'?'+s:''));})();</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>焗米貓城：市長大爆炸</title>
 <meta name="description" content="按住蓄力、放開引爆。活市民有作息會記仇、市場被砸物價漲到市民離城、蓋消防站永久改變城市——90 秒守住貓城。">
@@ -3417,6 +3422,7 @@ function openCitizens(hl){citPrevPaused=paused;
 function openCitizen(i){openCitizens(i);}
 $('citBtn').onclick=()=>openCitizens();
 $('city3dBtn').onclick=()=>{location.href='city3d/';}; // 超級大3D程序生成城市(同城8街區地標)
+if(window.__mapMode){const b=document.createElement('div');b.textContent='市長地圖模式(2D帳本)· 主玩法在3D大城';b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99;background:#2e6b8a;color:#fff;text-align:center;font-size:12px;font-weight:800;padding:4px';document.body.appendChild(b);}
 $('citBtn2').onclick=()=>openCitizens();
 $('citBtn3').onclick=()=>openCitizens();
 $('citClose').onclick=()=>{$('citOv').style.display='none';

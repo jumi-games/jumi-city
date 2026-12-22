@@ -285,15 +285,25 @@ const DISTRICTS=[
 // 三動詞距離維持螢幕度量保手感/平衡;實體位置/落點/遮擋/市民活動全在世界座標。
 const WORLD_W=2400,WORLD_H=1600;
 const DIST_RECT=DISTRICTS.map((d,i)=>({x:(i%4)*600,y:Math.floor(i/4)*800,w:600,h:800}));
+const CIT_R=0.45; // 空間獨立審:市民爆傷半徑(舊index0.62/sim0.50/策略0.62三處不一致,市民站落點區後0.62過頭,統一0.45,index+sim逐字同步)
 const SPAWN_W=[3,3,4,3,3,2,2,2]; // 危機街區加權:市場權重保物價壓力(舊5區市場佔20%,新4/22=18%)
-const CAM={x:0}; // 鏡頭平移px:閒置跟隨焗米慢移,蓄力瞄準凍結(外審:瞄準不漂移)
-function proj(wx,wy){const t=clamp(wy/WORLD_H,0,1),hor=H*0.32,front=H-4;
- return{x:W/2+(wx-WORLD_W/2)/WORLD_W*W*lerp(0.80,1.04,t)+CAM.x*lerp(0.35,1,t),
-  y:hor+(front-hor)*Math.pow(t,1.22),s:lerp(0.72,1.14,t),t};}
+const VIEW_W=1020; // 活城市重建:視野寬1020世界單位(約1.7街區,每區約229px),全城2400x1600真捲動,不縮進一屏(使用者連判越改越小)
+const CAM={wx:1200,wy:800,tx:1200,ty:800}; // 鏡頭世界座標:跟隨焗米/小地圖拖曳跳區/邊緣箭頭跳,蓄力瞄準凍結(外審:瞄準不漂移)
+function proj(wx,wy){const t=clamp((wy-CAM.wy+800)/1600,0,1);
+ return{x:W/2+(wx-CAM.wx)*(W/VIEW_W),y:H*0.40+(wy-CAM.wy)*0.50,s:lerp(0.78,1.16,t),t};}
+const camClamp=()=>{CAM.tx=clamp(CAM.tx,VIEW_W/2-90,WORLD_W-VIEW_W/2+90);CAM.ty=clamp(CAM.ty,470,900);};
+function camJump(wx,wy){CAM.tx=wx;CAM.ty=wy;camClamp();if(G)G.stats.camJumps++;} // 跳區滑翔約0.3秒(外審:戰鬥不長平移)
+const inView=(wx,wy,m=0)=>Math.abs(wx-CAM.wx)<VIEW_W/2+m&&wy>CAM.wy-780-m&&wy<CAM.wy+780+m;
+let MM=null,ARROWS=[]; // 小地圖/邊緣箭頭命中框(pointer跳區拖曳)
 const distOfWorld=(wx,wy)=>clamp(Math.floor(wy/800),0,1)*4+clamp(Math.floor(wx/600),0,3);
 const distCenter=di=>({x:DIST_RECT[di].x+300,y:DIST_RECT[di].y+400});
-function pickSpawnDistrict(){let tot=0;for(const w of SPAWN_W)tot+=w;
- let r=Math.random()*tot;for(let i=0;i<8;i++){r-=SPAWN_W[i];if(r<=0)return i;}return 2;}
+function pickSpawnDistrict(){ // 活城市:82%危機落在鏡頭附近街區,18%遠方(慢速+長預警,外審80/20)
+ const near=[],far=[];
+ for(let di=0;di<8;di++){const c=distCenter(di);(inView(c.x,c.y,240)?near:far).push(di);}
+ const farUrgent=G&&G.crises.some(c=>!c.dead&&c.alt<280&&!inView(c.wx,c.wy,60));
+ const pool=(far.length&&!farUrgent&&Math.random()<0.12)?far:(near.length?near:[0,1,2,3,4,5,6,7]);
+ let tot=0;for(const di of pool)tot+=SPAWN_W[di];
+ let r=Math.random()*tot;for(const di of pool){r-=SPAWN_W[di];if(r<=0)return di;}return pool[0];}
 // 建築佈局:每區2-3棟主建築佔地面(外審降噪不塞5棟),kind決定地標結構
 const BUILDINGS=[];
 DISTRICTS.forEach((d,di)=>{const R=DIST_RECT[di];
@@ -304,7 +314,7 @@ DISTRICTS.forEach((d,di)=>{const R=DIST_RECT[di];
  kinds.forEach((kind,i)=>{const[ox,oy,w,dep,h]=spots[i];
   BUILDINGS.push({di,kind,wx:R.x+ox,wy:R.y+oy,w,d:dep,h:h*(0.9+((di*7+i*13)%10)/50)});});});
 function buildingScreenRect(b){const hp=G?G.districtHp[b.di]:100;
- const bh=b.h*0.118*(0.24+0.76*Math.max(0,hp)/100);
+ const bh=b.h*0.165*(0.24+0.76*Math.max(0,hp)/100); // 活城市建築放大:體積看得見
  const fl=proj(b.wx-b.w/2,b.wy),fr=proj(b.wx+b.w/2,b.wy),bk=proj(b.wx+b.w/2,b.wy-b.d*0.38);
  return{x:fl.x,y:fl.y-bh*fl.s,w:fr.x-fl.x,h:bh*fl.s,topY:bk.y-bh*bk.s,wy:b.wy};}
 // 爆炸建築遮擋:爆心->危機線段穿過高建築正面且危機在建築後方=有效半徑7折(蓄力時紅虛線預告)
@@ -477,7 +487,8 @@ function updateQuestBar(){ // M6 委託列:圖示+進度點,長文字收手冊�
 function checkQuests(final){
  if(!G||!G.quests)return;
  for(const q of G.quests){if(q.done||q.failed||G.t<q.at)continue;const d=questDef(q);
-  if(!q.activated){q.activated=true;
+  if(!q.activated){if(!q.accepted&&G.t<q.at+12)continue; // 委託先在街上喊,點市民接(12秒沒接自動接不卡關)
+   q.activated=true;
    q.base=q.type==='balloon'?G.stats.balloonSaved:q.type==='perfect'?G.stats.perfect
     :q.type==='build'?(G.stats.builds||0):0;
    say('新委託:'+q.citizen+' '+d.short);beep(880,.14);}
@@ -620,8 +631,8 @@ function newGame(){
   parts:[],floats:[],rings:[],spawnT:.4,charging:null,over:false,settleAt:[Math.round(dur/3),Math.round(dur*2/3)],settleIdx:0, // M6審修:小結算跟短局等比(60秒局20/40,不在終點彈)
   radiusMul:1,heatMul:1,arc:0,citMul:1,slowMo:false,perfectHeal:0,double:false,scoreMul:1,
   chaos:0,cops:[],ult:0,caps:+(localStorage.getItem('city_caps')||0),facilities:loadFacilities(),
-  stats:{kills:0,citHit:0,leaks:0,overheat:0,perfect:0,blasts:0,balloonSaved:0,balloonHit:0,balloonPush:0,balloonCrash:0,diveSave:0,crashWindows:0,dispersed:0,returns:0,left:0,tax:0,builds:0,bossKill:0,swipes:0,swipeKills:0,comboTail:0,taps:0,defuse:0,ultScore:0,cracked:0,fees:0,leakTypes:{}},taught:{},emptyT:0,popWarned:0,projectsActive:null,migCd:0,retCd:0,windDir:1,windT:6,
-  boss:null,bossSpawned:false,districtHp:[...carry.hp],prosperity:[...carry.pros],
+  stats:{kills:0,citHit:0,unseenLeaks:0,camJumps:0,firesLit:0,firesOut:0,knocked:0,intercepted:0,leaks:0,overheat:0,perfect:0,blasts:0,balloonSaved:0,balloonHit:0,balloonPush:0,balloonCrash:0,diveSave:0,crashWindows:0,dispersed:0,returns:0,left:0,tax:0,builds:0,bossKill:0,swipes:0,swipeKills:0,comboTail:0,taps:0,defuse:0,ultScore:0,cracked:0,fees:0,leakTypes:{}},taught:{},emptyT:0,popWarned:0,projectsActive:null,migCd:0,retCd:0,windDir:1,windT:6,
+  boss:null,bossSpawned:false,fires:[],priceShown:1,priceFlip:0,districtHp:[...carry.hp],prosperity:[...carry.pros],
   repairing:carry.hp.map(h=>h<70),grudgeQueue:[...carry.grudge],
   revenge:carry.grudge.length?{name:carry.grudge[0],at:14+Math.random()*8,state:'wait',t:0}:null,
   nukeReady:false,nukeUsed:false,returnGraceT:0,leakTimes:[],blackoutT:0,paradeT:0,waveState:'',happyHist:[],crashT:0,crashCd:0,lastActionT:-9,returnHinted:0,
@@ -650,8 +661,8 @@ const ghostSolid=c=>((c.age+(c.phOff||0))%(c.phPeriod||2.6))<(c.solidDur||0.95);
 // 裝甲:冷甲輕點/甩尾拆甲、爆彈開;過熱(橘紅發光)弱點切換:爆裂甲、輕點燙手無效、甩尾只推
 const armorHot=c=>!c.cracked&&((c.age+(c.phOff||0))%(c.phPeriod||4.2))>=(c.phPeriod||4.2)-(c.hotDur||1.8);
 function phaseOf(type){ // M11每隻相位參數隨機(外審收窄範圍保可讀)
- if(type==='ghost'){const p=2.3+Math.random()*0.7;return{phPeriod:p,phOff:Math.random()*p,solidDur:0.8+Math.random()*0.35};}
- if(type==='armor'){const p=3.8+Math.random()*1.1;return{phPeriod:p,phOff:Math.random()*p,hotDur:1.5+Math.random()*0.7};}
+ if(type==='ghost'){const p=2.0+Math.random()*1.3;return{phPeriod:p,phOff:Math.random()*p,solidDur:0.8+Math.random()*0.35};}
+ if(type==='armor'){const p=3.3+Math.random()*2.0;return{phPeriod:p,phOff:Math.random()*p,hotDur:1.5+Math.random()*0.7};}
  return{};}
 const phaseT=c=>(c.age+(c.phOff||0))%(c.phPeriod||2.6); // 目前相位位置(預告漸變用)
 const distOf=x=>distOfWorld(clamp(x/W,0,1)*WORLD_W,400); // 舊螢幕欄位相容,新判定用distOfWorld
@@ -681,12 +692,13 @@ function scheduleOf(p,hour){
  if(hour>=7&&hour<17)return{state:'work',dist:p.job};
  return{state:'shop',dist:2};
 }
-function placeCrisis(c,di,altExtra=0){ // 空間重建:危機從目標街區上空掉落,落點在街區地面
+function placeCrisis(c,di,altExtra=0){ // 活城市:危機從目標街區上空掉落,落點在街區地面;遠方危機預警拉長1.7倍(外審>=4秒)
  const R=DIST_RECT[di];
  if(c.wx===undefined){c.wx=R.x+70+Math.random()*460;c.wy=R.y+120+Math.random()*560;}
- const gy=proj(c.wx,c.wy).y;
- c.alt=gy+34+altExtra;c.di=di;
- const fallScale=(gy+34)/530; // 落地時間與舊版等時(後排地面高,落速等比放慢不偷襲)
+ c.far=!inView(c.wx,c.wy,80);
+ const gy=proj(c.wx,c.wy).y; // 近危機從畫面上緣入場(落地時間同舊版),遠危機長預警箭頭倒數
+ c.alt=c.far?920+altExtra:clamp(gy+46,250,660)+altExtra;c.di=di;
+ const fallScale=c.alt/(c.far?760:540); // 落地時間與舊版等時(近約9.8秒/遠約12秒預警),不偷襲
  c.vy*=fallScale;if(c.baseVy)c.baseVy*=fallScale;
  return syncEnt(c);}
 function spawnCrisis(){
@@ -694,10 +706,10 @@ function spawnCrisis(){
  // M6審修:兩段擲骰——新危機獨立機率,基礎危機(氣球/快速)另擲不被吃掉
  // (舊版同一 kind 優先序讓第2局起氣球/快速生成率=0,氣球委託不可能完成)
  if(G.sessionN>=4&&fr>0.3&&roll<.06)type='meteor';        // 第4局流星 6%
- else if(G.sessionN>=3&&fr>0.22&&roll<.17)type='ghost';   // 第3局霧危機(相位)
- else if(G.sessionN>=2&&fr>0.18&&roll<.24)type='armor';   // 第2局裝甲
- else if(G.sessionN>=5&&fr>0.2&&roll<.35)type='wall';     // M9第5局護殼:只能甩尾敲殼
- else if(G.sessionN>=5&&fr>0.16&&roll<.39){ // M9紙飛機群:橫排飛來,只能甩尾掃(爆/點只吹偏)
+ else if(G.sessionN>=3&&fr>0.22&&roll<.24)type='ghost';   // 第3局霧危機(相位)
+ else if(G.sessionN>=2&&fr>0.18&&roll<.32)type='armor';   // 第2局裝甲
+ else if(G.sessionN>=5&&fr>0.2&&roll<.38)type='wall';     // M9第5局護殼:只能甩尾敲殼
+ else if(G.sessionN>=5&&fr>0.16&&roll<.43){ // M9紙飛機群:橫排飛來,只能甩尾掃(爆/點只吹偏)
   const dir=Math.random()<.5?1:-1,wy0=200+Math.random()*1100;
   for(let i=0;i<3;i++){const c={wx:dir>0?-160-i*330:WORLD_W+160+i*330,wy:wy0+((i%2)?90:-60),
    alt:300+Math.random()*120,x:0,y:0,s:1,type:'plane',
@@ -712,6 +724,7 @@ function spawnCrisis(){
  let di=pickSpawnDistrict(); // 空間重建:危機來自街區(加權)
  const rich=G.prosperity.map((v,i)=>v>=4?i:-1).filter(i=>i>=0);
  if(rich.length&&Math.random()<0.16*rich.length)di=rich[Math.floor(Math.random()*rich.length)];
+ {const dc=distCenter(di);if(!inView(dc.x,dc.y,240)&&['fast','meteor','ghost'].includes(type))type='fire';} // 遠方只放慢速型(外審:快速型遠方=數學冤死)
  const base={x:0,y:-24,type,age:0,dead:false};
  if(type==='fire')Object.assign(base,{vy:50+Math.random()*20,vx:(Math.random()-.5)*24,hp:1,r:17});
  if(type==='fast')Object.assign(base,{vy:118,vx:(Math.random()-.5)*40,hp:1,r:14});
@@ -731,18 +744,18 @@ function spawnCrisis(){
  G.crises.push(placeCrisis(base,di));
  // M9群聚生成:火危機有時三隻一群掉下來,蓄力爆的完美連鎖食物,輕點/甩尾清不完
  if(type==='fire'&&fr>0.15&&Math.random()<(G.sessionN<=1?0.20:G.sessionN===2?0.35:G.sessionN<=4?0.42:0.52))
-  for(let i=0;i<2;i++){const c={wx:clamp(base.wx+(Math.random()-.5)*520,60,WORLD_W-60),
-   wy:clamp(base.wy+(Math.random()-.5)*260,60,WORLD_H-60),x:0,y:0,type:'cluster',
-   vy:base.vy/Math.max(.3,(proj(base.wx,base.wy).y+34)/530),vx:(Math.random()-.5)*24,hp:1,r:17,age:0,dead:false};
+  for(let i=0;i<2;i++){const c={wx:clamp(base.wx+(Math.random()-.5)*360,60,WORLD_W-60),
+   wy:clamp(base.wy+(Math.random()-.5)*180,60,WORLD_H-60),x:0,y:0,type:'cluster',
+   vy:base.vy,vx:(Math.random()-.5)*24,hp:1,r:17,age:0,dead:false};
    G.crises.push(placeCrisis(c,distOfWorld(c.wx,c.wy),(i+1)*34));} // 群聚火團只能蓄力爆,點/甩只推
 }
 function hurtHappy(n,why,x,y){G.happy-=n;if(x)float(x,y,why+' -'+Math.round(n),'#ff8fab',14);}
 function addCaps(n,x,y){G.caps+=n;localStorage.setItem('city_caps',G.caps);
  if(x)float(x,y,'+'+n+'罐','#ffd76b',12);}
 function blast(x,y,r,opts={}){
- G.stats.blasts++;G.catPop=1;if(!opts.noDouble)G.lastBlastT=G.t;
+ G._blastLoss=0;G.stats.blasts++;G.catPop=1;if(!opts.noDouble)G.lastBlastT=G.t;
  G.rings.push({x,y,r:6,max:r,life:1,color:opts.color||'#ffb84d'});
- G.rings.push({x,y,r:2,max:r*0.62,life:1,color:'#fff3d6'});
+ G.rings.push({x,y,r:2,max:r*CIT_R,life:1,color:'#fff3d6'}); // 內圈=市民危險區,視覺與判定一致
  burst(x,y,Math.min(34,r/2.6),'#ffb84d',r*2.3,'spark');
  burst(x,y,Math.min(16,r/6),'#5a4a6b',r*1.1,'smoke');
  burst(x,y,Math.min(12,r/8),'#8a7a5c',r*1.7,'debris');
@@ -800,6 +813,7 @@ function blast(x,y,r,opts={}){
    if(p.type==='oil'){float(p.x,p.y-28,'油桶連鎖!','#ffcf3f',20);
     setTimeout(()=>{if(G&&!G.over&&!paused)blast(p.x,p.y,96*(G.oilMul||1),{dmg:2,color:'#ff7b3f'});},130);}
    if(p.type==='water'){float(p.x,p.y-28,'滅火!','#7bf1ff',16);burst(p.x,p.y,30,'#7bf1ff',200,'drop');
+    for(const f of G.fires)if(Math.hypot(proj(f.wx,f.wy).x-p.x,proj(f.wx,f.wy).y-p.y)<190){f.stage=0;G.stats.firesOut++;} // 水道具滅攤火
     for(const c of G.crises)if(c.type==='fire'&&!c.dead&&Math.hypot(c.x-p.x,c.y-p.y)<150){c.dead=true;kills++;G.stats.kills++;}
     G.happy=Math.min(100,G.happy+2);}
    if(p.type==='elec'){float(p.x,p.y-28,'全區跳電!','#7bf1ff',16);
@@ -809,26 +823,37 @@ function blast(x,y,r,opts={}){
  // 市民:記仇/感恩跨局,受傷去醫院或回家
  for(const p of G.citizens){if(p.gone)continue;
   const py=citY(p);
-  if(Math.hypot(p.x-x,py-y)<r*0.62){citHit++;p.hurt++;p.mood=-1;p.injured=7;if(citHit>=2)setCatMood('hurt',1.6);
-   p.patience=clamp(p.patience+0.22,0,1); // M12被炸傷想搬走:離城綁自然局主因(爆傷),修市場/幸福回來再回城
+  if(Math.hypot(p.x-x,py-y)<r*CIT_R){citHit++;p.hurt++;p.mood=-1;p.injured=7;if(citHit>=2)setCatMood('hurt',1.6);
+   p.patience=clamp(p.patience+0.34,0,1); // M12被炸傷想搬走(活城市:亂炸市民真的走,退化策略要輸):離城綁自然局主因(爆傷),修市場/幸福回來再回城
    if(G.revenge&&G.revenge.state==='charge'&&G.revenge.name===p.name)G.revenge.smashNow=true;
    p.heart=clamp(p.heart-1,-3,5);localStorage.setItem('heart_'+p.name,p.heart);
    const hosp=G.facilities[distOfWorld(p.wx,p.wy)]==='hosp';
-   hurtHappy((hosp?3:6)*G.citMul,p.name+'!',p.x,py-34);
+   G._citLossHist=(G._citLossHist||[]).filter(e=>G.t-e.t<3); // 滾動3秒窗口上限12(外審二輪,防連爆繞上限)
+   const loss=Math.min(12-G._citLossHist.reduce((a,e)=>a+e.loss,0),(citHit>2?2:(hosp?3:6))*G.citMul);
+   G._citLossHist.push({t:G.t,loss});
+   hurtHappy(loss,p.name+'!',p.x,py-34); // 單爆幸福上限12,第3人起-2(外審鎖死上限)
    bubble(p,LINES.hurt[Math.floor(Math.random()*LINES.hurt.length)]);sfxGrumble();
    const wit=G.citizens.filter(q=>q!==p&&!q.gone&&Math.abs(q.x-p.x)<130).length;
-   for(const q of G.citizens)if(q!==p&&!q.gone&&Math.abs(q.x-p.x)<130)q.patience=clamp(q.patience+0.05,0,1); // M12目擊也心寒
+   for(const q of G.citizens)if(q!==p&&!q.gone&&Math.abs(q.x-p.x)<130)q.patience=clamp(q.patience+0.08,0,1); // M12目擊也心寒
    if(wit>0){G.chaos+=1;float(p.x,py-52,'目擊+混亂','#ff8fab',11);}
    p.fleeT=0.8;p.dir=p.x<x?-1:1;burst(p.x,py,7,'#ff8fab',95,'spark');}
+  else if(Math.hypot(p.x-x,py-y)<r){ // 活城市物理:外圈吹飛翻滾不死(近中心才傷)
+   p.knockT=0.55;p.kvx=(p.x<x?-1:1)*(300+Math.random()*120);p.kvy=(py<y?-1:1)*170;
+   for(const f of G.fires)if(Math.hypot(f.wx-p.wx,f.wy-p.wy)<320&&(f.wx-p.wx)*p.kvx>0)p.kvx*=-1; // 吹飛向量避火場(外審二輪P0)
+   if(p.bucket){p.bucket=null;bubble(p,'水桶掉了!');}p.stunT=1.6; // 吹飛代價:掉水桶+落地僵直(外審二輪)
+   p.react='jump';p.reactT=0.5;G.stats.knocked++;}
   else if(Math.hypot(p.x-x,py-y)<r+64&&G.t>(p.reactCd||0)){ // M12受驚跳:爆風近身沒炸到也跳(膽小跳更高)
    p.react='jump';p.reactT=p.persona==='timid'?0.55:0.38;p.reactCd=G.t+2.6;}
-  if(kills>0&&Math.hypot(p.x-x,py-y)<r+56&&Math.hypot(p.x-x,py-y)>=r*0.62){p.saved++;p.mood=1;
+  if(kills>0&&Math.hypot(p.x-x,py-y)<r+56&&Math.hypot(p.x-x,py-y)>=r*CIT_R){p.saved++;p.mood=1;
    p.react=p.persona==='dancer'?'spin':'hop';p.reactT=0.8; // M12被救開心:愛跳舞轉圈,其餘小跳
    if(p.saved%3===0){p.heart=clamp(p.heart+1,-3,5);localStorage.setItem('heart_'+p.name,p.heart);
     float(p.x,py-38,p.name+'謝謝','#ff8fab',12);
     bubble(p,LINES.saved[Math.floor(Math.random()*LINES.saved.length)]);
     burst(p.x,py-16,5,'#ff8fab',60,'heart');}}
  }
+ if(r>72)for(const f of G.fires){const fq=proj(f.wx,f.wy); // 大爆吹熄一級火(物理連鎖取捨:吹火 vs 炸市民)
+  if(Math.hypot(fq.x-x,fq.y-y)<r*0.85&&f.stage>0){f.stage--;G.stats.firesOut++;
+   float(fq.x,fq.y-36,'吹熄一級火','#9dffb0',12);}}
  G.stats.citHit+=citHit;
  if(kills>=3&&citHit+pushCit===0)addCaps(kills>=5?5:3,x,y-r-26); // M10經濟:完美連鎖產罐且技巧加成(5殺+5),亂炸不產罐
  if(kills>0&&citHit+pushCit===0){if(kills>=2){G.chain++;G.comboPop=1;G.comboN=G.chain;}
@@ -836,7 +861,7 @@ function blast(x,y,r,opts={}){
   const pts=Math.round((kills*8+Math.min(G.chain,10)*6+(kills>=3?45:0))*G.scoreMul*(G.frenzyT>0?1.5:1)); // M9 chain加分封頂60
   G.score+=pts;float(x,y-r-10,kills>=3?'完美x'+G.chain+' +'+pts:'+'+pts,'#ffe9a8',kills>=3?21:13);
   if(kills>=3){G.stats.perfect++;setCatMood('nuzzle',1.2); // M12完美連鎖焗米蹭人演出
-   G.ult=Math.min(3,G.ult+((G.projectsActive||G.projects||[]).includes('statue')&&G.stats.perfect%2===0?2:1));G.happy=Math.min(100,G.happy+2); // M12審修:此行原被行註解吞掉,完美連鎖不蓄大招不回血(8局perfect46次ult0次)
+   G.ult=Math.min(3,G.ult+((G.projectsActive||G.projects||[]).includes('statue')&&G.stats.perfect%2===0?2:1));G.happy=Math.min(100,G.happy+3); // 完美連鎖回血+3(活城市幸福經濟) M12審修:此行原被行註解吞掉,完美連鎖不蓄大招不回血(8局perfect46次ult0次)
    sfxPerfect();if(navigator.vibrate)navigator.vibrate([45,30,70]);
    if(G.stats.perfect%3===0&&G.frenzyT<=0){G.frenzyT=8;G.catPop=1.6;G.shake=Math.max(G.shake,10);
     G.banner={text:'焗米暴走!',t:2.2};sfxAlarm();
@@ -977,7 +1002,7 @@ function update(dt){
   G.districtHp[di]=Math.min(70,hp+dt*0.55);});
  updateRevenge(dt);
  // 經濟鏈:物價壓力磨幸福;燈籠(夜市未夷平)傍晚回復;住宅夷平持續掉
- G.happy-=(pr-1)*0.7*dt;
+ G.happy-=(pr-1)*0.32*dt; // 物價螺旋降壓(活城市連打證據:物價2.6拖垮)
  if(hour>=17&&hour<23&&G.districtHp[3]>0)
   G.happy+=Math.min(1.4,0.45*G.facilities.reduce((a,f,i)=>a+(f==='lamp'?1+(G.facLv[i]||0):0),0))*dt;
  if(G.districtHp[0]<=0)G.happy-=0.2*dt;
@@ -1007,19 +1032,19 @@ function update(dt){
  G.heat=Math.max(0,G.heat-dt*(G.districtHp[7]>0?0.55:0.30)); // M9熱預算+空間重建:焗米窩在,過熱衰減快
  G.spawnT-=dt;
  // M6 密度波浪:12秒週期爆發/喘息,連打局喘息補償新機制
- const wavePh=G.t%12,waveMul=wavePh<5?0.62:wavePh<9?1.55:1;
+ const wavePh=G.t%12,waveMul=wavePh<5?0.76:wavePh<9?1.55:1;
  const waveState=wavePh<5?'burst':wavePh<9?'calm':'';
  if(waveState!==G.waveState){G.waveState=waveState;
   const wp=$('wavePill');wp.style.display=waveState?'inline-block':'none'; // M6審修:'' 會被 CSS #wavePill{display:none} 蓋掉,指示器永遠看不見
   wp.textContent=waveState==='burst'?'爆發!':waveState==='calm'?'喘息':'';
   wp.className='pill'+(waveState==='burst'?' hot':'');}
  const sessMul=G.sessionN>=8?Math.max(0.82,0.84-(G.legend||0)*0.01):[1.05,1,0.96,0.92,0.88,0.84,0.82][Math.min(6,G.sessionN-1)]; // 外審:間隔下限死鎖0.82,傳奇靠詞綴不靠加速
- const interval=Math.max(0.34,(1.04-(G.t/G.duration)*0.58)*waveMul*sessMul); // M8生存校準:審者8局全勝太易,生成加密
+ const interval=Math.max(0.38,(1.38-(G.t/G.duration)*0.62)*waveMul*sessMul); // M8生存校準:審者8局全勝太易,生成加密
  if(G.spawnT<=0&&G.t<G.duration-4){G.spawnT=interval;spawnCrisis();}
  if(G.t>G.duration-14&&!G.bossSpawned){G.bossSpawned=true;
-  G.boss={wx:900,wy:420,alt:proj(900,420).y+60,x:0,y:-50,vy:34,r:44,hp:6+Math.max(0,G.sessionN-4)+(G.legend||0),dead:false,twin:G.sessionN>=7};
+  G.boss={wx:clamp(CAM.wx-160,200,WORLD_W-200),wy:clamp(CAM.wy-180,180,WORLD_H-200),alt:620,x:0,y:-50,vy:34,r:44,hp:6+Math.max(0,G.sessionN-4)+(G.legend||0),dead:false,twin:G.sessionN>=7}; // Boss近鏡頭生成(外審)
   syncEnt(G.boss);
-  if(G.boss.twin){G.boss2={wx:340,wy:1180,alt:proj(340,1180).y+90,x:0,y:-90,vy:30,r:34,hp:5+(G.legend||0),dead:false};syncEnt(G.boss2);}
+  if(G.boss.twin){G.boss2={wx:clamp(CAM.wx+320,200,WORLD_W-200),wy:clamp(CAM.wy+260,180,WORLD_H-200),alt:700,x:0,y:-90,vy:30,r:34,hp:5+(G.legend||0),dead:false};syncEnt(G.boss2);}
   say(G.boss.twin?'雙核心掉下來了!兩個都要炸,圈圈對準暴擊!':'金庫核心掉下來了!圈圈對準時炸是暴擊!');beep(196,.5,'sawtooth',.25);}
  if(G.boss&&!G.boss.dead){G.boss.alt-=G.boss.vy*dt;G.boss.wx+=Math.sin(G.t*1.3)*135*dt;syncEnt(G.boss);
   if(G.boss.alt<=46){G.boss.dead=true;const bdi=distOfWorld(G.boss.wx,G.boss.wy);G.districtHp[bdi]=Math.max(0,G.districtHp[bdi]-35);
@@ -1043,7 +1068,7 @@ function update(dt){
   c.alt-=c.vy*(c.slowT>0?0.5:1)*dt;syncEnt(c); // 空間重建:高度落向街區地面
   if(c.type==='plane'){if((c.vx>0&&c.wx>WORLD_W+240)||(c.vx<0&&c.wx<-240)){ // 進場中的飛機在畫面外不算逃,飛出城只漏一次
     c.dead=true;G.stats.leaks++;G.stats.leakTypes.plane=(G.stats.leakTypes.plane||0)+1;G.leakTimes.push(G.t);G.chain=0; // M10審修:飛機漏也要進leakTypes/leakTimes(結算漏最多+核彈漏8觸發不漏計)
-    hurtHappy(4,'飛機逃了',clamp(c.x,30,W-30),c.y);}} // M11紙飛機逃逸幸福-4 // 紙飛機飛出城=漏,甩尾掃才算守住
+    hurtHappy(6,'飛機逃了',clamp(c.x,30,W-30),c.y);}} // M11紙飛機逃逸幸福-4 // 紙飛機飛出城=漏,甩尾掃才算守住
   else{if(c.wx<70){c.wx=70;c.vx=Math.abs(c.vx);}if(c.wx>WORLD_W-70){c.wx=WORLD_W-70;c.vx=-Math.abs(c.vx);}syncEnt(c);}
   if(c.alt<=0&&c.type!=='plane'&&!c.dead){c.dead=true;const gy2=proj(c.wx,c.wy).y;
    if(c.type==='fish'){G.happy=Math.min(100,G.happy+3);addCaps(3,c.x,gy2-48);setCatMood('sneak',1.8); // M12偷吃心虛:魚落地焗米左右張望
@@ -1055,15 +1080,20 @@ function update(dt){
     burst(c.x,gy2-8,16,'#ff8fab',170,'spark');beep(220,.25,'square',.16);}
    else if(c.type==='balloon'){G.stats.balloonSaved++;G.happy=Math.min(100,G.happy+4);addCaps(2,c.x,gy2-48);
     float(c.x,gy2-40,'平安落地+4','#9dffb0',13);beep(880,.15);}
-   else{G.stats.leaks++;G.stats.leakTypes[c.type]=(G.stats.leakTypes[c.type]||0)+1;G.leakTimes.push(G.t);G.chain=0;const di=distOfWorld(c.wx,c.wy);
+   else{G.stats.leaks++;if(!inView(c.wx,c.wy,40))G.stats.unseenLeaks++; // 冤死量測:畫面外漏怪
+    G.stats.leakTypes[c.type]=(G.stats.leakTypes[c.type]||0)+1;G.leakTimes.push(G.t);G.chain=0;const di=distOfWorld(c.wx,c.wy);
     const before=G.districtHp[di];
     const facGap=G.sessionN>=4?Math.max(0,3-G.facilities.filter(Boolean).length)*3:0; // M9不蓋設施後期吃虧:防災缺口漏怪更痛
-    G.districtHp[di]=Math.max(0,G.districtHp[di]-((c.type==='tank'?36:c.type==='meteor'?24:c.type==='wall'?32:c.type==='ghost'||c.type==='armor'?26:c.type==='cluster'||c.type==='shard'?24:c.type==='plane'?12:19)+facGap)); // M8漏怪更痛
+    G.districtHp[di]=Math.max(0,G.districtHp[di]-((c.type==='tank'?27:c.type==='meteor'?18:c.type==='wall'?24:c.type==='ghost'||c.type==='armor'?20:c.type==='cluster'||c.type==='shard'?18:c.type==='plane'?9:14)+facGap)); // M8漏怪更痛
     if(G.districtHp[di]<=0&&before>0){say(DISTRICTS[di].n+'被夷平了!'+DISTRICTS[di].fn.split(',')[1]+'!');
      burst(c.x,gy2-18,30,'#8a7a5c',240,'debris');}
     else if(di===2&&G.chainMsgCd<=0){G.chainMsgCd=4;
      float(c.x,gy2-68,'物價x'+priceOf().toFixed(2),'#ffb84d',12);}
-    hurtHappy(c.type==='tank'?12:c.type==='meteor'?7:c.type==='wall'?8:c.type==='ghost'?10:c.type==='armor'?8:c.type==='cluster'||c.type==='shard'?6:c.type==='plane'?3:4.5,DISTRICTS[di].n+'!',c.x,gy2-40); // M11霧漏幸福-10
+    hurtHappy(c.type==='tank'?22:c.type==='meteor'?6:c.type==='wall'?13:c.type==='ghost'?10:c.type==='armor'?7:c.type==='cluster'||c.type==='shard'?14:c.type==='plane'?5:3.8,DISTRICTS[di].n+'!',c.x,gy2-40); // M11霧漏幸福-10
+    if((di===2||di===3)&&['fire','cluster','meteor'].includes(c.type)&&G.fires.length<6
+      &&G.fires.length<4&&!G.fires.some(f=>Math.hypot(f.wx-c.wx,f.wy-c.wy)<240)){ // 活城市火災連鎖:落地點燃攤位(全城<=4火源)
+     G.fires.push({di,wx:c.wx,wy:c.wy,stage:1,t:0});G.stats.firesLit++;
+     say(DISTRICTS[di].n+'攤位起火了!市民提水,水道具/大爆吹熄!');beep(392,.2,'sawtooth',.15);}
     G.shake=Math.max(G.shake,7);burst(c.x,gy2,20,'#ff5d5d',210,'spark');
     burst(c.x,gy2,8,'#8a7a5c',160,'debris');beep(110,.3,'sawtooth',.22);}}}
  G.crises=G.crises.filter(c=>!c.dead);
@@ -1080,11 +1110,11 @@ function update(dt){
  const hOld=G.happyHist[0]||{t:G.t,happy:G.happy};
  const slope=(G.happy-hOld.happy)/Math.max(1,G.t-hOld.t);
  const leak6=G.leakTimes.filter(x=>G.t-x<6).length;
- const nukeEmergency=(G.happy<6&&slope<-3)||(popCount()<=5&&G.happy<15&&G.t>12)
+ const nukeEmergency=(G.happy<6&&slope<-3)||(popCount()<=5&&G.happy<9&&G.t>12)
   ||(G.happy<4&&G.t>12&&G.t-G.lastActionT<8); // M11審修:緩降崩盤+跨局冷卻中也要有緊急出口(探針cd版幸福歸零核彈從未出現),需有輸入防掛機刷
- const nukePredictive=G.t>15&&G.t-G.lastActionT<8&&((G.happy<12&&slope<-3.0)||(leak6>=5&&G.happy<13)
-  ||(G.happy<=17&&slope<-8)||(leak6>=6&&G.happy<=17&&slope<-6) // M11審修:陡跌/漏怪密集在幸福<=17就預測,等<13一發市民爆傷-30~60就直接死(實機g7幸福16斜率-10漏6=9未觸發)
-  ||(popCount()<=6&&G.happy<16&&G.t>20)||G.happy<7||(G.leakTimes.length>=8&&G.happy<11));
+ const nukePredictive=G.t>15&&G.t-G.lastActionT<3&&((G.happy<9&&slope<-3.0)||(leak6>=5&&G.happy<11)
+  ||(G.happy<=15&&slope<-8)||(leak6>=6&&G.happy<=15&&slope<-6) // M11審修:陡跌/漏怪密集在幸福<=17就預測,等<13一發市民爆傷-30~60就直接死(實機g7幸福16斜率-10漏6=9未觸發)
+  ||(popCount()<=6&&G.happy<13&&G.t>20)||G.happy<6||(G.leakTimes.length>=8&&G.happy<9));
  if(G.happy>0&&!G.nukeUsed&&!G.nukeReady&&(nukeEmergency||(nukePredictive&&!nukeCd))){ // M11審修:死後才亮核彈沒用
   G.nukeReady=true;const ub=$('ultBtn');ub.style.display='block';
   ub.textContent='憤怒核彈!';ub.className='nuke';
@@ -1102,6 +1132,24 @@ function update(dt){
     float(c.x,c.y-22,'滅火','#7bf1ff',11);
     burst(c.x,c.y,18,'#7bf1ff',170,'drop');beep(740,.12,'sine',.1);}});
   G.crises=G.crises.filter(c=>!c.dead);}
+ // 活城市火災:蔓延燒街區血量/幸福,市民提水桶滅火,水道具與大爆吹熄(blast內)
+ {const fireDrain=Math.min(0.6,G.fires.reduce((a,f)=>a+0.10*f.stage,0)); // 火災總傷害預算:幸福<=6/10秒(外審二輪)
+  G.happy-=dt*fireDrain;}
+ for(const f of G.fires){f.t+=dt;
+  G.districtHp[f.di]=Math.max(0,G.districtHp[f.di]-dt*0.55*f.stage);
+  if(f.t>7&&f.stage<3){f.t=0;f.stage++; // 蔓延每跳>=7秒
+   if(G.fires.length<4&&G.fires.filter(x=>x.di===f.di).length<2&&Math.random()<0.7){const R=DIST_RECT[f.di];
+    G.fires.push({di:f.di,wx:clamp(f.wx+(Math.random()-.5)*420,R.x+80,R.x+520),
+     wy:clamp(f.wy+(Math.random()-.5)*260,R.y+180,R.y+720),stage:1,t:0});G.stats.firesLit++;
+    say('火勢蔓延到隔壁攤!');}}
+  if(!G.citizens.some(p=>p.bucket===f)){
+   const cand=G.citizens.filter(p=>!p.gone&&!p.leaving&&!p.bucket&&p.injured<=0)
+    .sort((a,b)=>Math.hypot(a.wx-f.wx,a.wy-f.wy)-Math.hypot(b.wx-f.wx,b.wy-f.wy))[0];
+   if(cand&&Math.hypot(cand.wx-f.wx,cand.wy-f.wy)<1500)cand.bucket=f;}}
+ G.fires=G.fires.filter(f=>f.stage>0);
+ // 物價翻牌動畫計時
+ {const pr=priceOf();if(Math.abs(pr-G.priceShown)>0.03){G.priceFlip=1;G.priceShown=pr;}
+  if(G.priceFlip>0)G.priceFlip=Math.max(0,G.priceFlip-dt*2.4);}
  // 市民作息移動 + 經濟鏈離城/回城
  G.migCd-=dt;G.retCd-=dt;if(G.returnGraceT>0)G.returnGraceT-=dt; // M10遷移速率上限計時+M11審修核彈回城寬限
  for(const p of G.citizens){
@@ -1110,7 +1158,7 @@ function update(dt){
   // M10人口慣性:耐心累積(物價/幸福/住宅壓力x個人門檻)+全城遷移速率上限(離城1人/2.2秒),
   // 不再一班暴漲暴跌;壓力解除耐心消退,修市場來得及把人留住
   if(!p.gone&&!p.leaving){
-   const sev=Math.min(0.16,Math.max(0,(pr-1.30)*0.15)+(G.happy<32?0.05:G.happy<55?0.015:0)+(G.districtHp[0]<=0?0.04:0)); // M12自然經濟:市場漏1隻物價~x1.4就開始累積耐心(外審公式),上限0.16防死亡螺旋,遷移限速不變
+   const sev=Math.min(0.16,Math.max(0,(pr-1.45)*0.15)+(G.happy<32?0.035:G.happy<55?0.01:0)+(G.districtHp[0]<=0?0.04:0)); // M12自然經濟:市場漏1隻物價~x1.4就開始累積耐心(外審公式),上限0.16防死亡螺旋,遷移限速不變
    const sevNet=sev-0.025; // M12平衡點:sev<0.025淨消退(修市場/幸福回來留得住人,不然耐心只漲不退全城走光)
    p.patience=clamp(p.patience+dt*(sevNet>0?sevNet*p.patMul:sevNet*8),0,1);
    if(p.patience>=1&&G.migCd<=0){G.migCd=2.2;p.patience=0;p.leaving=true;G.stats.left++;
@@ -1127,7 +1175,7 @@ function update(dt){
    if(canReturn&&!G.returnHinted&&G.citizens.some(q=>q.gone)){G.returnHinted=1;
     say('物價降了,市民想回家…守住市場!');}
    if(!canReturn)G.returnHinted=0;
-   p.homeT=clamp(p.homeT+(canReturn?dt*(0.16+(14-popCount())*0.03)*p.patMul*(G.districtHp[5]>0?1.35:0.7):-dt*0.12),0,1); // 車站功能:回城速率
+   p.homeT=clamp(p.homeT+(canReturn?dt*(0.26+(14-popCount())*0.03)*p.patMul*(G.districtHp[5]>0?1.35:0.7):-dt*0.12),0,1); // 車站功能:回城速率
    if(p.homeT>=1&&G.retCd<=0){G.retCd=1.25;p.homeT=0;p.patience=0;G.stats.returns++;
     p.gone=false;p.returning=true;{const st=distCenter(5);p.wx=st.x;p.wy=st.y+300;syncEnt(p);} // 從車站走回來
     bubble(p,LINES.back[Math.floor(Math.random()*LINES.back.length)]);
@@ -1143,19 +1191,31 @@ function update(dt){
   const sch=G.paradeT>0?{state:'night',dist:3}:scheduleOf(p,hour);p.state=sch.state;
   const R=DIST_RECT[sch.dist];p.wanderT-=dt;
   if(p.wanderT<=0){p.wanderT=2.5+Math.random()*3.5;p.wander=(Math.random()-.5)*380;p.wanderY=(Math.random()-.5)*300;}
-  const tx=clamp(R.x+300+p.jit*2.4+p.wander,R.x+70,R.x+530);
-  const ty=clamp(R.y+660+(p.wanderY||0),R.y+580,R.y+760); // 街區前場活動,不鑽進建築
-  const spd=p.returning?560:p.patience>0.5?120:215; // M12回城奔跑/想家慢走(世界單位)
+  let tx=clamp(R.x+300+p.jit*2.4+p.wander,R.x+70,R.x+530);
+  let ty=clamp(R.y+660+(p.wanderY||0),R.y+580,R.y+760); // 街區前場活動,不鑽進建築
+  if(p.bucket){if(p.bucket.stage<=0)p.bucket=null; // 提水救火:跑去火場潑水
+   else{tx=p.bucket.wx;ty=p.bucket.wy+130;
+    if(Math.hypot(tx-p.wx,ty-p.wy)<70){p.bucket.stage--;G.stats.firesOut++;
+     burst(p.x,citY(p)-24,16,'#7bf1ff',150,'drop');bubble(p,'潑水!滅了一級火');
+     if(p.bucket.stage<=0)say('火滅了!'+p.name+'提水救了攤位');p.bucket=null;}}}
+  // 沿路通勤:跨排先走到橫向大道(wy=800)再橫移,不穿建築
+  if(!p.bucket&&Math.sign(p.wy-800)!==Math.sign(ty-800)&&Math.abs(p.wy-800)>46){tx=p.wx;ty=800;}
+  if(p.stunT>0)p.stunT-=dt;
+  const spd=p.stunT>0?0:p.bucket?460:p.returning?560:p.patience>0.5?120:215; // M12回城奔跑/想家慢走(世界單位)
   let vx=clamp((tx-p.wx)*1.6,-spd,spd),vy2=clamp((ty-p.wy)*1.6,-spd*0.8,spd*0.8);
+  if(p.knockT>0){p.knockT-=dt;vx+=p.kvx||0;vy2+=p.kvy||0;p.kvx*=Math.pow(0.02,dt);p.kvy*=Math.pow(0.02,dt);} // 爆炸吹飛運動學
   if(Math.abs(tx-p.wx)<26&&Math.abs(ty-p.wy)<26){vx=0;vy2=0;}
   if(p.fleeT>0){p.fleeT-=dt;vx=p.dir*760;}
   if(G.charging){const cr=chargeRadius(),cd=Math.hypot(p.x-G.charging.x,citY(p)-G.charging.y);
-   if(cd<cr*0.85){vx+=(p.x<G.charging.x?-1:1)*900;vy2+=(citY(p)<G.charging.y?-1:1)*520;}} // 空間重建:蓄力圈內市民散開(市民站在落點區,給玩家等/縮圈的空間決策)
-  for(const c of G.crises)if(Math.abs(c.x-p.x)<42&&c.alt<170&&c.alt>0)
-   vx+=(p.x<c.x?-1:1)*520;
+   if(cd<cr*1.1){vx+=(p.x<G.charging.x?-1:1)*1500;vy2+=(citY(p)<G.charging.y?-1:1)*850;}} // 空間獨立審:蓄力掩護加速(舊900/520在bot短蓄力下逃不出0.62圈),等一等市民真的散得開
+  for(const c of G.crises)if(Math.abs(c.x-p.x)<58&&c.alt<280&&c.alt>0){ // 落點預警更早:危機低空市民先掩護
+   vx+=(p.x<c.x?-1:1)*760;vy2+=(p.y<c.y+c.alt?-1:1)*420;}
   p.moving=Math.abs(vx)>26||Math.abs(vy2)>26;
   if(p.moving){if(Math.abs(vx)>26)p.dir=vx>0?1:-1;p.walkPh+=dt*(Math.abs(vx)>380?13:9);}
   p.wx=clamp(p.wx+vx*dt,40,WORLD_W-40);p.wy=clamp(p.wy+vy2*dt,60,WORLD_H-30);syncEnt(p);
+  p.needT=(p.needT||0)-dt; // 個體需求:餓去市場/累回家/想玩去夜市,同屏圖示上限3(外審噪音控管)
+  if(p.needT<=0){p.needT=9+Math.random()*9;
+   p.need=G.citizens.filter(q=>q.need).length<3?(p.state==='shop'?'餓':p.state==='sleep'?'累':p.state==='night'?'玩':null):null;}
   if(p.bubbleCd<=0&&Math.random()<dt*0.25&&!(G.revenge&&G.revenge.state==='charge')
      &&!G.citizens.some(q=>q!==p&&q.bubbleT>0.4)){
    const pool=Math.random()<0.34?PERSONA_LINES[p.persona]: // M12個性台詞(泡泡同時1個,冷卻7-16秒不洗版)
@@ -1190,10 +1250,20 @@ function update(dt){
  G.rings=G.rings.filter(r=>r.life>0);
  G.shake*=Math.pow(0.001,dt);G.flash=Math.max(0,G.flash-dt*2.2);
  G.catPop=Math.max(0,G.catPop-dt*3.2);G.comboPop=Math.max(0,G.comboPop-dt*2);
- const catTxWX=G.charging?clamp(1200+(G.charging.x-W/2)/W*WORLD_W,300,WORLD_W-300):1200;
- G.catWX+=(catTxWX-G.catWX)*Math.min(1,dt*5);
+ // 活城市鏡頭:蓄力凍結;閒置跳區滑翔;焗米dash到蓄力點/鏡頭前排
+ if(!G.charging){ // 焗米嗅覺:畫面外急迫危機自動滑鏡頭(冤死防線,蓄力中不搶)
+  const farUrgent=G.crises.filter(c=>!c.dead&&c.alt<240&&!inView(c.wx,c.wy,30)).sort((a,b)=>a.alt-b.alt)[0];
+  const visUrgent=G.crises.some(c=>!c.dead&&c.alt<200&&inView(c.wx,c.wy,30));
+  if(farUrgent&&!visUrgent&&(G._camAidCd||0)<=0){camJump(farUrgent.wx,farUrgent.wy);G._camAidCd=2.4;say('焗米聞到'+DISTRICTS[farUrgent.di??distOfWorld(farUrgent.wx,farUrgent.wy)].n+'有危機!');}
+  G._camAidCd=Math.max(0,(G._camAidCd||0)-dt);
+  CAM.wx+=(CAM.tx-CAM.wx)*Math.min(1,dt*5.2);CAM.wy+=(CAM.ty-CAM.wy)*Math.min(1,dt*5.2);}
+ const catTxWX=G.charging?clamp(CAM.wx+(G.charging.x-W/2)/(W/VIEW_W),120,WORLD_W-120):CAM.wx;
+ const catTxWY=clamp(CAM.wy+540,720,1520);
+ G.catWX+=(catTxWX-G.catWX)*Math.min(1,dt*7);G.catWY+=(catTxWY-G.catWY)*Math.min(1,dt*4);
  {const q=proj(G.catWX,G.catWY);G.catX=q.x;G.catY=q.y;}
- if(!G.charging)CAM.x+=(clamp((1200-G.catWX)/WORLD_W*36,-18,18)-CAM.x)*Math.min(1,dt*1.6);
+ {const cdi=distOfWorld(CAM.wx,CAM.wy); // 進新街區橫幅:人口/血量一眼讀(外審資訊層)
+  if(G._camDi!==cdi){G._camDi=cdi;G.distBanner={di:cdi,t:1.6};}
+  if(G.distBanner)G.distBanner.t-=dt;}
  // 鏡頭閒置慢移帶視差,蓄力瞄準凍結(外審);實體螢幕座標隨鏡頭同步
  for(const p of G.citizens)if(!p.gone)syncEnt(p);
  for(const c of G.crises)syncEnt(c);
@@ -1431,7 +1501,7 @@ function endGame(){
  // M9.1評級實機校準:逐局par表(審者6局rankScore2440/1526/1580/793/1692/1735對舊門檻
  // 3200/2100/1925/2012/2100/2188全A以下=S不可達;par按實機分布+sim人因分布定,技巧bot
  // S率目標15-30%,SS=parx1.4+品質門+bossKill稀有<=10%)。與sim-blast.mjs S_PAR逐字同步。
- const S_PAR=[2500,2050,2000,2000,1550,1730,1550,1500]; // M11重校:霧輕點硬門後後段rankScore下移
+ const S_PAR=[1580,1290,1260,1260,980,1090,980,950]; // 活城市重校:密度/鏡頭後rankScore下移 // M11重校:霧輕點硬門後後段rankScore下移
  const sThr=S_PAR[Math.min(7,G.sessionN-1)]*(1+0.10*(G.legend||0))*(G.scoreMul||1);
  const qualityS=s=>s.leaks+s.citHit<=26&&popEnd>=9;
  const qualitySS=s=>s.leaks+s.citHit<=16&&s.left<=4&&s.citHit<=9&&popEnd>=11; // M10 SS品質門微放寬
@@ -1549,20 +1619,20 @@ function drawSky(hour,light){
   ctx.fillStyle='#ffd66e';ctx.beginPath();ctx.arc(sx,sy,21,0,6.28);ctx.fill();}
  // 雲(視差0.6)
  ctx.fillStyle='rgba(255,255,255,'+(0.16+light*0.3)+')';
- for(let i=0;i<4;i++){const cx=((i*137+performance.now()/160*(i+1))%(W+130))-65+CAM.x*0.6,cy=44+i*36;
+ for(let i=0;i<4;i++){const cx=((i*137+performance.now()/160*(i+1))%(W+130))-65+-(CAM.wx-1200)*0.055,cy=44+i*36;
   ctx.beginPath();ctx.ellipse(cx,cy,34,11,0,0,6.28);
   ctx.ellipse(cx+22,cy+3,24,9,0,0,6.28);ctx.fill();}
  if(weather.id==='rain'||weather.id==='storm'){ctx.strokeStyle='rgba(160,210,255,.5)';ctx.lineWidth=1.4;ctx.beginPath();
   for(let i=0;i<(weather.id==='storm'?70:42);i++){const x=(i*47+performance.now()/9)%W,y=(i*89+performance.now()/4)%H;
    ctx.moveTo(x,y);ctx.lineTo(x-4,y+13);}ctx.stroke();}
  // 遠山(視差0.18)+遠景天際線(視差0.42):背景在地平線後,不再是底欄貼紙
- const horY=H*0.32;
+ const horY=clamp(proj(1200,0).y,54,H*0.52); // 地平線隨鏡頭(活城市捲動)
  ctx.fillStyle=mixHex('#3a3460','#8ab8d8',light*0.55);
  ctx.beginPath();ctx.moveTo(-40,horY+6);
- for(let i=0;i<=6;i++)ctx.lineTo(-40+i*(W+80)/6+CAM.x*0.18,horY-26-((i*53+daySeed)%64));
+ for(let i=0;i<=6;i++)ctx.lineTo(-40+i*(W+80)/6+-(CAM.wx-1200)*0.016,horY-26-((i*53+daySeed)%64));
  ctx.lineTo(W+40,horY+6);ctx.closePath();ctx.fill();
  ctx.fillStyle=mixHex('#2a2450','#6a9ec4',light*0.5);
- for(let i=0;i<10;i++){const bw=W/9,bh=44+((i*67+daySeed)%66),bx=i*bw-14+CAM.x*0.42;
+ for(let i=0;i<10;i++){const bw=W/9,bh=44+((i*67+daySeed)%66),bx=i*bw-14+-(CAM.wx-1200)*0.038;
   ctx.fillRect(bx,horY+4-bh,bw-6,bh);
   ctx.fillStyle=light<0.6?'rgba(255,215,107,.75)':'rgba(255,255,255,.35)';
   for(let wy=0;wy<3;wy++)for(let wx=0;wx<2;wx++)
@@ -1583,6 +1653,13 @@ function drawGround(light,hour){
   c.forEach(q=>q.y+=lift);
   poly(c,shade(GROUND_COL[di],light*0.92+0.18));
   poly(c,DISTRICT_TINT[di]);
+  ctx.strokeStyle='rgba(255,255,255,.055)';ctx.lineWidth=1; // 人行道鋪面格(大地面不空)
+  for(let gx=R.x+100;gx<R.x+R.w;gx+=100){const a=proj(gx,R.y),b2=proj(gx,R.y+R.h);
+   ctx.beginPath();ctx.moveTo(a.x,a.y+lift);ctx.lineTo(b2.x,b2.y+lift);ctx.stroke();}
+  for(let gy2=R.y+100;gy2<R.y+R.h;gy2+=100){const a=proj(R.x,gy2),b2=proj(R.x+R.w,gy2);
+   ctx.beginPath();ctx.moveTo(a.x,a.y+lift);ctx.lineTo(b2.x,b2.y+lift);ctx.stroke();}
+  {const pc=proj(R.x+300,R.y+660);ctx.strokeStyle='rgba(255,233,168,.20)';ctx.lineWidth=2;
+   ctx.beginPath();ctx.ellipse(pc.x,pc.y+lift,74*pc.s,20*pc.s,0,0,6.28);ctx.stroke();} // 街區廣場
   ctx.strokeStyle='rgba(255,255,255,.14)';ctx.lineWidth=1.2;ctx.beginPath();
   ctx.moveTo(c[0].x,c[0].y);c.forEach(q=>ctx.lineTo(q.x,q.y));ctx.closePath();ctx.stroke();
   if(di===7){ // 高台階梯線
@@ -1620,7 +1697,7 @@ function drawBuildingW(b,light,hour){
  const bl=proj(b.wx-b.w/2,b.wy-b.d*0.38),br=proj(b.wx+b.w/2,b.wy-b.d*0.38);
  const lift=di===7?-7:di===4?4:0;
  [fl,fr,bl,br].forEach(q=>q.y+=lift);
- const bh=b.h*0.118*(0.24+0.76*Math.max(0,hp)/100);
+ const bh=b.h*0.165*(0.24+0.76*Math.max(0,hp)/100); // 活城市建築放大:體積看得見
  const top=(q)=>({x:q.x,y:q.y-bh*q.s});
  shadow((fl.x+fr.x)/2,fl.y+4,(fr.x-fl.x)*0.58,.36);
  if(b.kind==='tree'||b.kind==='park'){ // 公園樹群佔空間
@@ -1652,7 +1729,7 @@ function drawBuildingW(b,light,hour){
  // 窗格:正面+側面,晚上亮燈
  const night=light<0.62,cols=Math.max(2,Math.round(b.w/150)),rows=Math.max(2,Math.round(bh/30));
  for(let wy=0;wy<rows;wy++)for(let wx=0;wx<cols;wx++){
-  const lit=(di+wy*3+wx+daySeed)%3!==0;
+  const lit=((di*7+wy*3+wx+daySeed)%10)<(G?clamp(G.happy/11,1.5,9):7); // 燈火密度=幸福看得見(活城市)
   ctx.fillStyle=night&&lit?'#ffd76b':shade('#2c3a55',light+0.25);
   const ww=(fr.x-fl.x)/cols*0.42,wh=Math.min(11,bh*fl.s/rows*0.44);
   ctx.fillRect(fl.x+(wx+0.3)*(fr.x-fl.x)/cols,top(fl).y+8+wy*(bh*fl.s-14)/rows,ww,wh);}
@@ -1704,20 +1781,25 @@ function drawLandmarkW(b,fl,fr,tfl,tfr,bh,light,hour,now){
   ctx.strokeStyle=shade('#7d3f4a',light);ctx.lineWidth=4.4*s;ctx.lineCap='round';
   ctx.beginPath();ctx.moveTo(cx-19*s,fl.y);ctx.lineTo(cx-19*s,tfl.y+30*s);
   ctx.quadraticCurveTo(cx,tfl.y+13*s,cx+19*s,tfl.y+30*s);ctx.lineTo(cx+19*s,fl.y);ctx.stroke();
-  if(G){const pr=priceOf();
+  if(G){const pr=priceOf(),flip=Math.abs(Math.sin((1-(G.priceFlip||0))*3.14)); // 物價牌即時翻價
+   ctx.save();ctx.translate(cx,tfl.y+11);ctx.scale(1,0.25+0.75*flip);
    ctx.fillStyle=pr>1.55?'#8a2438':pr>1.25?'#8a6424':'#2e6b4f';
-   rr(cx-27,tfl.y+2,54,18,5);ctx.fill();
+   rr(-34,-11,68,22,5);ctx.fill();
    ctx.strokeStyle='#f7ecd0';ctx.lineWidth=1.3;ctx.stroke();
-   ctx.fillStyle='#fff';ctx.font='bold 11.5px system-ui';ctx.textAlign='center';
-   ctx.fillText('物價 x'+pr.toFixed(2),cx,tfl.y+15);}}
- else if(b.kind==='stall'){ // 攤棚條紋+菜箱
-  for(let i=0;i<4;i++){ctx.fillStyle=shade(i%2?(di===3?'#f2b84d':'#e85d75'):'#f7ecd0',light);
+   ctx.fillStyle='#fff';ctx.font='900 12.5px system-ui';ctx.textAlign='center';
+   ctx.fillText('物價 x'+pr.toFixed(2)+(pr>1.25?' ▲':' ▼'),0,4.5);ctx.restore();}}
+ else if(b.kind==='stall'){ // 攤棚條紋+菜箱;幸福低關門(活城市冷清看得見)
+  const closed=G&&G.happy<32;
+  for(let i=0;i<4;i++){ctx.fillStyle=shade(closed?'#6b6a7a':i%2?(di===3?'#f2b84d':'#e85d75'):'#f7ecd0',light);
    const x0=fl.x+i*(fr.x-fl.x)/4;
    ctx.beginPath();ctx.moveTo(x0,tfl.y+13*s);ctx.lineTo(x0+3,tfl.y-4*s);
    ctx.lineTo(x0+(fr.x-fl.x)/4-3,tfl.y-4*s);ctx.lineTo(x0+(fr.x-fl.x)/4,tfl.y+13*s);
    ctx.closePath();ctx.fill();}
   ctx.fillStyle=shade('#8a6a44',light);ctx.fillRect(cx-16*s,fl.y-10*s,13*s,10*s);
   ctx.fillRect(cx+4*s,fl.y-10*s,13*s,10*s);
+  if(closed){ctx.fillStyle='rgba(16,10,30,.85)';rr(cx-17,fl.y-30*s,34,15,4);ctx.fill();
+   ctx.fillStyle='#ffb8cc';ctx.font='900 10px system-ui';ctx.textAlign='center';
+   ctx.fillText('關門',cx,fl.y-30*s+11);}
   ctx.fillStyle='#7ddb8a';ctx.beginPath();ctx.arc(cx-10*s,fl.y-11*s,3.4*s,0,6.28);ctx.fill();
   ctx.fillStyle='#ffb84d';ctx.beginPath();ctx.arc(cx+10*s,fl.y-11*s,3.4*s,0,6.28);ctx.fill();}
  else if(b.kind==='night'){ // 夜市燈籠柱列+霓虹
@@ -1822,22 +1904,53 @@ function drawFacilityW(di,light,hour){
  ctx.fillStyle='rgba(16,10,30,.78)';rr(cx-flw/2,cy-50*s,flw,13,6);ctx.fill();
  ctx.fillStyle='#fff';ctx.fillText(FACILITIES[f].n,cx,cy-50*s+9.5);
 }
-function drawMinimap(){
+function drawMinimap(){ // 活城市小地圖:8區血量+危機數+委託/離城標記+鏡頭框,點/拖跳區
  if(!G)return;
- const mw=78,mh=52,mx=W-mw-7,my=7;
- ctx.fillStyle='rgba(12,8,26,.78)';rr(mx-3,my-3,mw+6,mh+6,8);ctx.fill();
+ const mw=104,mh=70,mx=W-mw-7,my=7;MM={x:mx,y:my,w:mw,h:mh};
+ ctx.fillStyle='rgba(12,8,26,.82)';rr(mx-3,my-3,mw+6,mh+6,8);ctx.fill();
  ctx.strokeStyle='rgba(255,207,63,.65)';ctx.lineWidth=1.2;ctx.stroke();
  for(let di=0;di<8;di++){const hp=G.districtHp[di];
   const gx=mx+(di%4)*mw/4,gy=my+Math.floor(di/4)*mh/2;
   ctx.fillStyle=hp<=0?'#5a2436':hp>55?'#2e6b4f':hp>28?'#8a6424':'#8a2438';
-  ctx.fillRect(gx+1,gy+1,mw/4-2,mh/2-2);}
+  ctx.fillRect(gx+1,gy+1,mw/4-2,mh/2-2);
+  const n=G.crises.filter(c=>!c.dead&&c.di===di).length;
+  if(n){ctx.fillStyle='#fff';ctx.font='900 10px system-ui';ctx.textAlign='center';
+   ctx.fillText(n,gx+mw/8,gy+mh/4+3.5);}}
  ctx.fillStyle='#ff5d5d';
  for(const c of G.crises){if(c.wx===undefined)continue;
   ctx.beginPath();ctx.arc(mx+clamp(c.wx/WORLD_W,0,1)*mw,my+clamp(c.wy/WORLD_H,0,1)*mh,2.1,0,6.28);ctx.fill();}
+ for(const p of G.citizens){if(p.gone)continue;
+  if(p.leaving){ctx.fillStyle='#fff';ctx.fillRect(mx+p.wx/WORLD_W*mw-2,my+p.wy/WORLD_H*mh-2,4,4);}
+  else if(G.quests&&G.quests.some(q=>q.citizen===p.name&&!q.done&&!q.failed&&G.t>=q.at)){
+   ctx.fillStyle='#ffcf3f';ctx.font='900 10px system-ui';ctx.textAlign='center';
+   ctx.fillText('!',mx+p.wx/WORLD_W*mw,my+p.wy/WORLD_H*mh+3);}}
  ctx.fillStyle='#ffcf3f';ctx.beginPath();
  ctx.arc(mx+clamp(G.catWX/WORLD_W,0,1)*mw,my+clamp(G.catWY/WORLD_H,0,1)*mh,3.2,0,6.28);ctx.fill();
- ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=1.2;
- ctx.strokeRect(mx+2+CAM.x*0.14,my+2,mw-4,mh-4); // 鏡頭框
+ ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=1.6;
+ ctx.strokeRect(mx+(CAM.wx-VIEW_W/2)/WORLD_W*mw,my+clamp((CAM.wy-700)/WORLD_H,0,1)*mh,
+  VIEW_W/WORLD_W*mw,clamp(1400/WORLD_H,0,1)*mh); // 鏡頭框=真視野
+}
+function drawEdgeArrows(){ // 畫面外危機箭頭:方向+倒數秒+數量,點箭頭跳鏡頭(外審資訊層)
+ ARROWS=[];if(!G||G.over)return;
+ const far=G.crises.filter(c=>!c.dead&&c.type!=='plane'&&(c.x<-14||c.x>W+14||c.y<-30)&&c.alt>0)
+  .sort((a,b)=>a.alt/Math.max(20,a.vy)-b.alt/Math.max(20,b.vy));
+ const shown=far.slice(0,2);
+ shown.forEach((c,i)=>{
+  const ax=clamp(c.x,30,W-30),ay=c.x<-14||c.x>W+14?clamp(c.y,104,H-90):104; // 箭頭避開小地圖
+  const sec=Math.max(0,c.alt/Math.max(20,c.vy));
+  const urgent=sec<2.2,pulse=urgent?(Math.sin(performance.now()/70)>0?1:0.45):1;
+  ctx.save();ctx.globalAlpha=pulse;ctx.translate(ax,ay);
+  ctx.fillStyle=urgent?'#ff3b30':'rgba(138,36,56,.92)';
+  ctx.beginPath();ctx.arc(0,0,17,0,6.28);ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
+  const ang=Math.atan2(c.y-ay,c.x-ax);
+  ctx.rotate(ang);ctx.fillStyle='#fff';ctx.beginPath();
+  ctx.moveTo(10,0);ctx.lineTo(-4,-6);ctx.lineTo(-4,6);ctx.closePath();ctx.fill();
+  ctx.rotate(-ang);ctx.font='900 10px system-ui';ctx.textAlign='center';
+  ctx.fillText(sec.toFixed(0)+'s',0,26);
+  if(i===0&&far.length>2){ctx.fillStyle='#ffe9a8';ctx.fillText('+'+(far.length-2),0,-21);}
+  ctx.restore();
+  ARROWS.push({x:ax,y:ay,wx:c.wx,wy:c.wy});});
 }
 function drawCitizen(p,light){
  // M12個性演出:6種個性配件/步態/反應(膽小抱枕小碎步/貪吃雞腿搖擺/愛跳舞緞帶彈跳轉圈/
@@ -1858,7 +1971,7 @@ function drawCitizen(p,light){
  const lookBack=p.leaving&&Math.sin(now/700+p.walkPh)>0.55; // 離城回頭看
  ctx.scale(p.dir*s*(lookBack?-0.85:1)*spinX,s);
  const injured=p.injured>0;
- const tilt=(injured?0.16:0)+(per==='timid'?0.13:per==='grumpy'?0.1:per==='showoff'?-0.09:0)
+ const tilt=(p.knockT>0?Math.sin(now/45)*0.9:0)+(injured?0.16:0)+(per==='timid'?0.13:per==='grumpy'?0.1:per==='showoff'?-0.09:0)
   +(per==='foodie'&&p.moving?Math.sin(p.walkPh)*0.07:per==='sleepy'?Math.sin(now/800+p.walkPh)*0.06:0)
   +(droop?0.17:0)+(react==='jump'?-0.12:0);
  ctx.rotate(tilt);
@@ -2014,6 +2127,13 @@ function drawCitizen(p,light){
   const tw=ctx.measureText(label).width+8;rr(p.x-tw/2,y+5,tw,13,6);ctx.fill();
   ctx.fillStyle=p.heart<0?'#ff9db0':p.heart>0?'#ffb8cc':'#fff';
   ctx.fillText(label,p.x,y+15);}
+ if(p.bucket){ctx.fillStyle='#4da8c9';rr(p.x+9,hy+8,11,10,2);ctx.fill(); // 提水桶
+  ctx.strokeStyle='#bfe9ff';ctx.lineWidth=1.6;ctx.beginPath();
+  ctx.arc(p.x+14.5,hy+8,5,3.14,0);ctx.stroke();}
+ else if(p.need&&!p.leaving){ctx.fillStyle='rgba(16,10,30,.78)'; // 需求圖示(餓/累/玩)
+  ctx.beginPath();ctx.arc(p.x-13,hy-2,8,0,6.28);ctx.fill();
+  ctx.fillStyle='#ffe9a8';ctx.font='900 9.5px system-ui';ctx.textAlign='center';
+  ctx.fillText(p.need,p.x-13,hy+1.5);}
  // 對話泡泡
  if(p.bubbleT>0&&p.bubble){
   ctx.font='bold 11px system-ui';
@@ -2322,7 +2442,7 @@ function drawStreetDensity(light,hour){
   ctx.strokeStyle=shade('#5c4426',light);ctx.lineWidth=1.3;
   ctx.strokeRect(q.x,q.y-12*q.s,13*q.s,12*q.s);}
  if(light>0.6){ctx.strokeStyle='rgba(40,50,80,.65)';ctx.lineWidth=1.8;ctx.lineCap='round';
-  for(let i=0;i<3;i++){const bx=((performance.now()/46*(i+1)+i*150)%(W+80))-40+CAM.x*0.5,
+  for(let i=0;i<3;i++){const bx=((performance.now()/46*(i+1)+i*150)%(W+80))-40+-(CAM.wx-1200)*0.045,
    by=58+i*26+Math.sin(performance.now()/300+i)*4,fl2=Math.sin(performance.now()/130+i*2)*3.4;
    ctx.beginPath();ctx.moveTo(bx-7,by+fl2);ctx.quadraticCurveTo(bx,by-3,bx,by);
    ctx.quadraticCurveTo(bx,by-3,bx+7,by+fl2);ctx.stroke();}}
@@ -2432,10 +2552,26 @@ function draw(){
    ctx.beginPath();ctx.moveTo(cx-12,gy-42);ctx.lineTo(cx-15,gy-57);ctx.lineTo(cx-4,gy-48);ctx.closePath();ctx.fill();
    ctx.beginPath();ctx.moveTo(cx+12,gy-42);ctx.lineTo(cx+15,gy-57);ctx.lineTo(cx+4,gy-48);ctx.closePath();ctx.fill();
    ctx.fillStyle='#ffcf3f';ctx.beginPath();ctx.arc(cx-4.6,gy-34,2.2,0,6.28);ctx.arc(cx+4.6,gy-34,2.2,0,6.28);ctx.fill();}});}
- drawables.sort((a,b)=>a.wy-b.wy).forEach(d=>d.f());
+ drawables.sort((a,b)=>a.wy-b.wy).forEach(d=>{if(d.wy>CAM.wy-1050&&d.wy<CAM.wy+1050)d.f();}); // 活城市視野裁剪(效能)
+ for(const f of G.fires){const q=proj(f.wx,f.wy),now2=performance.now()/90; // 攤位火災看得見
+  for(let i=0;i<f.stage+1;i++){const fx=q.x+(i-1)*13*q.s,fy=q.y;
+   ctx.fillStyle='rgba(255,110,40,.92)';ctx.beginPath();
+   ctx.ellipse(fx,fy-12*q.s,8*q.s,(15+Math.sin(now2+i*2)*4)*q.s,0,0,6.28);ctx.fill();
+   ctx.fillStyle='rgba(255,205,90,.95)';ctx.beginPath();
+   ctx.ellipse(fx,fy-8*q.s,4.4*q.s,8*q.s,0,0,6.28);ctx.fill();}
+  ctx.fillStyle='#ff8a3d';ctx.font='900 11px system-ui';ctx.textAlign='center';
+  ctx.fillText('火災'+f.stage+'級',q.x,q.y-40*q.s);}
  drawDistrictLabels(light);
  drawMinimap();
- for(const c of G.crises)drawCrisis(c,light);
+ drawEdgeArrows();
+ if(G.distBanner&&G.distBanner.t>0){const db=G.distBanner,di=db.di;
+  const popDi=G.citizens.filter(p=>!p.gone&&distOfWorld(p.wx,p.wy)===di).length;
+  ctx.globalAlpha=clamp(db.t,0,1);ctx.fillStyle='rgba(16,10,30,.82)';
+  rr(W/2-86,86,172,24,12);ctx.fill();ctx.fillStyle='#ffe9a8';
+  ctx.font='900 13px system-ui';ctx.textAlign='center';
+  ctx.fillText(DISTRICTS[di].n+' 人口'+popDi+' 血量'+Math.round(G.districtHp[di]),W/2,102);
+  ctx.globalAlpha=1;}
+ for(const c of G.crises)if(c.x>-90&&c.x<W+90&&c.y>-140&&c.y<H+90)drawCrisis(c,light);
  if(G.boss&&!G.boss.dead){const b=G.boss;
   {const g=proj(b.wx,b.wy);shadow(g.x,g.y,40,.34);}
   ctx.save();ctx.translate(b.x,b.y);ctx.rotate(Math.sin(G.t*2)*0.05);
@@ -2478,7 +2614,11 @@ function draw(){
   ctx.beginPath();ctx.arc(ch.x,ch.y,r,0,6.28);ctx.stroke();ctx.setLineDash([]);
   ctx.fillStyle='rgba(255,180,60,.15)';ctx.beginPath();ctx.arc(ch.x,ch.y,r,0,6.28);ctx.fill();
   let danger=0,kills=0;
-  for(const p of G.citizens)if(!p.gone&&Math.hypot(p.x-ch.x,citY(p)-ch.y)<r*0.62)danger++;
+  ctx.strokeStyle='rgba(255,59,48,.95)';ctx.lineWidth=2.4;ctx.setLineDash([4,4]); // 市民危險內圈與判定同半徑,警告看得懂
+  ctx.beginPath();ctx.arc(ch.x,ch.y,r*CIT_R,0,6.28);ctx.stroke();ctx.setLineDash([]);
+  for(const p of G.citizens)if(!p.gone&&Math.hypot(p.x-ch.x,citY(p)-ch.y)<r*CIT_R){danger++;
+   ctx.fillStyle='#ff3b30';ctx.font='900 17px system-ui';ctx.textAlign='center';
+   ctx.fillText('!',p.x,citY(p)-46);}
   for(const c of G.crises){const occ=occludedByBuilding(ch.x,ch.y,c);
    if(Math.hypot(c.x-ch.x,c.y-ch.y)<(occ?r*0.7:r)+c.r)kills++;
    else if(occ&&Math.hypot(c.x-ch.x,c.y-ch.y)<r+c.r){ // 外審:遮擋紅虛線預告,不冤枉
@@ -2558,7 +2698,7 @@ function draw(){
   ctx.fillStyle='#ffe9a8';ctx.font='900 15px system-ui';ctx.textAlign='center';
   ctx.fillText('停電 '+Math.ceil(G.blackoutT)+'s',W/2,22);}
  if(G&&!G.over){ctx.fillStyle='rgba(123,241,255,.85)';ctx.font='900 13px system-ui'; // M10風向箭頭:霧隨風飄的預判資訊
-  ctx.textAlign=G.windDir>0?'left':'right';ctx.fillText(G.windDir>0?'風→':'←風',G.windDir>0?10:W-10,22);ctx.textAlign='center';}
+  ctx.textAlign='left';ctx.fillText(G.windDir>0?'風→':'←風',10,22);ctx.textAlign='center';}
  if(G&&G.flash>0){ctx.fillStyle='rgba(255,220,150,'+G.flash+')';ctx.fillRect(0,0,W,H);}
  if(G&&G.crashT>0){ctx.strokeStyle='rgba(255,59,48,'+(0.55+Math.sin(performance.now()/110)*0.35)+')'; // M11崩盤慢動作紅框
   ctx.lineWidth=9;ctx.strokeRect(4,4,W-8,H-8);
@@ -2571,7 +2711,7 @@ function draw(){
 }
 function chargeRadius(){if(!G.charging)return 0;
  const held=(performance.now()-G.charging.at)/1000;
- return Math.min(132,30+held*118)*G.radiusMul*(G.frenzyT>0?1.3:1);}
+ return Math.min(150,34+held*132)*G.radiusMul*(G.frenzyT>0?1.3:1);} // 活城市大空間:爆圈放大對應街區尺度
 let last=0;
 function loop(ts){const dt=Math.min(.05,(ts-last)/1000||0.016);last=ts;
  if(G&&G.charging)updateChargeSfx(chargeRadius());
@@ -2579,11 +2719,20 @@ function loop(ts){const dt=Math.min(.05,(ts-last)/1000||0.016);last=ts;
  if(G&&!G.over)requestAnimationFrame(loop);else draw();}
 function pos(e){const r=cv.getBoundingClientRect();
  return{x:e.clientX-r.left,y:e.clientY-r.top};}
-cv.addEventListener('pointerdown',e=>{if(!G||G.over||paused||G.cool>0)return;
- const p=pos(e);G.charging={x:p.x,y:p.y,at:performance.now(),sx:p.x,sy:p.y};
+let panning=false;
+cv.addEventListener('pointerdown',e=>{if(!G||G.over||paused)return;
+ const p=pos(e);
+ if(MM&&p.x>=MM.x-4&&p.x<=MM.x+MM.w+4&&p.y>=MM.y-4&&p.y<=MM.y+MM.h+4){ // 小地圖點/拖平移看全城
+  panning=true;camJump((p.x-MM.x)/MM.w*WORLD_W,(p.y-MM.y)/MM.h*WORLD_H);audio();return;}
+ const ar=ARROWS.find(a=>Math.hypot(a.x-p.x,a.y-p.y)<24);
+ if(ar){camJump(ar.wx,ar.wy);say('鏡頭跳過去!危機在'+DISTRICTS[distOfWorld(ar.wx,ar.wy)].n);audio();return;}
+ if(G.cool>0)return;
+ G.charging={x:p.x,y:p.y,at:performance.now(),sx:p.x,sy:p.y};
  G.swipeTrail=[p];
  audio();startChargeSfx();beep(330,.08,'sine',.06);});
-cv.addEventListener('pointermove',e=>{if(G&&G.charging){const p=pos(e);
+cv.addEventListener('pointermove',e=>{const p0=pos(e);
+ if(panning&&MM){camJump((p0.x-MM.x)/MM.w*WORLD_W,(p0.y-MM.y)/MM.h*WORLD_H);return;}
+ if(G&&G.charging){const p=p0;
  G.charging.x=p.x;G.charging.y=p.y;
  if(G.swipeTrail)G.swipeTrail.push(p);}});
 // M7 新動詞甩尾(第5局解鎖):快速滑動沿軌跡走廊推+傷1,氣球只推不傷;
@@ -2640,6 +2789,17 @@ function release(){if(!G||!G.charging)return;G.lastActionT=G.t;
  if(held<180){ // M8輕點精準拆彈:點中危機中心=拆彈擊殺(不可取代:不傷市民不破氣球),點偏=推開;亂點過熱退化要輸
   G.stats.taps++;G.cool=0.4;G.heat+=0.12*G.heatMul;G.catPop=0.7;beep(660,.09,'sine',.12);
   if(G.heat>1){G.stats.overheat++;G.heat=0.4;G.cool+=2.2;hurtHappy(8,'市長過熱暈了');say('亂點過熱!精準拆彈才有用');return;}
+  const lv=G.citizens.find(p=>p.leaving&&Math.hypot(p.x-ch.x,citY(p)-ch.y)<52); // 離城攔截:花罐安撫留下(決策不是過場)
+  if(lv){if(G.caps>=10){G.caps-=10;localStorage.setItem('city_caps',G.caps);
+    lv.leaving=false;lv.patience=0.35;lv.heart=clamp(lv.heart+1,-3,5);
+    localStorage.setItem('heart_'+lv.name,lv.heart);G.stats.intercepted++;
+    bubble(lv,'好啦…市長都親自留我了');say(lv.name+'被攔下來了!罐蓋-10');sfxThank();}
+   else say('罐蓋不夠10,攔不住'+lv.name+'…');return;}
+  const qp=G.citizens.find(p=>!p.gone&&Math.hypot(p.x-ch.x,citY(p)-ch.y)<48
+   &&G.quests&&G.quests.some(q=>q.citizen===p.name&&!q.done&&!q.failed&&G.t>=q.at&&!q.accepted));
+  if(qp){const q=G.quests.find(q=>q.citizen===qp.name&&!q.done&&!q.failed&&G.t>=q.at&&!q.accepted);
+   q.accepted=true;bubble(qp,questDef(q).label(qp.name).slice(0,16));
+   say('接了'+qp.name+'的委託:'+questDef(q).short);beep(1174,.14);return;} // 走過去點市民接委託
   const diveB=G.crises.find(c=>!c.dead&&c.type==='balloon'&&c.dive&&Math.hypot(c.x-ch.x,c.y-ch.y)<56);
   if(diveB){diveB.dive=false;diveB.baseVy=30;diveB.vy=-24;G.stats.diveSave++;G.score+=10; // M10點中俯衝氣球優先煞車,不被旁邊危機吃掉
    float(diveB.x,diveB.y-34,'救回氣球!+10','#9dffb0',14);burst(diveB.x,diveB.y,12,'#9dffb0',140,'spark');return;}
@@ -2681,18 +2841,18 @@ function release(){if(!G||!G.charging)return;G.lastActionT=G.t;
     float(c.x,c.y-34,'救回氣球!+10','#9dffb0',14);continue;}
    c.vy*=-0.55;c.vx+=(c.x<ch.x?-1:1)*90;}
   float(ch.x,ch.y-30,G.sessionN>=2?'雙爪推!':'喵掌推!','#9dffb0',13);return;}
- G.cool=0.55+r/130;G.heat+=0.44*G.heatMul;
+ G.cool=0.55+r/130;G.heat+=0.44*(r>130?2.4:r>104?1.5:1)*G.heatMul; // 蓄滿大爆過熱更重(退化maxBlast要輸)
  if(G.heat>1){G.stats.overheat++;G.heat=0.4;G.cool+=2.2;
   hurtHappy(8,'市長過熱暈了');say('連點過熱!焗米暈了,蓄大圈清群聚!');}
  blast(ch.x,ch.y,r);}
-cv.addEventListener('pointerup',release);
+cv.addEventListener('pointerup',e=>{if(panning){panning=false;return;}release();});
 cv.addEventListener('pointercancel',()=>{if(G)G.charging=null;stopChargeSfx();});
 function start(){SESSION.n++;SESSION.ts=Date.now();store.set('city_session',SESSION);
  weather=weatherForSession(SESSION.n);
  G=applySkills(newGame());G.quests=makeQuests(G.citizens);paused=false;
  // M5 前10秒鉤子:開場即危機群聚+油桶,第一爆就完美連鎖,教學靠做
  const cx=W/2,cy=H*0.3;
- [[-270,-16],[0,8],[270,-16]].forEach(o=>{const c={wx:1200+o[0],wy:520,alt:proj(1200,520).y-cy-o[1],
+ [[-270,-16],[0,8],[270,-16]].forEach(o=>{const c={wx:1200+o[0],wy:620,alt:300-o[1],
    x:0,y:0,type:'fire',vy:24,vx:0,hp:1,r:17,age:0,dead:false};
   G.crises.push(syncEnt(c));});
  if(G.props[0]){G.props[0].wx=1740;G.props[0].wy=560;G.props[0].di=2;G.props[0].alive=true;syncEnt(G.props[0]);}
@@ -2739,7 +2899,7 @@ $('ultBtn').onclick=()=>{if(!G||G.over||paused)return;G.lastActionT=G.t;
   G.crises=G.crises.filter(c=>!c.dead);
   if(G.boss&&!G.boss.dead){G.boss.hp-=3;float(G.boss.x,G.boss.y-54,'核彈-3','#ff5d5d',21);
    if(G.boss.hp<=0){G.boss.dead=true;G.stats.bossKill++;G.score+=500;addCaps(20,G.boss.x,G.boss.y);}}
-  G.happy=Math.min(happyCap(),G.happy+16);G.score+=n*15;G.stats.ultScore+=n*15;G.chaos=0;G.cops=[];
+  G.happy=Math.min(happyCap(),G.happy+12);G.score+=n*15;G.stats.ultScore+=n*15;G.chaos=0;G.cops=[];
   G.shake=20;G.flash=.55;G.freeze=.1;boomSound(true);
   if(navigator.vibrate)navigator.vibrate([120,60,180]);
   G.banner={text:'憤怒核彈!',t:2.2};say('憤怒核彈清屏!幸福+16,離城市民想回家了');return;}
@@ -2834,7 +2994,7 @@ const REMOTE_HAIR=['bun','long','spiky','cap','bald'];
 function remoteCitizens(){
  const list=cityState&&Array.isArray(cityState.citizens_present)?cityState.citizens_present:[];
  const perDist={};
- return list.slice(0,30).map(c=>{
+ return list.slice(0,16).map(c=>{ // agent市民上限16(外審效能)
   const name=String(c.name||'無名市民'),kind=c.kind==='agent'?'agent':'human';
   const di=districtIdx(c.district,name),slot=perDist[di]=(perDist[di]||0)+1;
   const h=hashStr(name),R=DIST_RECT[di];

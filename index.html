@@ -99,9 +99,11 @@ summary{cursor:pointer;font-weight:800;color:#ffe9a8}
 /* 活明信片首屏(2026-12-22使用者判:光看畫面就知道差別):一屏一個地方一隻大焗米一件事,HUD/文字牆開局才進,系統不砍 */
 body.postcard #hud,body.postcard #hud2,body.postcard #questBar,body.postcard #msgRow,body.postcard #m4{display:none!important}
 body.postcard #startOv{inset:0;height:100dvh;background:none;align-items:flex-end;justify-content:stretch;padding:0;pointer-events:none;overflow:hidden}
-body.postcard #startOv .card{pointer-events:auto;background:linear-gradient(180deg,rgba(10,6,20,0),rgba(10,6,20,.52) 36%,rgba(10,6,20,.94));box-shadow:none;border-radius:0;max-width:none;width:100%;padding:64px 20px 28px;overflow:visible}
+body.postcard #startOv .card{pointer-events:auto;background:linear-gradient(180deg,rgba(10,6,20,0),rgba(10,6,20,.46) 34%,rgba(10,6,20,.94));box-shadow:none;border-radius:0;max-width:none;width:100%;padding:54px 20px 24px;overflow:visible}
 body.postcard #catFace,body.postcard #startOv .alarm,body.postcard #cityLine,body.postcard #startHooks,body.postcard #bestLine,body.postcard #startOv details{display:none!important}
-body.postcard #startOv h1{font-size:34px;text-shadow:0 3px 18px #000;letter-spacing:1px}
+body.postcard #startOv h1{font-size:29px;white-space:nowrap;text-shadow:0 3px 18px #000;letter-spacing:1px}
+#placeLine{display:none}
+body.postcard #placeLine{display:block;font-size:14px;font-weight:800;color:#ffe9a8;text-shadow:0 2px 10px #000;margin:2px 0 0}
 body.postcard #startOv p{font-size:17px;text-shadow:0 2px 10px #000;margin:4px 0 14px}
 body.postcard #startOv p span{display:none}
 body.postcard #startBtn{font-size:23px;padding:16px 52px;border-radius:999px;box-shadow:0 10px 30px rgba(0,0,0,.55)}
@@ -150,6 +152,7 @@ body.postcard #bookBtn{background:transparent;color:#cfc2f5;font-size:13px;paddi
 <div class="overlay" id="startOv"><div class="card">
  <div id="catFace" role="img" aria-label="焗米大臉"></div>
  <h1>焗米貓城：市長大爆炸</h1>
+ <div id="placeLine"></div>
  <div class="alarm">警報!危機掉下來了!焗米餓到吵翻天——快炸!</div>
  <p id="cityLine">危機從天上掉下來了！</p>
  <p style="font-size:17px"><b>按住</b>蓄力，<b>放開</b>引爆。炸危機，別炸市民。<br>
@@ -299,7 +302,12 @@ const CIT_R=0.45; // 空間獨立審:市民爆傷半徑(舊index0.62/sim0.50/策
 const SPAWN_W=[3,3,4,3,3,2,2,2]; // 危機街區加權:市場權重保物價壓力(舊5區市場佔20%,新4/22=18%)
 const VIEW_W=1020; // 活城市重建:視野寬1020世界單位(約1.7街區,每區約229px),全城2400x1600真捲動,不縮進一屏(使用者連判越改越小)
 const CAM={wx:1200,wy:800,tx:1200,ty:800}; // 鏡頭世界座標:跟隨焗米/小地圖拖曳跳區/邊緣箭頭跳,蓄力瞄準凍結(外審:瞄準不漂移)
+const isPostcard=()=>document.body.classList.contains('postcard');
+// 活明信片一屏一個地方:依真實台北時刻選地方(傍晚後夜市亮燈/早上市場開攤/白天公園),光線同源
+function postcardPlace(){const h=QS.has('hour')?START_HOUR:taipeiHour();
+ const di=h>=17.5||h<5?3:h<11?2:6;return{di,h,R:DIST_RECT[di]};}
 function proj(wx,wy){const t=clamp((wy-CAM.wy+800)/1600,0,1);
+ if(isPostcard())return{x:W/2+(wx-CAM.wx)*(W/640),y:H*0.38+(wy-CAM.wy)*0.50,s:lerp(0.92,1.30,t),t}; // 明信片推近:一區佔滿一屏
  return{x:W/2+(wx-CAM.wx)*(W/VIEW_W),y:H*0.40+(wy-CAM.wy)*0.50,s:lerp(0.78,1.16,t),t};}
 const camClamp=()=>{CAM.tx=clamp(CAM.tx,VIEW_W/2-90,WORLD_W-VIEW_W/2+90);CAM.ty=clamp(CAM.ty,470,900);};
 function camJump(wx,wy){CAM.tx=wx;CAM.ty=wy;camClamp();if(G)G.stats.camJumps++;} // 跳區滑翔約0.3秒(外審:戰鬥不長平移)
@@ -324,7 +332,7 @@ DISTRICTS.forEach((d,di)=>{const R=DIST_RECT[di];
  kinds.forEach((kind,i)=>{const[ox,oy,w,dep,h]=spots[i];
   BUILDINGS.push({di,kind,wx:R.x+ox,wy:R.y+oy,w,d:dep,h:h*(0.9+((di*7+i*13)%10)/50)});});});
 function buildingScreenRect(b){const hp=G?G.districtHp[b.di]:100;
- const bh=b.h*0.165*(0.24+0.76*Math.max(0,hp)/100); // 活城市建築放大:體積看得見
+ const bh=b.h*0.165*(0.24+0.76*Math.max(0,hp)/100)*(isPostcard()?1.6:1); // 活城市建築放大;明信片地標聳立
  const fl=proj(b.wx-b.w/2,b.wy),fr=proj(b.wx+b.w/2,b.wy),bk=proj(b.wx+b.w/2,b.wy-b.d*0.38);
  return{x:fl.x,y:fl.y-bh*fl.s,w:fr.x-fl.x,h:bh*fl.s,topY:bk.y-bh*bk.s,wy:b.wy};}
 // 爆炸建築遮擋:爆心->危機線段穿過高建築正面且危機在建築後方=有效半徑7折(蓄力時紅虛線預告)
@@ -1661,9 +1669,10 @@ function drawGround(light,hour){
   const lift=di===7?-7:di===4?4:0; // 焗米窩高台/港邊低地(外審高度差)
   const c=[proj(R.x,R.y),proj(R.x+R.w,R.y),proj(R.x+R.w,R.y+R.h),proj(R.x,R.y+R.h)];
   c.forEach(q=>q.y+=lift);
+  if(isPostcard()&&di!==postcardPlace().di){poly(c,shade('#2a2140',light*0.9+0.2));continue;} // 鄰區退成夜色,不搶地方
   poly(c,shade(GROUND_COL[di],light*0.92+0.18));
   poly(c,DISTRICT_TINT[di]);
-  ctx.strokeStyle='rgba(255,255,255,.055)';ctx.lineWidth=1; // 人行道鋪面格(大地面不空)
+  if(!isPostcard()){ctx.strokeStyle='rgba(255,255,255,.055)';ctx.lineWidth=1; // 人行道鋪面格(明信片退場,不畫藍圖格)
   for(let gx=R.x+100;gx<R.x+R.w;gx+=100){const a=proj(gx,R.y),b2=proj(gx,R.y+R.h);
    ctx.beginPath();ctx.moveTo(a.x,a.y+lift);ctx.lineTo(b2.x,b2.y+lift);ctx.stroke();}
   for(let gy2=R.y+100;gy2<R.y+R.h;gy2+=100){const a=proj(R.x,gy2),b2=proj(R.x+R.w,gy2);
@@ -1671,7 +1680,7 @@ function drawGround(light,hour){
   {const pc=proj(R.x+300,R.y+660);ctx.strokeStyle='rgba(255,233,168,.20)';ctx.lineWidth=2;
    ctx.beginPath();ctx.ellipse(pc.x,pc.y+lift,74*pc.s,20*pc.s,0,0,6.28);ctx.stroke();} // 街區廣場
   ctx.strokeStyle='rgba(255,255,255,.14)';ctx.lineWidth=1.2;ctx.beginPath();
-  ctx.moveTo(c[0].x,c[0].y);c.forEach(q=>ctx.lineTo(q.x,q.y));ctx.closePath();ctx.stroke();
+  ctx.moveTo(c[0].x,c[0].y);c.forEach(q=>ctx.lineTo(q.x,q.y));ctx.closePath();ctx.stroke();}
   if(di===7){ // 高台階梯線
    ctx.strokeStyle='rgba(255,220,150,.5)';ctx.lineWidth=2;
    for(let i=0;i<3;i++){const a=proj(R.x+120,R.y+R.h-14-i*26),b=proj(R.x+480,R.y+R.h-14-i*26);
@@ -1695,7 +1704,7 @@ function drawGround(light,hour){
   ctx.fillStyle='rgba(255,233,168,.6)';
   for(let wx=60;wx<WORLD_W;wx+=170){const a=proj(wx,ry+rh/2),b=proj(wx+86,ry+rh/2);
    ctx.fillRect(a.x,a.y-1.4,Math.max(3,b.x-a.x),2.8*a.s);}}
- for(const rx of[600,1200,1800]){
+ for(const rx of(isPostcard()?[]:[600,1200,1800])){ // 明信片只留前景大道,不畫地圖縱路
   poly([proj(rx-42,0),proj(rx+42,0),proj(rx+42,WORLD_H),proj(rx-42,WORLD_H)],road);
   ctx.fillStyle='rgba(255,233,168,.5)';
   for(let wy=60;wy<WORLD_H;wy+=190){const a=proj(rx,wy),b=proj(rx,wy+92);
@@ -1707,7 +1716,7 @@ function drawBuildingW(b,light,hour){
  const bl=proj(b.wx-b.w/2,b.wy-b.d*0.38),br=proj(b.wx+b.w/2,b.wy-b.d*0.38);
  const lift=di===7?-7:di===4?4:0;
  [fl,fr,bl,br].forEach(q=>q.y+=lift);
- const bh=b.h*0.165*(0.24+0.76*Math.max(0,hp)/100); // 活城市建築放大:體積看得見
+ const bh=b.h*0.165*(0.24+0.76*Math.max(0,hp)/100)*(isPostcard()?1.6:1); // 活城市建築放大;明信片地標聳立
  const top=(q)=>({x:q.x,y:q.y-bh*q.s});
  shadow((fl.x+fr.x)/2,fl.y+4,(fr.x-fl.x)*0.58,.36);
  if(b.kind==='tree'||b.kind==='park'){ // 公園樹群佔空間
@@ -1737,7 +1746,7 @@ function drawBuildingW(b,light,hour){
  ctx.moveTo(top(fl).x,top(fl).y);ctx.lineTo(top(fr).x,top(fr).y);
  ctx.lineTo(top(br).x,top(br).y);ctx.lineTo(fl.x,fl.y);ctx.stroke();
  // 窗格:正面+側面,晚上亮燈
- const night=light<0.62,cols=Math.max(2,Math.round(b.w/150)),rows=Math.max(2,Math.round(bh/30));
+ const night=light<0.62,cols=Math.max(2,Math.round(b.w/(isPostcard()?95:150))),rows=Math.max(2,Math.round(bh/30));
  for(let wy=0;wy<rows;wy++)for(let wx=0;wx<cols;wx++){
   const lit=((di*7+wy*3+wx+daySeed)%10)<(G?clamp(G.happy/11,1.5,9):7); // 燈火密度=幸福看得見(活城市)
   ctx.fillStyle=night&&lit?'#ffd76b':shade('#2c3a55',light+0.25);
@@ -1791,7 +1800,7 @@ function drawLandmarkW(b,fl,fr,tfl,tfr,bh,light,hour,now){
   ctx.strokeStyle=shade('#7d3f4a',light);ctx.lineWidth=4.4*s;ctx.lineCap='round';
   ctx.beginPath();ctx.moveTo(cx-19*s,fl.y);ctx.lineTo(cx-19*s,tfl.y+30*s);
   ctx.quadraticCurveTo(cx,tfl.y+13*s,cx+19*s,tfl.y+30*s);ctx.lineTo(cx+19*s,fl.y);ctx.stroke();
-  if(G){const pr=priceOf(),flip=Math.abs(Math.sin((1-(G.priceFlip||0))*3.14)); // 物價牌即時翻價
+  if(G&&!isPostcard()){const pr=priceOf(),flip= // 物價牌是事件資訊,明信片退場,開局才掛Math.abs(Math.sin((1-(G.priceFlip||0))*3.14)); // 物價牌即時翻價
    ctx.save();ctx.translate(cx,tfl.y+11);ctx.scale(1,0.25+0.75*flip);
    ctx.fillStyle=pr>1.55?'#8a2438':pr>1.25?'#8a6424':'#2e6b4f';
    rr(-34,-11,68,22,5);ctx.fill();
@@ -1965,7 +1974,7 @@ function drawEdgeArrows(){ // 畫面外危機箭頭:方向+倒數秒+數量,點�
 function drawCitizen(p,light){
  // M12個性演出:6種個性配件/步態/反應(膽小抱枕小碎步/貪吃雞腿搖擺/愛跳舞緞帶彈跳轉圈/
  // 暴躁頭巾跺腳/愛睏睡帽慢晃/愛現墨鏡金鍊挺胸),受驚跳/被救跳/想家垂頭/回城奔跑揮手/離城回頭
- const y=citY(p),s=(0.60+(p.s||1)*0.56)*(document.body.classList.contains('postcard')?1.45:1),now=performance.now(); // 活明信片市民放大看得見在過日子 // 空間重建:大小隨深度(後排約0.85x前排約1.24x)
+ const y=citY(p),s=(0.60+(p.s||1)*0.56)*(isPostcard()?1.12:1),now=performance.now(); // 活明信片市民放大看得見在過日子 // 空間重建:大小隨深度(後排約0.85x前排約1.24x)
  const per=p.persona||'foodie';
  const react=p.reactT>0?p.react:'';
  const jumpY=react==='jump'?-Math.sin((1-p.reactT/(per==='timid'?0.55:0.38))*3.14)*(per==='timid'?17:10)
@@ -2461,11 +2470,64 @@ function drawStreetDensity(light,hour){
   for(let i=0;i<5;i++)ctx.lineTo(sx+6+i*8,H-14-((i*37)%16));
   ctx.lineTo(sx+42,H);ctx.closePath();ctx.fill();}
 }
+// 活明信片地方感:地標當羅盤(遠方地標剪影依方位排在地平線,看地標知方向,不靠小地圖)
+function drawPostcardPlace(light,hour){
+ const{di,R}=postcardPlace(),now=performance.now()/1000,night=light<0.62;
+ ctx.fillStyle='rgba(10,6,20,.48)';ctx.fillRect(0,0,W,94); // 羅盤天空帶:地標剪影有底襯才讀得出方向
+ const LM=[['住宅','house'],['金庫','dome'],['市場','stall'],['夜市','lantern'],['港邊','crane'],['車站','clock'],['公園','tree'],['焗米窩','nest']];
+ for(let i=0;i<8;i++){if(i===di)continue;const c=distCenter(i);
+  const x=clamp(W/2+(c.x-CAM.wx)*0.09,30,W-30),y=i<4?34:74; // 羅盤在天空帶,前後排錯開
+  ctx.fillStyle='rgba(18,12,36,.78)';ctx.strokeStyle='rgba(18,12,36,.78)';ctx.lineWidth=2.4;ctx.lineCap='round';
+  const k=LM[i][1];
+  if(k==='dome'){ctx.beginPath();ctx.arc(x,y-8,9,3.14,0);ctx.fill();ctx.fillRect(x-10,y-8,20,8);}
+  else if(k==='clock'){ctx.fillRect(x-4,y-24,8,24);ctx.fillStyle=night?'#ffe9a8':'rgba(247,236,208,.9)';
+   ctx.beginPath();ctx.arc(x,y-19,4.6,0,6.28);ctx.fill();}
+  else if(k==='crane'){ctx.beginPath();ctx.moveTo(x+7,y);ctx.lineTo(x+7,y-22);ctx.lineTo(x-11,y-22);ctx.stroke();
+   ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(x-7,y-22);ctx.lineTo(x-7,y-13);ctx.stroke();ctx.fillRect(x-11,y-13,8,6);}
+  else if(k==='tree'){ctx.fillRect(x-1.6,y-11,3.2,11);ctx.beginPath();ctx.arc(x,y-17,8.4,0,6.28);ctx.fill();}
+  else if(k==='lantern'){ctx.beginPath();ctx.moveTo(x-11,y-20);ctx.quadraticCurveTo(x,y-13,x+11,y-20);ctx.stroke();
+   ctx.fillStyle=night?'#f2b84d':'rgba(232,93,117,.85)';
+   for(const ox of[-7,0,7]){ctx.beginPath();ctx.ellipse(x+ox,y-15+Math.abs(ox)*0.24,3,4,0,0,6.28);ctx.fill();}}
+  else if(k==='nest'){ctx.beginPath();ctx.ellipse(x,y-5,11,6,0,0,6.28);ctx.fill();
+   ctx.beginPath();ctx.moveTo(x-8,y-13);ctx.lineTo(x-12,y-19);ctx.lineTo(x-3,y-16);ctx.closePath();ctx.fill();
+   ctx.beginPath();ctx.moveTo(x+8,y-13);ctx.lineTo(x+12,y-19);ctx.lineTo(x+3,y-16);ctx.closePath();ctx.fill();}
+  else if(k==='stall'){ctx.beginPath();ctx.moveTo(x-11,y-12);ctx.lineTo(x,y-20);ctx.lineTo(x+11,y-12);ctx.closePath();ctx.fill();
+   ctx.fillRect(x-9,y-12,18,12);}
+  else{ctx.fillRect(x-9,y-14,18,14);ctx.beginPath();ctx.moveTo(x-11,y-14);ctx.lineTo(x,y-22);ctx.lineTo(x+11,y-14);ctx.closePath();ctx.fill();}
+  if(night){ctx.fillStyle='rgba(255,215,107,.9)';ctx.fillRect(x-5,y-8,3,4);ctx.fillRect(x+2.4,y-8,3,4);}
+  ctx.font='bold 9px system-ui';ctx.textAlign='center';
+  ctx.fillStyle='rgba(255,233,168,.92)';ctx.fillText(LM[i][0],x,y+12);}
+ // 地方的光:夜市燈籠串/市場彩旗/公園樹影光斑,依台北時刻亮不亮
+ const rows=di===6?[]:[[H*0.40,13],[H*0.64,17]];
+ for(const[ry,n]of rows){
+  ctx.strokeStyle='rgba(24,16,40,.65)';ctx.lineWidth=1.6;ctx.beginPath();
+  ctx.moveTo(-8,ry-26);ctx.quadraticCurveTo(W/2,ry+16,W+8,ry-26);ctx.stroke();
+  for(let i=0;i<n;i++){const t=i/(n-1),x=-4+t*(W+8);
+   const y=ry-26+Math.sin(t*3.14)*30+Math.sin(now*1.6+i*1.4)*1.6;
+   if(di===3){if(night){const g=ctx.createRadialGradient(x,y+7,1,x,y+7,17);
+     g.addColorStop(0,'rgba(255,176,84,.5)');g.addColorStop(1,'rgba(255,176,84,0)');
+     ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y+7,17,0,6.28);ctx.fill();}
+    ctx.fillStyle=i%2?'#e85d75':'#f2b84d';
+    ctx.beginPath();ctx.ellipse(x,y+7,5.4,7,0,0,6.28);ctx.fill();
+    ctx.fillStyle='rgba(90,40,20,.8)';ctx.fillRect(x-2.6,y-1.4,5.2,2.6);}
+   else{ctx.fillStyle=['#e85d75','#f2b84d','#7ddb8a','#4da8c9'][i%4];
+    ctx.beginPath();ctx.moveTo(x-6,y);ctx.lineTo(x+6,y);ctx.lineTo(x,y+13);ctx.closePath();ctx.fill();}}}
+ if(di===6){for(let i=0;i<7;i++){const x=26+i*(W-52)/6+Math.sin(now*0.7+i*2)*5,y=H*0.52+(i%3)*34;
+   const g=ctx.createRadialGradient(x,y,1,x,y,30);
+   g.addColorStop(0,'rgba(255,240,180,'+(0.10+light*0.16)+')');g.addColorStop(1,'rgba(255,240,180,0)');
+   ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,30,0,6.28);ctx.fill();}}
+ // 地面暖光池(燈火落在街上,不是貼紙)
+ if(night)for(const fx of[0.2,0.5,0.8]){const x=W*fx,y=H*0.66;
+  const g=ctx.createRadialGradient(x,y,2,x,y,86);
+  g.addColorStop(0,'rgba(255,178,92,.20)');g.addColorStop(1,'rgba(255,178,92,0)');
+  ctx.save();ctx.translate(x,y);ctx.scale(1,0.36);ctx.translate(-x,-y);
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,86,0,6.28);ctx.fill();ctx.restore();}
+}
 function drawCat(light){
  const charging=G.charging,r=charging?chargeRadius():0;
  const mood=G.catMood&&G.catMood.t>0?G.catMood.kind:'';
  const squash=charging?1-clamp(r/132,0,1)*0.22:1+G.catPop*0.24;
- const size=(document.body.classList.contains('postcard')?232:92)*(charging?1+clamp(r/132,0,1)*0.18:1+G.catPop*0.3); // 活明信片:大焗米佔屏,開局回92手感尺度
+ const size=(isPostcard()?250:92)*(charging?1+clamp(r/132,0,1)*0.18:1+G.catPop*0.3); // 活明信片:大焗米佔屏,開局回92手感尺度
  const x=G.catX+(mood==='hurt'?(Math.random()-.5)*5:0),y=(G.catY||H-6)+8;
  shadow(x,y-2,size*0.36,.4);
  ctx.save();ctx.translate(x,y);
@@ -2473,6 +2535,7 @@ function drawCat(light){
  const tilt=charging?0.17*clamp(r/132,0,1)+Math.sin(performance.now()/46)*0.03*clamp(r/90,0,1)
   :mood==='nuzzle'?0.24*Math.sin(performance.now()/180)
   :mood==='hurt'?Math.sin(performance.now()/60)*0.07
+  :isPostcard()?0.14+Math.sin(performance.now()/1100)*0.055 // 明信片歪頭看你(霧眼本體,不改臉)
   :Math.sin(performance.now()/900)*0.03;
  ctx.rotate(tilt);
  const flip=mood==='sneak'?(Math.sin(performance.now()/260)>0?1:-1):1;
@@ -2518,7 +2581,7 @@ function drawCat(light){
   ctx.moveTo(vx-6,vy+6);ctx.lineTo(vx,vy);ctx.lineTo(vx+6,vy+6);ctx.stroke();}
 }
 function draw(){
- const hour=G?hourOf():START_HOUR,sky=skyAt(hour),light=sky.light;
+ const hour=isPostcard()?(QS.has('hour')?START_HOUR:taipeiHour()):G?hourOf():START_HOUR,sky=skyAt(hour),light=sky.light; // 明信片天光=台北現在
  ctx.clearRect(0,0,W,H);
  ctx.save();
  if(G&&G.shake>0.3)ctx.translate((Math.random()-.5)*G.shake,(Math.random()-.5)*G.shake);
@@ -2532,11 +2595,11 @@ function draw(){
   ctx.restore();return;}
  // y排序:建築/設施/道具/市民/真市民/警察/焗米同序,真遮擋
  const drawables=[];
- for(const b of BUILDINGS)drawables.push({wy:b.wy,f:()=>drawBuildingW(b,light,hour)});
- for(let di=0;di<8;di++)drawables.push({wy:DIST_RECT[di].y+660,f:()=>drawFacilityW(di,light,hour)});
- for(const p of G.props)if(p.alive)drawables.push({wy:p.wy,f:()=>drawProp(p,light)});
- for(const p of G.citizens)if(!p.gone)drawables.push({wy:p.wy,f:()=>drawCitizen(p,light)});
- for(const p of remoteCitizens())drawables.push({wy:p.wy,f:()=>drawCitizen(p,light)});
+ for(const b of BUILDINGS)if(!isPostcard()||b.di===postcardPlace().di)drawables.push({wy:b.wy,f:()=>drawBuildingW(b,light,hour)}); // 明信片一屏一個地方,鄰區只留羅盤剪影
+ if(!isPostcard())for(let di=0;di<8;di++)drawables.push({wy:DIST_RECT[di].y+660,f:()=>drawFacilityW(di,light,hour)});
+ if(!isPostcard())for(const p of G.props)if(p.alive)drawables.push({wy:p.wy,f:()=>drawProp(p,light)}); // 道具圈圈事件才進
+ for(const p of G.citizens)if(!p.gone&&(!isPostcard()||p._pc))drawables.push({wy:p.wy,f:()=>drawCitizen(p,light)});
+ if(!isPostcard())for(const p of remoteCitizens())drawables.push({wy:p.wy,f:()=>drawCitizen(p,light)});
  for(const cop of G.cops)drawables.push({wy:cop.wy,f:()=>drawCop(cop,light)});
  drawables.push({wy:G.catWY,f:()=>drawCat(light)});
  if(G.projects){const prj=G.projects,now=performance.now()/1000;
@@ -2563,6 +2626,7 @@ function draw(){
    ctx.beginPath();ctx.moveTo(cx+12,gy-42);ctx.lineTo(cx+15,gy-57);ctx.lineTo(cx+4,gy-48);ctx.closePath();ctx.fill();
    ctx.fillStyle='#ffcf3f';ctx.beginPath();ctx.arc(cx-4.6,gy-34,2.2,0,6.28);ctx.arc(cx+4.6,gy-34,2.2,0,6.28);ctx.fill();}});}
  drawables.sort((a,b)=>a.wy-b.wy).forEach(d=>{if(d.wy>CAM.wy-1050&&d.wy<CAM.wy+1050)d.f();}); // 活城市視野裁剪(效能)
+ if(isPostcard())drawPostcardPlace(light,hour);
  for(const f of G.fires){const q=proj(f.wx,f.wy),now2=performance.now()/90; // 攤位火災看得見
   for(let i=0;i<f.stage+1;i++){const fx=q.x+(i-1)*13*q.s,fy=q.y;
    ctx.fillStyle='rgba(255,110,40,.92)';ctx.beginPath();
@@ -2855,7 +2919,7 @@ function release(){if(!G||!G.charging)return;G.lastActionT=G.t;
  blast(ch.x,ch.y,r);}
 cv.addEventListener('pointerup',e=>{if(panning){panning=false;return;}release();});
 cv.addEventListener('pointercancel',()=>{if(G)G.charging=null;stopChargeSfx();});
-function start(){document.body.classList.remove('postcard');resize();SESSION.n++;SESSION.ts=Date.now();store.set('city_session',SESSION);
+function start(){document.body.classList.remove('postcard');CAM.wx=CAM.tx=1200;CAM.wy=CAM.ty=800;resize(); // 明信片退場,HUD/危機/委託事件進場SESSION.n++;SESSION.ts=Date.now();store.set('city_session',SESSION);
  weather=weatherForSession(SESSION.n);
  G=applySkills(newGame());G.quests=makeQuests(G.citizens);paused=false;
  // M5 前10秒鉤子:開場即危機群聚+油桶,第一爆就完美連鎖,教學靠做
@@ -3146,16 +3210,23 @@ setInterval(heartbeat,60000);
  sh.innerHTML='<div style="font-size:17px;font-weight:900;color:#ffe9a8">'+hook0.line.slice(0,18)+'</div>'
   +'<div id="nextPreview">'+nextPreviewHtml(carry0)+'</div>';}
 resize();G=applySkills(newGame());G.quests=makeQuests(G.citizens);updateQuestBar();updateHud(hourOf(),priceOf());draw();refreshBookLine();
-// 活明信片 ambient:開局前城市自己活著——鏡頭慢pan、市民散步、大焗米前景歪頭;不跑update不生成危機不扣時間,按去炸才開局
-(function postcardLoop(){if(!document.body.classList.contains('postcard'))return;
- const now=performance.now(),t=now/1000;
- CAM.wx=1200+Math.sin(t/9)*270;CAM.wy=800+Math.sin(t/13)*55;CAM.tx=CAM.wx;CAM.ty=CAM.wy;
- if(G){G.catX=W/2;G.catY=H*0.79;
-  for(const p of G.citizens){if(p.gone)continue;
-   if(p._homeWx===undefined){p._homeWx=p.wx;p._ph=Math.random()*6.28;}
-   const sp=0.16+((p._ph*7)%1)*0.12;
-   p.wx=p._homeWx+Math.sin(t*sp+p._ph)*110;p.dir=Math.cos(t*sp+p._ph)>=0?1:-1;
-   p.moving=true;p.walkPh+=0.14;syncEnt(p);}}
+// 活明信片 ambient:一屏一個地方(台北時刻選)、市民在這個地方過日子、大焗米前景歪頭;不跑update不生成危機不扣時間,按去炸事件才進場
+(function postcardLoop(){if(!isPostcard())return;
+ const t=performance.now()/1000,{di,h,R}=postcardPlace(),cx=R.x+300;
+ CAM.wx=cx+Math.sin(t/11)*26;CAM.wy=R.y+430+Math.sin(t/15)*14;CAM.tx=CAM.wx;CAM.ty=CAM.wy; // 鏡頭只在這個地方呼吸,不巡城
+ if(G){G.quests=[];G.catX=W/2;G.catY=H*0.735;G.catWY=R.y+770;
+  const cast=[2,6,10,0,4,8,12]; // 這個地方的人在過日子,其餘市民開局才進場
+  G.citizens.forEach((p,idx)=>{const ci=cast.indexOf(idx);p._pc=ci>=0;p.bubbleT=0;
+   if(!p._pc||p.gone)return;
+   if(p._ph===undefined)p._ph=ci*1.37;
+   const sp=0.13+(ci%3)*0.045;
+   p.wx=cx+Math.sin(t*sp+p._ph)*(150+(ci%4)*34);
+   p.wy=R.y+596+(ci%3)*52;p.dir=Math.cos(t*sp+p._ph)>=0?1:-1;
+   p.moving=true;p.walkPh+=0.13;syncEnt(p);});}
+ const pl=$('placeLine');
+ if(pl){const hh=Math.floor(h),mm=Math.floor((h-hh)*60);
+  const mood=di===3?'燈籠亮了,市民在逛':di===2?'攤子開了,市民在買菜':'市民在樹下散步';
+  pl.textContent='台北 '+String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0')+'・'+DISTRICTS[di].n+mood;}
  draw();requestAnimationFrame(postcardLoop);})();
 if(QS.has('auto')){ // QA 截圖用:自動開局並蓄力一發
  start();

@@ -96,9 +96,19 @@ summary{cursor:pointer;font-weight:800;color:#ffe9a8}
 #ultBtn.nuke{background:#ff3b30;font-size:17px;padding:14px 18px;animation:alarmBlink .4s infinite alternate}
 #wavePill{display:none}
 #settleStats svg,.quote svg{width:20px;height:20px;vertical-align:-4px}
+/* 活明信片首屏(2026-12-22使用者判:光看畫面就知道差別):一屏一個地方一隻大焗米一件事,HUD/文字牆開局才進,系統不砍 */
+body.postcard #hud,body.postcard #hud2,body.postcard #questBar,body.postcard #msgRow,body.postcard #m4{display:none!important}
+body.postcard #startOv{inset:0;height:100dvh;background:none;align-items:flex-end;justify-content:stretch;padding:0;pointer-events:none;overflow:hidden}
+body.postcard #startOv .card{pointer-events:auto;background:linear-gradient(180deg,rgba(10,6,20,0),rgba(10,6,20,.52) 36%,rgba(10,6,20,.94));box-shadow:none;border-radius:0;max-width:none;width:100%;padding:64px 20px 28px;overflow:visible}
+body.postcard #catFace,body.postcard #startOv .alarm,body.postcard #cityLine,body.postcard #startHooks,body.postcard #bestLine,body.postcard #startOv details{display:none!important}
+body.postcard #startOv h1{font-size:34px;text-shadow:0 3px 18px #000;letter-spacing:1px}
+body.postcard #startOv p{font-size:17px;text-shadow:0 2px 10px #000;margin:4px 0 14px}
+body.postcard #startOv p span{display:none}
+body.postcard #startBtn{font-size:23px;padding:16px 52px;border-radius:999px;box-shadow:0 10px 30px rgba(0,0,0,.55)}
+body.postcard #bookBtn{background:transparent;color:#cfc2f5;font-size:13px;padding:10px 8px;text-decoration:underline}
 #ultBtn{display:none;position:fixed;right:12px;bottom:154px;z-index:5;background:#ff5d8f;color:#fff;border-radius:99px;padding:12px 16px;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
 </style><link rel="stylesheet" href="https://jumi-games.pages.dev/assets/mobile.css">
-</head><body>
+</head><body class="postcard">
 <div id="wrap">
  <div id="hud">
   <span class="pill">剩<span id="time">90</span>秒</span><span id="clock" style="display:none"></span>
@@ -142,7 +152,7 @@ summary{cursor:pointer;font-weight:800;color:#ffe9a8}
  <h1>焗米貓城：市長大爆炸</h1>
  <div class="alarm">警報!危機掉下來了!焗米餓到吵翻天——快炸!</div>
  <p id="cityLine">危機從天上掉下來了！</p>
- <p style="font-size:17px"><b>按住</b>蓄力圈變大，<b>放開</b>引爆。就這樣，炸就對了。<br>
+ <p style="font-size:17px"><b>按住</b>蓄力，<b>放開</b>引爆。炸危機，別炸市民。<br>
  <span style="font-size:13.5px;color:#cfc2f5">別炸市民(他們會記仇)，市場被砸物價漲到全城搬走。</span></p>
  <div class="hookList" id="startHooks" style="display:none"></div>
  <button id="startBtn" style="font-size:19px;padding:15px 26px">去炸!</button>
@@ -1955,7 +1965,7 @@ function drawEdgeArrows(){ // 畫面外危機箭頭:方向+倒數秒+數量,點�
 function drawCitizen(p,light){
  // M12個性演出:6種個性配件/步態/反應(膽小抱枕小碎步/貪吃雞腿搖擺/愛跳舞緞帶彈跳轉圈/
  // 暴躁頭巾跺腳/愛睏睡帽慢晃/愛現墨鏡金鍊挺胸),受驚跳/被救跳/想家垂頭/回城奔跑揮手/離城回頭
- const y=citY(p),s=0.60+(p.s||1)*0.56,now=performance.now(); // 空間重建:大小隨深度(後排約0.85x前排約1.24x)
+ const y=citY(p),s=(0.60+(p.s||1)*0.56)*(document.body.classList.contains('postcard')?1.45:1),now=performance.now(); // 活明信片市民放大看得見在過日子 // 空間重建:大小隨深度(後排約0.85x前排約1.24x)
  const per=p.persona||'foodie';
  const react=p.reactT>0?p.react:'';
  const jumpY=react==='jump'?-Math.sin((1-p.reactT/(per==='timid'?0.55:0.38))*3.14)*(per==='timid'?17:10)
@@ -2455,7 +2465,7 @@ function drawCat(light){
  const charging=G.charging,r=charging?chargeRadius():0;
  const mood=G.catMood&&G.catMood.t>0?G.catMood.kind:'';
  const squash=charging?1-clamp(r/132,0,1)*0.22:1+G.catPop*0.24;
- const size=92*(charging?1+clamp(r/132,0,1)*0.18:1+G.catPop*0.3);
+ const size=(document.body.classList.contains('postcard')?232:92)*(charging?1+clamp(r/132,0,1)*0.18:1+G.catPop*0.3); // 活明信片:大焗米佔屏,開局回92手感尺度
  const x=G.catX+(mood==='hurt'?(Math.random()-.5)*5:0),y=(G.catY||H-6)+8;
  shadow(x,y-2,size*0.36,.4);
  ctx.save();ctx.translate(x,y);
@@ -2561,9 +2571,7 @@ function draw(){
    ctx.ellipse(fx,fy-8*q.s,4.4*q.s,8*q.s,0,0,6.28);ctx.fill();}
   ctx.fillStyle='#ff8a3d';ctx.font='900 11px system-ui';ctx.textAlign='center';
   ctx.fillText('火災'+f.stage+'級',q.x,q.y-40*q.s);}
- drawDistrictLabels(light);
- drawMinimap();
- drawEdgeArrows();
+ if(!document.body.classList.contains('postcard')){drawDistrictLabels(light);drawMinimap();drawEdgeArrows();} // 活明信片:UI退後,開局全回來
  if(G.distBanner&&G.distBanner.t>0){const db=G.distBanner,di=db.di;
   const popDi=G.citizens.filter(p=>!p.gone&&distOfWorld(p.wx,p.wy)===di).length;
   ctx.globalAlpha=clamp(db.t,0,1);ctx.fillStyle='rgba(16,10,30,.82)';
@@ -2697,7 +2705,7 @@ function draw(){
  if(G&&G.blackoutT>0){ctx.fillStyle='rgba(6,4,16,.52)';ctx.fillRect(0,0,W,H);
   ctx.fillStyle='#ffe9a8';ctx.font='900 15px system-ui';ctx.textAlign='center';
   ctx.fillText('停電 '+Math.ceil(G.blackoutT)+'s',W/2,22);}
- if(G&&!G.over){ctx.fillStyle='rgba(123,241,255,.85)';ctx.font='900 13px system-ui'; // M10風向箭頭:霧隨風飄的預判資訊
+ if(G&&!G.over&&!document.body.classList.contains('postcard')){ctx.fillStyle='rgba(123,241,255,.85)';ctx.font='900 13px system-ui'; // M10風向箭頭:霧隨風飄的預判資訊
   ctx.textAlign='left';ctx.fillText(G.windDir>0?'風→':'←風',10,22);ctx.textAlign='center';}
  if(G&&G.flash>0){ctx.fillStyle='rgba(255,220,150,'+G.flash+')';ctx.fillRect(0,0,W,H);}
  if(G&&G.crashT>0){ctx.strokeStyle='rgba(255,59,48,'+(0.55+Math.sin(performance.now()/110)*0.35)+')'; // M11崩盤慢動作紅框
@@ -2847,7 +2855,7 @@ function release(){if(!G||!G.charging)return;G.lastActionT=G.t;
  blast(ch.x,ch.y,r);}
 cv.addEventListener('pointerup',e=>{if(panning){panning=false;return;}release();});
 cv.addEventListener('pointercancel',()=>{if(G)G.charging=null;stopChargeSfx();});
-function start(){SESSION.n++;SESSION.ts=Date.now();store.set('city_session',SESSION);
+function start(){document.body.classList.remove('postcard');resize();SESSION.n++;SESSION.ts=Date.now();store.set('city_session',SESSION);
  weather=weatherForSession(SESSION.n);
  G=applySkills(newGame());G.quests=makeQuests(G.citizens);paused=false;
  // M5 前10秒鉤子:開場即危機群聚+油桶,第一爆就完美連鎖,教學靠做
@@ -3138,6 +3146,17 @@ setInterval(heartbeat,60000);
  sh.innerHTML='<div style="font-size:17px;font-weight:900;color:#ffe9a8">'+hook0.line.slice(0,18)+'</div>'
   +'<div id="nextPreview">'+nextPreviewHtml(carry0)+'</div>';}
 resize();G=applySkills(newGame());G.quests=makeQuests(G.citizens);updateQuestBar();updateHud(hourOf(),priceOf());draw();refreshBookLine();
+// 活明信片 ambient:開局前城市自己活著——鏡頭慢pan、市民散步、大焗米前景歪頭;不跑update不生成危機不扣時間,按去炸才開局
+(function postcardLoop(){if(!document.body.classList.contains('postcard'))return;
+ const now=performance.now(),t=now/1000;
+ CAM.wx=1200+Math.sin(t/9)*270;CAM.wy=800+Math.sin(t/13)*55;CAM.tx=CAM.wx;CAM.ty=CAM.wy;
+ if(G){G.catX=W/2;G.catY=H*0.79;
+  for(const p of G.citizens){if(p.gone)continue;
+   if(p._homeWx===undefined){p._homeWx=p.wx;p._ph=Math.random()*6.28;}
+   const sp=0.16+((p._ph*7)%1)*0.12;
+   p.wx=p._homeWx+Math.sin(t*sp+p._ph)*110;p.dir=Math.cos(t*sp+p._ph)>=0?1:-1;
+   p.moving=true;p.walkPh+=0.14;syncEnt(p);}}
+ draw();requestAnimationFrame(postcardLoop);})();
 if(QS.has('auto')){ // QA 截圖用:自動開局並蓄力一發
  start();
  setTimeout(()=>{if(G){G.t=parseFloat(QS.get('t')||'24');

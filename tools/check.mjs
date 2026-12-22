@@ -171,7 +171,7 @@ assert.ok(sim.econ.hoard.winRate<sim.econ.manager.winRate&&sim.econ.splurge.winR
   'M10 hoard/splurge winrate must lose to manager');
 // M10獨立審回歸閘門(上線版連打8局:囤積費扣款被註解吞/飛機漏不計/教學截斷)
 assert.ok(html.includes('G.caps-=fee;G.stats.fees+=fee; // M10囤積稅'),'hoard fee deduction must not be swallowed by line comment');
-assert.ok(!/\/\/[^\n]*(G\.caps[-+]=|G\.stats\.[a-zA-Z]+\+\+)/.test(html),'no state mutation inside line comments (M9 plane/M10 hoard class)');
+assert.ok(!/\/\/[^\n]*G\.[a-zA-Z]+(\.[a-zA-Z]+)?\s*[-+*/]?=(?!=)/.test(html)&&!/\/\/[^\n]*G\.[a-zA-Z]+(\.[a-zA-Z]+)?\+\+/.test(html),'no state mutation inside line comments (M9 plane/M10 hoard/M12 ult class)');
 assert.ok(html.includes('G.leakTimes.push(G.t);G.chain=0; // M10審修'),'plane leak must count in leakTimes (nuke trigger)');
 for(const teach of ['裝甲:冷甲輕點拆,燒紅改用爆!','霧:實心爆打散,半透明輕點收!','護殼:甩尾敲裂,殼片蓄力爆連鎖收!','氣球:紅圈俯衝輕點煞車,落地+4!'])
   assert.ok(html.includes(teach),'M10 teach must fit 390px msg row: '+teach);
@@ -201,7 +201,7 @@ assert.ok(vg.noTap.leakTypes.ghost>vg.skill.leakTypes.ghost*2,
   'M11 tap hard gate evidence: noTap ghost leaks '+vg.noTap.leakTypes.ghost+' vs reader '+vg.skill.leakTypes.ghost);
 { // 註解吞狀態閘門擴到 sim(歷史 bug 類:M9飛機/M10囤積費/M11 sim 兩次中招)
   const simSrc=fs.readFileSync(new URL('./sim-blast.mjs',import.meta.url),'utf8');
-  assert.ok(!new RegExp('//[^\\n]*(G\\.caps[-+]=|happy[-+]=|caps[-+]=|c\\.dead=)').test(simSrc),
+  assert.ok(!new RegExp('//[^\\n]*(G\\.[a-zA-Z]+(\\.[a-zA-Z]+)?\\s*[-+*/]?=(?!=)|happy[-+]=|caps[-+]=|c\\.dead=)').test(simSrc),
     'no state mutation inside line comments in sim');
   assert.ok(simSrc.includes('S_PAR=[2500,2050,2000,2000,1550,1650,1550,1500]'),'M11 S_PAR in sim verbatim');
 }
@@ -236,5 +236,10 @@ assert.ok(sim.popSmooth.popMean>=11,'M12 popMean must not collapse: '+sim.popSmo
 console.log('M12 gates: shardLeak',sim.shardAB.m12.shardLeak,'vs legacy',sim.shardAB.legacy.shardLeak,
   'chainLeft/g',sim.chainSkill.leftPerGame,'chainRet/g',sim.chainSkill.returnsPerGame,
   'chainWin',sim.chainSkill.winRate,'vs legacyEco',sim.chainLegacyEco.winRate,'popStarts',sim.chainSkill.popStarts);
+{ // M12獨立審回歸閘門(連打6勝2敗+探針:ult被註解吞/裝甲徽章被HP蓋/msg截斷/泡泡無上限)
+  for(const marker of ['G.ult=Math.min(3,G.ult+((G.projectsActive','ctx.translate(c.r+9,-c.r-13)',
+    "el.style.fontSize=s.length>23?'11px'",'bubbleT>0).length>=3'])
+    assert.ok(html.includes(marker),'M12 review fix missing in index: '+marker);
+}
 console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9+M10+M11+M12 systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

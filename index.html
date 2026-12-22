@@ -7,8 +7,8 @@
 body{user-select:none;-webkit-user-select:none;margin:0;background:#14101f;color:#fff;font-family:system-ui,"Noto Sans TC",sans-serif;overflow-x:hidden}
 #wrap{max-width:480px;margin:0 auto;height:100dvh;display:flex;flex-direction:column}
 #hud{display:flex;gap:6px;padding:7px 8px 1px;font-size:13px;font-weight:800;align-items:center}
-#hud2{display:flex;gap:4px;padding:2px 8px 0;font-size:11.5px;font-weight:700;align-items:center;color:#cfc2f5}
-#hud2 .pill{background:#221a3a;padding:2px 7px;white-space:nowrap}
+#hud2{display:flex;gap:3px;padding:2px 6px 0;font-size:11px;font-weight:700;align-items:center;color:#cfc2f5}
+#hud2 .pill{background:#221a3a;padding:2px 5px;white-space:nowrap}
 #hud2>*{flex:none}#hud2 #heatBar{flex:1}
 #mute{white-space:nowrap}
 #questBar{margin:3px 8px 0;background:#2e2448;border-left:4px solid #ffcf3f;border-radius:8px;
@@ -17,7 +17,7 @@ body{user-select:none;-webkit-user-select:none;margin:0;background:#14101f;color
 .pill.hot{background:#6b1f35;color:#ffd7e0}
 #happyBar{flex:1;min-width:70px;height:13px;background:#3a2c55;border-radius:99px;overflow:hidden}
 #happyFill{height:100%;background:linear-gradient(90deg,#ff5d8f,#ffb84d);width:100%;transition:width .2s}
-#heatBar{flex:1;min-width:34px;height:8px;background:#3a2c55;border-radius:99px;overflow:hidden}
+#heatBar{flex:1;min-width:14px;height:8px;background:#3a2c55;border-radius:99px;overflow:hidden}
 #heatFill{height:100%;background:#ffcf3f;width:0%}
 canvas{flex:1;width:100%;touch-action:none;display:block}
 #msg{min-height:24px;text-align:left;padding:2px 8px 0;font-weight:800;color:#ffe9a8;font-size:13.5px;
@@ -30,7 +30,7 @@ button:disabled{opacity:.38;cursor:default}
 .choices{display:grid;gap:9px;margin-top:12px}
 .choice{background:#35265c;color:#fff;text-align:left;padding:13px;border-radius:14px}
 .choice b{font-size:16px}.choice span{display:block;font-weight:400;font-size:13px;color:#cfc2f5;margin-top:2px}
-#mute{background:#2a2140;color:#fff;padding:5px 9px;font-size:12px;border-radius:99px}
+#mute{background:#2a2140;color:#fff;padding:4px 7px;font-size:11px;border-radius:99px}
 .war{background:#17102a;border:2px dashed #ff5d8f;border-radius:14px;padding:12px;margin:12px 0;line-height:1.6}
 .quote{background:#17102a;border-radius:12px;padding:9px 12px;margin:7px 0;text-align:left;line-height:1.5;font-size:14px}
 .quote b{color:#ffe9a8}
@@ -609,13 +609,17 @@ function phaseOf(type){ // M11每隻相位參數隨機(外審收窄範圍保可�
  return{};}
 const phaseT=c=>(c.age+(c.phOff||0))%(c.phPeriod||2.6); // 目前相位位置(預告漸變用)
 const distOf=x=>clamp(Math.floor(x/(W/5)),0,4);
-function say(s,lock){if(G&&G.msgLockT>0&&!lock)return;$('msg').textContent=s;if(lock&&G)G.msgLockT=2;} // M12重要警告鎖定msg列不重疊截斷
+function say(s,lock){if(G&&G.msgLockT>0&&!lock)return;const el=$('msg');el.textContent=s;
+ el.style.fontSize=s.length>23?'11px':s.length>19?'12px':'13.5px'; // M12審修:長msg縮字不截斷(390px msg列約269px)
+ if(lock&&G)G.msgLockT=2;} // M12重要警告鎖定msg列不重疊截斷
 function setCatMood(kind,dur=1.4){if(G)G.catMood={kind,t:dur};} // M12焗米演出狀態(蹭人/偷吃心虛/受傷)
 function float(x,y,text,color='#ffe9a8',size=15){ // M6 浮字分級:只完美/連鎖大字,小浮字同時上限4
  const big=size>=19;
  if(!big&&G.floats.filter(f=>!f.big).length>=4)return;
  G.floats.push({x:x+(Math.random()-.5)*36,y:y-Math.random()*14,text,color,size,big,life:big?1:0.72});}
-function bubble(p,text){p.bubble=text;p.bubbleT=2.4;p.bubbleCd=7+Math.random()*9;}
+function bubble(p,text){ // M12審修:泡泡同時上限3(受傷泡泡繞過環境閘門,實測9-14個疊成一團);離/回城優先
+ if(G&&!p.leaving&&!p.returning&&G.citizens.filter(q=>q!==p&&q.bubbleT>0).length>=3)return;
+ p.bubble=text;p.bubbleT=2.4;p.bubbleCd=7+Math.random()*9;}
 function burst(x,y,n,color,spd=160,kind='spark'){for(let i=0;i<n;i++){const a=Math.random()*6.28,v=spd*(0.3+Math.random());
  G.parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-40,life:.5+Math.random()*.6,maxLife:1.1,color,r:2+Math.random()*3,kind});}}
 // ---- 市民作息狀態機:目標街區由局內時鐘決定 ----
@@ -772,7 +776,8 @@ function blast(x,y,r,opts={}){
   G.bestChain=Math.max(G.bestChain,G.chain);
   const pts=Math.round((kills*8+Math.min(G.chain,10)*6+(kills>=3?45:0))*G.scoreMul*(G.frenzyT>0?1.5:1)); // M9 chain加分封頂60
   G.score+=pts;float(x,y-r-10,kills>=3?'完美x'+G.chain+' +'+pts:'+'+pts,'#ffe9a8',kills>=3?21:13);
-  if(kills>=3){G.stats.perfect++;setCatMood('nuzzle',1.2); // M12完美連鎖焗米蹭人演出G.ult=Math.min(3,G.ult+((G.projectsActive||G.projects||[]).includes('statue')&&G.stats.perfect%2===0?2:1));G.happy=Math.min(100,G.happy+2);
+  if(kills>=3){G.stats.perfect++;setCatMood('nuzzle',1.2); // M12完美連鎖焗米蹭人演出
+   G.ult=Math.min(3,G.ult+((G.projectsActive||G.projects||[]).includes('statue')&&G.stats.perfect%2===0?2:1));G.happy=Math.min(100,G.happy+2); // M12審修:此行原被行註解吞掉,完美連鎖不蓄大招不回血(8局perfect46次ult0次)
    sfxPerfect();if(navigator.vibrate)navigator.vibrate([45,30,70]);
    if(G.stats.perfect%3===0&&G.frenzyT<=0){G.frenzyT=8;G.catPop=1.6;G.shake=Math.max(G.shake,10);
     G.banner={text:'焗米暴走!',t:2.2};sfxAlarm();
@@ -1020,7 +1025,7 @@ function update(dt){
   G.nukeReady=true;const ub=$('ultBtn');ub.style.display='block';
   ub.textContent='憤怒核彈!';ub.className='nuke';
   G.banner={text:'焗米怒了!',t:2.4};sfxAlarm();G.catPop=1.5;
-  say('焗米預感崩盤:憤怒核彈就緒,清屏回血叫市民回來!',1);}
+  say('憤怒核彈就緒!清屏回血,叫市民回來!',1);}
  if(G.banner){G.banner.t-=dt;if(G.banner.t<=0)G.banner=null;}
  if(G.frenzyT>0)G.frenzyT-=dt;
  updateStoryScene(dt);
@@ -1046,7 +1051,7 @@ function update(dt){
    p.patience=clamp(p.patience+dt*(sevNet>0?sevNet*p.patMul:sevNet*8),0,1);
    if(p.patience>=1&&G.migCd<=0){G.migCd=2.2;p.patience=0;p.leaving=true;G.stats.left++;
     bubble(p,LINES.leave[Math.floor(Math.random()*LINES.leave.length)]);
-    if(G.chainMsgCd<=0){G.chainMsgCd=4;say(p.name+'拖著行李離城了…物價 x'+pr.toFixed(2)+',人口下降稅收跟著掉');}}}
+    if(G.chainMsgCd<=0){G.chainMsgCd=4;say(p.name+'拖行李離城了…物價 x'+pr.toFixed(2)+',稅收跟著掉');}}}
   if(p.leaving){p.dir=p.x<W/2?-1:1;p.x+=p.dir*52*dt;p.moving=true;p.walkPh+=dt*11;
    if(p.x<-24||p.x>W+24){p.gone=true;p.leaving=false;}
    continue;}
@@ -1054,7 +1059,7 @@ function update(dt){
    // 想家速率提高、消退-0.12/秒不一筆勾銷(外審保脾氣)、回城1人/1.25秒走回來看得見
    const canReturn=(pr<1.45&&G.happy>26)||G.returnGraceT>0; // M11審修:核彈後6秒寬限,幸福未回>26也走回來(不然文案說想回家、門卻擋住)
    if(canReturn&&!G.returnHinted&&G.citizens.some(q=>q.gone)){G.returnHinted=1;
-    say('物價降了,市民想回家了…守住市場他們就走回來');}
+    say('物價降了,市民想回家…守住市場!');}
    if(!canReturn)G.returnHinted=0;
    p.homeT=clamp(p.homeT+(canReturn?dt*(0.16+(14-popCount())*0.03)*p.patMul:-dt*0.12),0,1);
    if(p.homeT>=1&&G.retCd<=0){G.retCd=1.25;p.homeT=0;p.patience=0;G.stats.returns++;
@@ -1135,15 +1140,15 @@ function updateHud(hour,pr){
  $('heatFill').style.width=Math.min(100,G.heat*100)+'%';
  $('heatFill').style.background=G.heat>0.7?'#ff3b30':G.heat>0.45?'#ff8a3d':'#ffcf3f'; // M12過熱三色
  $('chaosPill').style.display=G.chaos>=1?'':'none';
- $('chaosPill').textContent='混亂'+Math.floor(G.chaos)+(G.cops.length?' 警x'+G.cops.length:'');
+ $('chaosPill').textContent='混亂'+Math.floor(G.chaos)+(G.cops.length?'警'+G.cops.length:''); // M12審修:HUD2最壞情況不擠出音開鈕
  const prTrend=G._prPrev===undefined?'':pr>G._prPrev+0.02?'↑':pr<G._prPrev-0.02?'↓':'';
  if(Math.abs(pr-(G._prPrev??pr))>0.02||G._prPrev===undefined)G._prPrev=pr;
  $('pricePill').textContent='物價 x'+pr.toFixed(2)+prTrend; // M12物價趨勢箭頭
  $('pricePill').className='pill'+(pr>1.55?' hot':'');
  const popH=popCount();
  const leavingN=G.citizens.filter(c=>c.leaving).length,returningN=G.citizens.filter(c=>c.returning).length;
- $('popPill').textContent=(popH<WIN_POP+2?'人口'+popH+'!需'+WIN_POP:'人口'+popH+'/14')
-  +(leavingN?' 離'+leavingN:'')+(returningN?' 回'+returningN:''); // M12離城/回城即時可見
+ $('popPill').textContent=(popH<WIN_POP+2&&!leavingN&&!returningN?'人口'+popH+'!需'+WIN_POP:'人口'+popH+'/14')
+  +(leavingN?'離'+leavingN:'')+(returningN?'回'+returningN:''); // M12離城/回城即時可見;M12審修:最壞情況HUD2不溢出
  $('popPill').className='pill'+(popH<9?' hot':'');
  $('buildBtn').textContent='蓋設施(罐蓋'+G.caps+')';
  if(G.quests)updateQuestBar();
@@ -1998,8 +2003,8 @@ function drawCrisis(c,light){
   for(let i=0;i<5;i++){const a=-2.5+i*0.72;
    ctx.save();ctx.rotate(a);ctx.translate(0,-spread);rr(-7,-c.r-3,14,13,3);ctx.fill();
    ctx.strokeStyle=shade('#4a5468',light);ctx.lineWidth=1.6;ctx.stroke();ctx.restore();}
-  // M12徽章:過熱=火焰(改用爆)/冷甲=輕點準星(輕點拆)
-  ctx.save();ctx.translate(0,-c.r-17);
+  // M12徽章:過熱=火焰(改用爆)/冷甲=輕點準星(輕點拆);M12審修:偏右上避開HP pill(原同位被蓋)
+  ctx.save();ctx.translate(c.r+9,-c.r-13);
   ctx.fillStyle='rgba(16,10,30,.8)';ctx.beginPath();ctx.arc(0,0,9.5,0,6.28);ctx.fill();
   if(hot){ctx.fillStyle='#ff7b3f';ctx.beginPath();
    ctx.moveTo(0,-7);ctx.bezierCurveTo(5,-1,4.4,5,0,6.4);
@@ -2238,7 +2243,7 @@ function drawCat(light){
    ctx.beginPath();ctx.ellipse(x+size*0.42,H-size*0.86,3.4,5.4,0.4,0,6.28);ctx.fill();}}
  // M12演出符號(畫在貓旁,不改貓臉):蹭人愛心/偷吃心虛汗+魚/受傷怒筋
  if(mood==='nuzzle'){ctx.fillStyle='#ff8fab';
-  for(let i=0;i<3;i++){const hx=x+34+i*15,hy=H-size-8-Math.sin(performance.now()/220+i*2)*6;
+  for(let i=0;i<3;i++){const hx=x+34+i*15,hy=H-size-42-Math.sin(performance.now()/220+i*2)*6; // M12審修:愛心抬高避市民頭
    ctx.beginPath();ctx.moveTo(hx,hy+5);
    ctx.bezierCurveTo(hx-7,hy-3,hx-3,hy-8,hx,hy-3);
    ctx.bezierCurveTo(hx+3,hy-8,hx+7,hy-3,hx,hy+5);ctx.fill();}}
@@ -2248,7 +2253,7 @@ function drawCat(light){
   ctx.beginPath();ctx.moveTo(x+size*0.4+10,H-19);ctx.lineTo(x+size*0.4+19,H-25);
   ctx.lineTo(x+size*0.4+17,H-12);ctx.closePath();ctx.fill();
   ctx.fillStyle='#ffe9a8';ctx.font='900 15px system-ui';ctx.textAlign='center';
-  ctx.fillText('不是我吃的',x,H-size-18);}
+  ctx.fillText('不是我吃的',x,H-size-46);} // M12審修:抬高避市民/泡泡遮擋
  if(mood==='hurt'){ctx.strokeStyle='#ff3b30';ctx.lineWidth=3;ctx.lineCap='round';
   const vx=x+size*0.4,vy=H-size*0.9;
   ctx.beginPath();ctx.moveTo(vx-6,vy-6);ctx.lineTo(vx,vy);ctx.lineTo(vx+6,vy-6);

@@ -35,7 +35,27 @@
   #charge .lab{text-align:center;font-size:12px;font-weight:900;margin-bottom:4px;}
   #chargeBar{height:12px;border-radius:999px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.4);overflow:hidden;}
   #chargeFill{height:100%;width:0%;background:linear-gradient(90deg,#57e6a9,#ffd23e,#ff5a3c);border-radius:999px;}
-  #mini{right:10px;top:218px;pointer-events:auto;}
+  #mini{right:10px;top:74px;pointer-events:auto;opacity:.82;}
+  #mini canvas{width:64px;height:64px;}
+  /* HUD聲光少字(2026-12-23實機截圖判:面板牆遮滿):預設只留心/時間/罐蓋/小地圖,
+     其餘收進☰選單;危機靠紅光暈+箭頭+toast,不靠文字牆 */
+  #menuBtn{position:fixed;z-index:8;left:10px;top:10px;width:44px;height:44px;border-radius:50%;
+    pointer-events:auto;cursor:pointer;border:1px solid rgba(255,255,255,.45);
+    background:rgba(10,14,34,.66);color:#ffe9c4;font-size:19px;font-weight:900;backdrop-filter:blur(4px);}
+  #capsPill{left:62px;top:12px;font-size:14px;font-weight:900;padding:7px 12px;border-radius:999px;}
+  #questBadge{left:62px;top:52px;font-size:13px;font-weight:900;padding:4px 10px;border-radius:999px;
+    pointer-events:auto;cursor:pointer;display:none;}
+  #dangerGlow{position:fixed;inset:0;z-index:2;pointer-events:none;opacity:0;
+    box-shadow:inset 0 0 90px 34px rgba(255,40,20,.55);}
+  body.started:not(.hud-open) #title,body.started:not(.hud-open) #chips,
+  body.started:not(.hud-open) #econ,body.started:not(.hud-open) #quests,
+  body.started:not(.hud-open) #fpBtn,body.started:not(.hud-open) #skyBtn{display:none !important;}
+  body.hud-open #title{top:64px;} body.hud-open #chips{top:140px;}
+  body.hud-open #econ{top:178px;} body.hud-open #quests{top:266px;}
+  body.hud-open #fpBtn{top:178px;} body.hud-open #skyBtn{top:222px;}
+  body.hud-open #mini{display:none;}
+  #score{padding:6px 10px;} #score .detail{display:none;}
+  body.hud-open #score .detail{display:block;}
   #mini canvas{border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(8,12,28,.7);}
   #fps{display:none;right:10px;bottom:158px;font:11px ui-monospace,Menlo,monospace;color:#cfe0ff;text-align:right;}
   #arrow{position:fixed;z-index:4;width:34px;height:34px;margin:-17px 0 0 -17px;display:none;
@@ -49,7 +69,7 @@
   #again{font-size:16px;font-weight:900;padding:10px 26px;border:0;border-radius:999px;
     background:#ff9f2e;color:#2a1503;cursor:pointer;}
   /* ---- economy / quests / modals / postcard / first-person cat eyes ---- */
-  #econ{left:10px;top:124px;font-size:12px;line-height:1.55;font-weight:800;min-width:118px;}
+  #econ{left:10px;top:178px;font-size:12px;line-height:1.55;font-weight:800;min-width:118px;}
   #joy{position:fixed;z-index:7;left:18px;bottom:52px;width:118px;height:118px;border-radius:50%;
     background:rgba(10,14,34,.42);border:2px solid rgba(255,255,255,.35);touch-action:none;
     pointer-events:auto;backdrop-filter:blur(3px);}
@@ -96,6 +116,7 @@
   body:not(.started) #econ,body:not(.started) #quests,body:not(.started) #fpBtn,
   body:not(.started) #skyBtn,body:not(.started) #joy,body:not(.started) #blastBtn,
   body:not(.started) #interactBtn,body:not(.started) #mini,body:not(.started) #fps,
+  body:not(.started) #menuBtn,body:not(.started) #capsPill,body:not(.started) #questBadge,
   body:not(.started) #hint{display:none !important;}
   #postcard h1{margin:2px 0 4px;font-size:clamp(28px,7vw,46px);font-weight:900;letter-spacing:.04em;
     text-shadow:0 3px 14px rgba(0,0,0,.85);}
@@ -137,16 +158,16 @@
   body.fp #fpWalk{display:block;}
   body.fp #mini,body.fp #fps{display:none;}
   @media (max-width:480px){
-    #econ{font-size:11px;top:118px;min-width:104px;padding:6px 9px;}
-    #quests{top:198px;font-size:10.5px;max-width:50vw;padding:6px 9px;}
+    #econ{font-size:11px;min-width:104px;padding:6px 9px;}
+    #quests{font-size:10.5px;max-width:50vw;padding:6px 9px;}
     #joy{width:108px;height:108px;left:14px;bottom:46px;}
     #hint{display:none;}
-    #fpBtn{top:122px;font-size:12px;padding:7px 10px;}
+    #fpBtn{font-size:12px;padding:7px 10px;}
     .paw{width:92px;height:104px;bottom:-38px;}
   }
   @media (max-width:480px){
     #title h1{font-size:17px;} #title p{font-size:11px;}
-    #chips{top:78px;} #toast{bottom:178px;font-size:13px;}
+    #toast{bottom:178px;font-size:13px;}
     #score{font-size:11.5px;} #score .big{font-size:17px;}
     #hint{font-size:11px;bottom:8px;}
   }
@@ -162,11 +183,15 @@
   <p><span id="clock">台北 --:--</span> · ⚠️ 別讓危機落地</p>
 </div>
 <div class="hud" id="chips"></div>
+<button id="menuBtn" aria-label="選單">☰</button>
+<div class="hud pill" id="capsPill">🥫 <span id="capsNum">0</span> · 😊 <span id="happyNum">72</span></div>
+<div class="hud pill" id="questBadge">📣 ❗</div>
+<div id="dangerGlow"></div>
 <div class="hud pill" id="score">
-  <div>分數 <span class="big" id="scoreNum">0</span></div>
+  <div class="detail">分數 <span class="big" id="scoreNum">0</span></div>
   <div id="hearts">❤️❤️❤️❤️❤️</div>
-  <div id="combo">連擊 ×0</div>
-  <div>⏱️ 班次 <span id="timer">2:00</span></div>
+  <div class="detail" id="combo">連擊 ×0</div>
+  <div>⏱️ <span id="timer">2:00</span></div>
 </div>
 <div class="hud pill" id="econ"></div>
 <div class="hud pill" id="quests"></div>
@@ -708,7 +733,7 @@ function drawClock(hourFloat) {
 /* --- 焗米窩貓耳屋 cat-ear house --- */
 {
   const [x, z] = C(21.5, 21.5);
-  part(x, 0.5, z, 52, 1, 52, 0x6e4a30);                        // plaza deck
+  part(x, 0.5, z, 52, 1, 52, 0x4e3a2c);                        // plaza deck
   part(x, 8.5, z, 26, 16, 20, 0xf2c078);                       // body
   const roof = new THREE.Mesh(
     new THREE.CylinderGeometry(8.6, 8.6, 29, 3, 1, false, Math.PI / 2), std(0xd06a34, 0.9));
@@ -732,7 +757,7 @@ function drawClock(hourFloat) {
   gpart(x + 7.5, 8.4, z + 10.15, 3, 3.6, 0.4, 0xffc46b);
   gpart(x - 7.5, 8.4, z + 10.15, 3, 3.6, 0.4, 0xffc46b);
   for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; // plaza trees + lamps
-    addTree(x + Math.cos(a) * 23, z + Math.sin(a) * 23, 1.05);
+    if (Math.sin(a) < 0.92) addTree(x + Math.cos(a) * 23, z + Math.sin(a) * 23, 1.05); // 南口留空:出生/進場不被樹擋臉
     lanterns.push({ x: x + Math.cos(a + 0.22) * 19, y: 4.6, z: z + Math.sin(a + 0.22) * 19,
       sx: .45, sy: .55, sz: .45, c: pick(LANTERN_COLORS) }); }
   warmLight(x, 13, z + 22, 2800, 100);
@@ -770,8 +795,8 @@ for (const m of [lanternMesh, trunkMesh, foliageMesh, counterMesh, awningMesh, c
   scene.remove(m);
 const lanternMesh2 = instanced(new THREE.SphereGeometry(1, 6, 5),
   new THREE.MeshBasicMaterial({ toneMapped: false }), lanterns);
-instanced(new THREE.CylinderGeometry(0.5, 0.65, 1, 6), std(0xffffff, 0.95), trunks);
-instanced(new THREE.IcosahedronGeometry(1, 0),
+const trunkMesh2 = instanced(new THREE.CylinderGeometry(0.5, 0.65, 1, 6), std(0xffffff, 0.95), trunks);
+const foliageMesh2 = instanced(new THREE.IcosahedronGeometry(1, 0),
   new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }),
   foliage);
 instanced(BOX, std(0xffffff, 0.9), counters);
@@ -1201,7 +1226,7 @@ function groundPoint(clientX, clientY) {
 }
 el.addEventListener('pointerdown', e => {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button });
-  el.setPointerCapture(e.pointerId);
+  try { el.setPointerCapture(e.pointerId); } catch {}
   interacted = true; lastTouch = perfNow(); camTween = null;
   if (pointers.size === 1 && e.button === 0 && !e.shiftKey)
     press = { x: e.clientX, y: e.clientY, t0: perfNow(), charging: false, moved: 0,
@@ -1277,6 +1302,105 @@ el.addEventListener('wheel', e => {
   interacted = true; lastTouch = perfNow(); camTween = null;
   orbit.dist = clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.09), 30, 820);
 }, { passive: false });
+
+/* ================= collision + camera anti-occlusion =================
+   2026-12-23實機截圖:焗米被樹擋只剩屁股、穿建築。修法:
+   ①玩家/載具 AABB+樹幹圓碰撞,軸分離滑牆;②鏡頭射線撞建築/地標就拉近;
+   ③擋住貓的樹冠縮小淡出(平滑),離開視線長回來。空間格查詢,不掃全城。 */
+const colliders = []; // {x,z,hw,hd,h} AABB
+const trunkColliders = []; // {x,z,r}
+for (const b of buildings) colliders.push({ x: b.x, z: b.z, hw: b.sx / 2, hd: b.sz / 2, h: b.sy });
+for (const b of parts) { if (b.sy < 2.2 || Math.min(b.sx, b.sz) < 0.9) continue;
+  colliders.push({ x: b.x, z: b.z, hw: Math.abs(b.sx) / 2, hd: Math.abs(b.sz) / 2, h: b.sy }); }
+for (const b of containers) colliders.push({ x: b.x, z: b.z,
+  hw: (b.ry ? b.sz : b.sx) / 2, hd: (b.ry ? b.sx : b.sz) / 2, h: 3.2 });
+for (const b of counters) colliders.push({ x: b.x, z: b.z, hw: 1.9, hd: 1.1, h: 2 });
+for (const t of trunks) trunkColliders.push({ x: t.x, z: t.z, r: 0.42 * (t.sy / 2.2) });
+const GRID = 28, colGrid = new Map(), trunkGrid = new Map();
+const gkey = (x, z) => Math.floor(x / GRID) + ',' + Math.floor(z / GRID);
+for (const c of colliders) { const k = gkey(c.x, c.z);
+  if (!colGrid.has(k)) colGrid.set(k, []); colGrid.get(k).push(c); }
+for (const c of trunkColliders) { const k = gkey(c.x, c.z);
+  if (!trunkGrid.has(k)) trunkGrid.set(k, []); trunkGrid.get(k).push(c); }
+function nearColliders(x, z, grid) {
+  const out = [], gx = Math.floor(x / GRID), gz = Math.floor(z / GRID);
+  for (let i = gx - 1; i <= gx + 1; i++) for (let j = gz - 1; j <= gz + 1; j++) {
+    const arr = grid.get(i + ',' + j); if (arr) out.push(...arr); }
+  return out;
+}
+function hitsSolid(x, z, r) {
+  if (x > HALF - 30) return true; // 港邊水域不准走進去(東霧門在cellX(40)內側)
+  for (const c of nearColliders(x, z, colGrid))
+    if (Math.abs(x - c.x) < c.hw + r && Math.abs(z - c.z) < c.hd + r) return true;
+  for (const c of nearColliders(x, z, trunkGrid))
+    if (Math.hypot(x - c.x, z - c.z) < c.r + r) return true;
+  return false;
+}
+// axis-separated move: slide along walls instead of sticking / tunnelling
+function moveSolid(obj, dx, dz, r) {
+  let blocked = false;
+  if (dx && !hitsSolid(obj.x + dx, obj.z, r)) obj.x += dx; else if (dx) blocked = true;
+  if (dz && !hitsSolid(obj.x, obj.z + dz, r)) obj.z += dz; else if (dz) blocked = true;
+  obj.x = clamp(obj.x, -HALF + 4, HALF - 30);
+  obj.z = clamp(obj.z, -HALF + 4, HALF - 4);
+  return blocked;
+}
+// ray (cat head -> desired camera) vs AABB: nearest t in (0,1), 1 = clear
+function camRayT(ox, oy, oz, dx, dy, dz) {
+  let best = 1;
+  const steps = 6;
+  for (let sIdx = 0; sIdx <= steps; sIdx++) {
+    const t = sIdx / steps, px = ox + dx * t, pz = oz + dz * t;
+    for (const c of nearColliders(px, pz, colGrid)) {
+      if (c.h < 3) continue;
+      // slab test in XZ, then check height at entry
+      let t0 = 0, t1 = 1;
+      for (const [o, d, lo, hi] of [[ox, dx, c.x - c.hw - 0.7, c.x + c.hw + 0.7],
+                                    [oz, dz, c.z - c.hd - 0.7, c.z + c.hd + 0.7]]) {
+        if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) { t0 = 2; break; } }
+        else { let ta = (lo - o) / d, tb = (hi - o) / d;
+          if (ta > tb) [ta, tb] = [tb, ta];
+          t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); if (t0 > t1) break; }
+      }
+      if (t0 <= t1 && t0 > 0.04 && t0 < best && oy + dy * t0 < c.h + 0.5) best = t0;
+    }
+  }
+  return best;
+}
+// foliage fade: shrink canopies blocking cat<->camera segment
+const foliageFade = new Float32Array(foliage.length).fill(1);
+const _fm = new THREE.Object3D();
+let foliageDirty = false;
+function updateFoliageFade(camX, camY, camZ, catX, catZ, dt) {
+  const dx = camX - catX, dz = camZ - catZ, len2 = dx * dx + dz * dz || 1;
+  let any = false;
+  for (let i = 0; i < foliage.length; i++) {
+    const f = foliage[i];
+    let target = 1;
+    if (Math.abs(f.x - catX) < 34 && Math.abs(f.z - catZ) < 34) {
+      const t = clamp(((f.x - catX) * dx + (f.z - catZ) * dz) / len2, 0, 1);
+      if (t > 0.06 && t < 0.98) {
+        const px = catX + dx * t, pz = catZ + dz * t;
+        const py = 3 + (camY - 3) * t;
+        const r = Math.max(f.sx, f.sz) * 1.15;
+        if (Math.hypot(f.x - px, f.z - pz) < r && Math.abs(f.y - py) < f.sy * 1.2)
+          target = 0.12;
+      }
+      // also fade canopy the camera itself is inside / right against
+      if (Math.hypot(f.x - camX, f.z - camZ) < Math.max(f.sx, f.sz) * 1.5
+          && Math.abs(f.y - camY) < f.sy * 1.4) target = 0.12;
+    }
+    const cur = foliageFade[i];
+    if (Math.abs(cur - target) > 0.01) {
+      const next = cur + clamp(target - cur, -dt * 5, dt * 2.2);
+      foliageFade[i] = next; any = true;
+      _fm.position.set(f.x, f.y, f.z); _fm.rotation.set(0, f.ry || 0, 0);
+      _fm.scale.set(f.sx * next, f.sy * next, f.sz * next);
+      _fm.updateMatrix(); foliageMesh2.setMatrixAt(i, _fm.matrix);
+    }
+  }
+  if (any) foliageMesh2.instanceMatrix.needsUpdate = true;
+}
 
 /* ================= crisis & blast gameplay ================= */
 const game = { score: 0, hearts: 5, combo: 0, best: 0, killed: 0, landed: 0,
@@ -1548,6 +1672,8 @@ function updateEconHUD() {
   e.population = 274 + clamp(Math.round((e.happiness - 50) / 8), -18, 12);
   const boost = Object.keys(e.boost).filter(k => e.boost[k] > 0)
     .map(k => DIST[k].name.replace('區', '') + '加速').join(' ');
+  document.getElementById('capsNum').textContent = e.caps;
+  document.getElementById('happyNum').textContent = Math.round(e.happiness);
   econEl.innerHTML =
     `😊 幸福 <span class="${e.happiness < 40 ? 'warn' : 'good'}">${Math.round(e.happiness)}</span><br>` +
     `📦 庫存 <span class="${e.stock < 15 ? 'warn' : ''}">${Math.round(e.stock)}</span> · 💰 物價 ${e.price}<br>` +
@@ -1717,7 +1843,15 @@ function updateQuestHUD() {
       q.type === 'delivery' ? '護送貨車' : '探索霧門'} ${tail}`;
   }).join('<br>');
   refreshQuestMarkers();
+  const badge = document.getElementById('questBadge');
+  const avail = quests.some(q => q.state === 'available');
+  badge.style.display = avail ? 'block' : 'none';
+  badge.textContent = '📣 ❗' + quests.filter(q => q.state === 'available').length;
 }
+document.getElementById('menuBtn').onclick = () =>
+  document.body.classList.toggle('hud-open');
+document.getElementById('questBadge').onclick = () =>
+  document.body.classList.add('hud-open');
 function questProgress(type, amount = 1) {
   for (const q of [...quests]) {
     if (q.state !== 'active' || q.type !== type) continue;
@@ -2045,7 +2179,7 @@ function updateFP(dt) {
     if (Math.hypot(dx, dz) < 2.2) fp.walkTarget = null;
     else {
       const d = Math.hypot(dx, dz), sp = 15 * dt;
-      player.x += dx / d * sp; player.z += dz / d * sp;
+      moveSolid(player, dx / d * sp, dz / d * sp, 1.5);
       player.heading = Math.atan2(dx, dz);
       fp.pos.set(player.x, 1.2, player.z);
     }
@@ -2071,9 +2205,9 @@ function startGame() {
   document.body.classList.add('started');
   document.getElementById('postcard').style.display = 'none';
   setMode('player'); // GTA third-person is the default main view
-  player.camYaw = 0; player.camPitch = 0.72;
+  player.camYaw = Math.PI; player.camPitch = 0.42;
   game.spawnT = 2.2;
-  toast('📣 ' + quests[0].text);
+  toast('📣 ' + named[quests[0].giver].name + '在喊你 ❗');
   updateQuestHUD(); updateEconHUD(); updateHUD();
 }
 document.getElementById('startBtn').onclick = startGame;
@@ -2107,12 +2241,12 @@ function resetShift() {
   if (player.vehicle) exitVehicle();
   if (fp.active) toggleFP(false);
   setMode('player');
-  player.x = cellX(21.5); player.z = cellZ(21.5) + 24;
-  player.heading = Math.PI; player.camYaw = 0; player.camPitch = 0.72;
+  player.x = cellX(21.5) + 18; player.z = cellZ(21.5) + 18;
+  player.heading = -0.785; player.camYaw = Math.PI; player.camPitch = 0.42;
   document.getElementById('settle').style.display = 'none';
   document.getElementById('over').style.display = 'none';
   document.getElementById('postcard').style.display = 'none';
-  toast('📣 新班次開始！' + quests[0].text);
+  toast('📣 新班次！' + named[quests[0].giver].name + '在喊你 ❗');
   updateHUD(); updateEconHUD(); updateQuestHUD();
 }
 document.getElementById('settleAgain').onclick = resetShift;
@@ -2120,9 +2254,9 @@ updateEconHUD(); updateQuestHUD();
 
 /* ================= GTA controls: third-person Jumi (default),
    joystick walk/run, drag camera, interact, drive truck/bike ======= */
-const player = { mode: 'player', x: cellX(21.5), z: cellZ(21.5) + 24,
-  heading: Math.PI, speed: 0, moving: false, running: false,
-  camYaw: 0, camPitch: 0.72, walkPhase: 0, vehicle: null };
+const player = { mode: 'player', x: cellX(21.5), z: cellZ(21.5) + 34,
+  heading: 0, speed: 0, moving: false, running: false,
+  camYaw: Math.PI, camPitch: 0.42, walkPhase: 0, vehicle: null, camDistCur: 17 };
 const joystick = { active: false, x: 0, y: 0, mag: 0, running: false, pointerId: null };
 const vehicle = { current: null, kind: null, speed: 0 }; // QA-facing summary
 
@@ -2198,13 +2332,17 @@ const catParts = {};
       k === 3 ? white : orange);
     mesh.position.set(0, 0.42, -0.16); mesh.rotation.x = 0.5; seg.add(mesh);
     tailParent.add(seg); catParts.tail.push(seg);
-    tailParent = seg; tx = 0; ty = 0.78; tz = -0.34;
+    tailParent = seg; tx = 0; ty = 0.5; tz = -0.3;
   }
-  catGroup.scale.setScalar(1.32);
+  catGroup.scale.setScalar(1.52); // 大焗米:手機上要一眼認出是貓不是屁股
   catGroup.position.set(player.x, 0, player.z);
   catGroup.rotation.y = player.heading;
   scene.add(catGroup);
 }
+const catRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffb02e,
+  transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+catRing.rotation.x = -Math.PI / 2; catRing.position.y = 0.55; catRing.scale.setScalar(3.4);
+scene.add(catRing);
 
 /* bikes parked around the city (rideable) */
 const bikes = [];
@@ -2268,7 +2406,7 @@ function joyReset() {
   joyKnob.style.transform = 'translate(-50%,-50%)'; joyKnob.textContent = '🐾';
 }
 joyEl.addEventListener('pointerdown', e => {
-  e.preventDefault(); joyEl.setPointerCapture(e.pointerId);
+  e.preventDefault(); try { joyEl.setPointerCapture(e.pointerId); } catch {}
   joystick.active = true; joystick.pointerId = e.pointerId; joySet(e.clientX, e.clientY);
 });
 joyEl.addEventListener('pointermove', e => {
@@ -2318,7 +2456,7 @@ function exitVehicle() {
   if (v.delivery) { v.driven = false; v.state = v.cargo ? 'toDest' : 'return';
     v.wp = routeWaypoints(v, v.cargo ? LANDMARKS[v.destKey]
       : { x: LANDMARKS.market.x, z: LANDMARKS.market.z + 16 }); v.wpI = 0; }
-  player.x = clamp(v.x + Math.cos(v.heading || 0) * 6, -HALF + 4, HALF + 30);
+  player.x = clamp(v.x + Math.cos(v.heading || 0) * 6, -HALF + 4, HALF - 30);
   player.z = clamp(v.z - Math.sin(v.heading || 0) * 6, -HALF + 4, HALF - 4);
   player.vehicle = null; vehicle.current = null; vehicle.kind = null; vehicle.speed = 0;
   catGroup.visible = true;
@@ -2349,7 +2487,7 @@ function facingBlastPoint() {
     clamp(bz + Math.cos(h) * 36, -HALF - 20, HALF + 20));
 }
 blastBtn.addEventListener('pointerdown', e => {
-  e.preventDefault(); blastBtn.setPointerCapture(e.pointerId);
+  e.preventDefault(); try { blastBtn.setPointerCapture(e.pointerId); } catch {}
   if (game.started && !game.modalOpen && !game.settled)
     startCharge(facingBlastPoint());
 });
@@ -2387,8 +2525,9 @@ function updatePlayer(dt, t) {
     if (Math.abs(joyF) < 0.08) v.speed *= Math.pow(0.25, dt); // coast to stop
     const steer = joyS * clamp(Math.abs(v.speed) / 14, 0, 1) * (isTruck ? 1.15 : 1.9);
     v.heading = (v.heading || 0) - steer * dt * Math.sign(v.speed || 1);
-    v.x = clamp(v.x + Math.sin(v.heading) * v.speed * dt, -HALF + 6, HALF + 30);
-    v.z = clamp(v.z + Math.cos(v.heading) * v.speed * dt, -HALF + 6, HALF - 6);
+    if (moveSolid(v, Math.sin(v.heading) * v.speed * dt,
+                  Math.cos(v.heading) * v.speed * dt, isTruck ? 3.4 : 1.3))
+      v.speed *= 0.25; // 撞牆/樹:停下來,不穿模
     vehicle.speed = v.speed;
     player.x = v.x; player.z = v.z; player.heading = v.heading;
     player.moving = Math.abs(v.speed) > 1; player.running = Math.abs(v.speed) > 26;
@@ -2430,8 +2569,7 @@ function updatePlayer(dt, t) {
       mx /= Math.max(mag, 1); mz /= Math.max(mag, 1);
       const speed = (player.running ? 23 : 11.5) * clamp(mag, 0.35, 1);
       player.speed = speed;
-      player.x = clamp(player.x + mx * speed * dt, -HALF + 4, HALF + 34);
-      player.z = clamp(player.z + mz * speed * dt, -HALF + 4, HALF - 4);
+      moveSolid(player, mx * speed * dt, mz * speed * dt, 1.5);
       player.heading = angleLerp(player.heading, Math.atan2(mx, mz), 1 - Math.pow(0.0001, dt));
       player.walkPhase += dt * (player.running ? 13 : 9);
     } else player.speed = 0;
@@ -2457,14 +2595,27 @@ function updatePlayer(dt, t) {
     catParts.tail.forEach((seg, i) => seg.rotation.z = Math.sin(t * 2.6 - i * 0.7) * 0.28);
   }
   // third-person follow camera (default main view after start)
+  catRing.visible = game.started && !fp.active && !player.vehicle;
+  catRing.position.x = player.x; catRing.position.z = player.z;
+  catRing.scale.setScalar(3.4 * (1 + Math.sin(t * 4) * 0.08));
   if (game.started && player.mode === 'player' && !fp.active) {
-    const dist = player.vehicle ? (player.vehicle.delivery ? 38 : 27) : 20;
+    const want = player.vehicle ? (player.vehicle.delivery ? 36 : 25) : 17;
     const cp = Math.cos(player.camPitch), sp = Math.sin(player.camPitch);
-    camera.position.set(
-      player.x + Math.sin(player.camYaw) * cp * dist,
-      3.2 + sp * dist,
-      player.z + Math.cos(player.camYaw) * cp * dist);
-    camera.lookAt(player.x, 3.4, player.z);
+    const dirX = Math.sin(player.camYaw) * cp, dirY = sp, dirZ = Math.cos(player.camYaw) * cp;
+    // 鏡頭防遮擋:射線撞建築/地標就拉到牆前,焗米永遠不被擋住
+    const tHit = camRayT(player.x, 3.6, player.z, dirX * want, dirY * want, dirZ * want);
+    const clear = Math.max(6.5, want * tHit - 1.2);
+    const target = Math.min(want, clear);
+    // 拉近要快(防穿牆),推遠要慢(防抖)
+    if (target < player.camDistCur - 1.5) player.camDistCur = target;
+    else player.camDistCur += clamp(target - player.camDistCur,
+      -dt * 60, dt * 14);
+    const dist = player.camDistCur;
+    camera.position.set(player.x + dirX * dist, 3.2 + dirY * dist,
+                        player.z + dirZ * dist);
+    camera.lookAt(player.x, 3.1, player.z);
+    updateFoliageFade(camera.position.x, camera.position.y, camera.position.z,
+                      player.x, player.z, Math.max(dt, 0.001));
   }
   // interact button label refresh (real-time cadence, not capped game dt)
   if (t - interactT > 0.3) {
@@ -2646,6 +2797,9 @@ function animate() {
   if (!arrowShown) arrowEl.style.display = 'none';
 
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) toastEl.style.opacity = 0; }
+  { const low = crises.reduce((m, c) => Math.min(m, c.alt), 999);
+    document.getElementById('dangerGlow').style.opacity =
+      low < 42 ? String(clamp((42 - low) / 42, 0, 1) * (0.55 + Math.sin(t * 7) * 0.3)) : 0; }
   miniT += dt;
   if (miniT > 0.12) { miniT = 0; drawMinimap(t); }
 
@@ -2687,7 +2841,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
   resetShift, settleShift, handleTap, tapTargetAt,
   deliveryTrucks: trucks.filter(a => a.delivery),
   player, vehicle, joystick, bikes, setMode, enterVehicle, exitVehicle,
-  scanInteract, facingBlastPoint, catGroup,
+  scanInteract, facingBlastPoint, catGroup, hitsSolid, moveSolid, camRayT, colliders,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
     trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,

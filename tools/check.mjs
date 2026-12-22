@@ -173,7 +173,7 @@ assert.ok(sim.econ.hoard.winRate<sim.econ.manager.winRate&&sim.econ.splurge.winR
 assert.ok(html.includes('G.caps-=fee;G.stats.fees+=fee; // M10囤積稅'),'hoard fee deduction must not be swallowed by line comment');
 assert.ok(!/\/\/[^\n]*(G\.caps[-+]=|G\.stats\.[a-zA-Z]+\+\+)/.test(html),'no state mutation inside line comments (M9 plane/M10 hoard class)');
 assert.ok(html.includes('G.leakTimes.push(G.t);G.chain=0; // M10審修'),'plane leak must count in leakTimes (nuke trigger)');
-for(const teach of ['裝甲:冷甲輕點拆,燒紅改用爆!','霧:爆打散,半透明輕點收!','護殼:甩尾敲裂,殼片蓄力爆收!','氣球:紅圈俯衝輕點煞車,落地+4!'])
+for(const teach of ['裝甲:冷甲輕點拆,燒紅改用爆!','霧:實心爆打散,半透明輕點收!','護殼:甩尾敲裂,殼片蓄力爆連鎖收!','氣球:紅圈俯衝輕點煞車,落地+4!'])
   assert.ok(html.includes(teach),'M10 teach must fit 390px msg row: '+teach);
 console.log('M10 gates: reader',vg.skill.winRate,'lookup',vg.lookup.winRate,'nukeAbuse',vg.nukeAbuse.winRate,
   'popCV',sim.popSmooth.cv,'vs legacy',sim.popLegacy.cv,'nukeTrue',sim.popSmooth.nukeRate,'vs legacy',sim.nukeLegacyChain.nukeRate,
@@ -212,11 +212,29 @@ assert.ok(vg.noTap.leakTypes.ghost>vg.skill.leakTypes.ghost*2,
   for(const marker of ['returnGraceT','shieldT','happy<=17&&slope<-8','happy>0&&!nukeUsed'])
     assert.ok(simSrc2.includes(marker),'M11 review fix missing in sim: '+marker);
   assert.ok(!html.includes("popCount()+1)+'/14,城市又有希望"),'return pop msg must not overcount by 1');
-  assert.ok(html.includes("say('幸福崩盤!慢動作:核彈/急救/修市場!')"),'crash msg must fit 390px');
+  assert.ok(html.includes("say('幸福崩盤!慢動作:核彈/急救/修市場!',1)"),'crash msg must fit 390px + M12 msg lock');
 }
 console.log('M11 gates: reader',vg.skill.winRate,'memorizer',vg.memorizer.winRate,'noTap',vg.noTap.winRate,
   'nukeTrue',sim.popSmooth.nukeRate,'return',JSON.stringify(sim.returnTest),
   'balloonHit',sim.balloonAB.m11.balloonHit,'vs legacy',sim.balloonAB.legacy.balloonHit,
   'crashWin',sim.crashAB.m11.crashWindows,'silent',sim.crashAB.m11.silentDeath,'vs',sim.crashAB.legacy.silentDeath);
-console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9+M10+M11 systems, emoji retired, no secret, sim+text thresholds)');
+// M12 閘門:個性演出/地標/焗米演出/三重編碼/殼片連鎖減速/自然經濟離回城
+for (const marker of ['PERSONA_OF','PERSONA_LINES','drawLandmark','DISTRICT_TINT','drawDistrictBars','catMood','setCatMood','連鎖殼片','sevNet','startPop','happyNum','msgLockT','catDance','catDroop','0.60+warn*0.35'])
+  assert.ok(html.includes(marker),'missing M12 system: '+marker);
+assert.ok(html.includes('(pr-1.30)*0.15')&&fs.readFileSync(new URL('./sim-blast.mjs',import.meta.url),'utf8').includes('(pr-1.30)*0.15'),
+  'M12 sev formula must match index/sim verbatim');
+assert.ok(sim.shardAB.m12.shardLeak<sim.shardAB.legacy.shardLeak,
+  'M12 shard chain+slow must cut shard leaks: '+sim.shardAB.m12.shardLeak+' vs legacy '+sim.shardAB.legacy.shardLeak);
+assert.ok(sim.shardAB.m12.ssRate<=0.12,'M12 shard chain must not flood SS: '+sim.shardAB.m12.ssRate);
+assert.ok((vg.noBlast.leakTypes.shard||0)>(vg.skill.leakTypes.shard||0)*3,
+  'M12 shard verb: noBlast must leak far more shards than reader');
+assert.ok(sim.chainSkill.leftPerGame>=0.3&&sim.chainSkill.returnsPerGame>=0.3,
+  'M12 natural economy must move in chain: left/g '+sim.chainSkill.leftPerGame+' ret/g '+sim.chainSkill.returnsPerGame);
+assert.ok(sim.chainSkill.winRate>=sim.chainLegacyEco.winRate-0.08,
+  'M12 economy must not become main death cause: chain win '+sim.chainSkill.winRate+' vs legacyEco '+sim.chainLegacyEco.winRate);
+assert.ok(sim.popSmooth.popMean>=11,'M12 popMean must not collapse: '+sim.popSmooth.popMean);
+console.log('M12 gates: shardLeak',sim.shardAB.m12.shardLeak,'vs legacy',sim.shardAB.legacy.shardLeak,
+  'chainLeft/g',sim.chainSkill.leftPerGame,'chainRet/g',sim.chainSkill.returnsPerGame,
+  'chainWin',sim.chainSkill.winRate,'vs legacyEco',sim.chainLegacyEco.winRate,'popStarts',sim.chainSkill.popStarts);
+console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9+M10+M11+M12 systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

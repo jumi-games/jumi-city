@@ -276,7 +276,47 @@ const DISTRICTS=[
  {n:'金庫',fn:'稅收加倍,夷平稅收減半',wall:'#c9a24d',roof:'#8a6d2a'},
  {n:'市場',fn:'物價的心臟,受損就漲價',wall:'#b4656f',roof:'#7d3f4a'},
  {n:'夜市',fn:'晚上幸福來源,夷平燈籠失效',wall:'#5a6fa8',roof:'#3a4a78'},
- {n:'港邊',fn:'道具補給,夷平補給變慢',wall:'#4d8a96',roof:'#2f5c66'}];
+ {n:'港邊',fn:'道具補給,夷平補給變慢',wall:'#4d8a96',roof:'#2f5c66'},
+ {n:'車站',fn:'市民回城的門,夷平回城變慢',wall:'#7a6a9e',roof:'#4d4070'},
+ {n:'公園',fn:'幸福回復,夷平幸福慢慢掉',wall:'#5a9e6b',roof:'#38634a'},
+ {n:'焗米窩',fn:'市長的窩,夷平過熱衰減變慢',wall:'#e8a13c',roof:'#a86a24'}];
+// ---- 空間重建(2026-12-22 使用者判空間大退化):2400x1600 世界座標,8街區4欄x2列真分區,
+// 2.5D透視投影(地面梯形+道路收斂),建築三面體積+y排序遮擋,視差三層,小地圖。
+// 三動詞距離維持螢幕度量保手感/平衡;實體位置/落點/遮擋/市民活動全在世界座標。
+const WORLD_W=2400,WORLD_H=1600;
+const DIST_RECT=DISTRICTS.map((d,i)=>({x:(i%4)*600,y:Math.floor(i/4)*800,w:600,h:800}));
+const SPAWN_W=[3,3,4,3,3,2,2,2]; // 危機街區加權:市場權重保物價壓力(舊5區市場佔20%,新4/22=18%)
+const CAM={x:0}; // 鏡頭平移px:閒置跟隨焗米慢移,蓄力瞄準凍結(外審:瞄準不漂移)
+function proj(wx,wy){const t=clamp(wy/WORLD_H,0,1),hor=H*0.32,front=H-4;
+ return{x:W/2+(wx-WORLD_W/2)/WORLD_W*W*lerp(0.80,1.04,t)+CAM.x*lerp(0.35,1,t),
+  y:hor+(front-hor)*Math.pow(t,1.22),s:lerp(0.72,1.14,t),t};}
+const distOfWorld=(wx,wy)=>clamp(Math.floor(wy/800),0,1)*4+clamp(Math.floor(wx/600),0,3);
+const distCenter=di=>({x:DIST_RECT[di].x+300,y:DIST_RECT[di].y+400});
+function pickSpawnDistrict(){let tot=0;for(const w of SPAWN_W)tot+=w;
+ let r=Math.random()*tot;for(let i=0;i<8;i++){r-=SPAWN_W[i];if(r<=0)return i;}return 2;}
+// 建築佈局:每區2-3棟主建築佔地面(外審降噪不塞5棟),kind決定地標結構
+const BUILDINGS=[];
+DISTRICTS.forEach((d,di)=>{const R=DIST_RECT[di];
+ const kinds=[['house','house','tower'],['vault','house','tower'],['market','stall','stall'],
+  ['night','stall','stall'],['harbor','warehouse','warehouse'],['station','tower','house'],
+  ['park','tree','tree'],['nest','house','tree']][di];
+ const spots=[[300,360,300,260,520],[118,570,190,200,340],[482,570,190,200,390]];
+ kinds.forEach((kind,i)=>{const[ox,oy,w,dep,h]=spots[i];
+  BUILDINGS.push({di,kind,wx:R.x+ox,wy:R.y+oy,w,d:dep,h:h*(0.9+((di*7+i*13)%10)/50)});});});
+function buildingScreenRect(b){const hp=G?G.districtHp[b.di]:100;
+ const bh=b.h*0.118*(0.24+0.76*Math.max(0,hp)/100);
+ const fl=proj(b.wx-b.w/2,b.wy),fr=proj(b.wx+b.w/2,b.wy),bk=proj(b.wx+b.w/2,b.wy-b.d*0.38);
+ return{x:fl.x,y:fl.y-bh*fl.s,w:fr.x-fl.x,h:bh*fl.s,topY:bk.y-bh*bk.s,wy:b.wy};}
+// 爆炸建築遮擋:爆心->危機線段穿過高建築正面且危機在建築後方=有效半徑7折(蓄力時紅虛線預告)
+function occludedByBuilding(x,y,c){if(c.wy===undefined)return false;
+ for(const b of BUILDINGS){if(b.kind==='tree'||b.kind==='park'||b.kind==='stall')continue;
+  if(c.wy>=b.wy-40)continue; // 危機在建築前方不擋
+  const r=buildingScreenRect(b);if(r.h<34)continue;
+  for(let t=0.15;t<0.92;t+=0.12){const px=x+(c.x-x)*t,py=y+(c.y-y)*t;
+   if(px>r.x&&px<r.x+r.w&&py>r.y&&py<r.y+r.h)return true;}}
+ return false;}
+const blastReach=(x,y,r,c)=>occludedByBuilding(x,y,c)?r*0.7:r;
+function syncEnt(e){const q=proj(e.wx,e.wy);e.x=q.x;e.y=q.y-(e.alt||0);e.s=q.s;return e;}
 const FACILITIES={
  fire:{n:'消防站',cost:25,d:'自動滅掉本區的火危機'},
  hosp:{n:'醫院',cost:25,d:'本區市民受傷減半、恢復快'},
@@ -292,12 +332,12 @@ const loadProjects=()=>store.get('city_projects',[]);
 // 具名市民:作息/衣服/髮型/記仇感恩跨局
 const CITIZEN_DEFS=[
  ['阿珍',0,2,'#e85d75','bun','#f2c49b'],['老王',0,1,'#4a6fa5','bald','#e8b088'],
- ['小芬',0,3,'#f2b84d','long','#f7d2ae'],['阿國',4,4,'#3f9e6b','cap','#d99a68'],
- ['美玲',0,2,'#9b6dd6','long','#f2c49b'],['志明',0,1,'#546e7a','spiky','#e8b088'],
+ ['小芬',5,3,'#f2b84d','long','#f7d2ae'],['阿國',4,4,'#3f9e6b','cap','#d99a68'],
+ ['美玲',0,2,'#9b6dd6','long','#f2c49b'],['志明',5,1,'#546e7a','spiky','#e8b088'],
  ['春嬌',3,3,'#e87fb0','bun','#f7d2ae'],['阿炮',4,3,'#d6543c','spiky','#c98a5a'],
- ['小玉',0,2,'#4db6c9','long','#f7d2ae'],['大雄',0,4,'#7a9e3f','cap','#e8b088'],
- ['阿珠',3,2,'#c94d7a','bun','#f2c49b'],['建國',0,1,'#3c5a8a','bald','#d99a68'],
- ['淑芬',0,3,'#e8a13c','long','#f2c49b'],['阿明',4,4,'#6b8e4e','spiky','#e8b088']];
+ ['小玉',6,2,'#4db6c9','long','#f7d2ae'],['大雄',4,4,'#7a9e3f','cap','#e8b088'],
+ ['阿珠',3,6,'#c94d7a','bun','#f2c49b'],['建國',0,5,'#3c5a8a','bald','#d99a68'],
+ ['淑芬',7,3,'#e8a13c','long','#f2c49b'],['阿明',4,6,'#6b8e4e','spiky','#e8b088']]; // 空間重建:家/工作分散8街區
 // M12市民個性:6種個性各有配件/步態/反應(外審:配件<=12px、泡泡同時1個、降噪不遮危機)
 const PERSONAS=['timid','grumpy','dancer','foodie','showoff','sleepy'];
 const PERSONA_OF=['foodie','grumpy','dancer','timid','showoff','sleepy','dancer','grumpy','timid','foodie','foodie','grumpy','sleepy','showoff'];
@@ -388,8 +428,11 @@ function loadSession(){const s=store.get('city_session',{n:0,ts:0});
 let SESSION=loadSession();
 // M6 街區跨局演化存檔:帶傷血量/繁榮/記仇佇列
 function loadCarry(){const c=store.get('city_carry',null);
- if(c&&Array.isArray(c.hp)&&c.hp.length===5)return{hp:c.hp,pros:c.pros||[0,0,0,0,0],grudge:c.grudge||[],pop:c.pop??14};
- return{hp:[100,100,100,100,100],pros:[0,0,0,0,0],grudge:[],pop:14};}
+ if(c&&Array.isArray(c.hp)&&(c.hp.length===5||c.hp.length===8)) // 空間重建:舊5區存檔補齊8區
+  return{hp:[...c.hp,...Array(8-c.hp.length).fill(100)],
+   pros:[...(c.pros||[]),...Array(8-(c.pros||[]).length).fill(0)].slice(0,8),
+   grudge:c.grudge||[],pop:c.pop??14};
+ return{hp:Array(8).fill(100),pros:Array(8).fill(0),grudge:[],pop:14};}
 function grantPoint(n,why){store.set('city_skill_points',meta.points()+n);
  if(n>0)say('技能點 +'+n+'('+why+')去市長手冊點技能線');}
 const QUEST_TYPES=[
@@ -471,7 +514,7 @@ function startStoryScene(p,line){G.storyScene={p,t:0,phase:0,line:line||''};p.mo
  float(p.x,citY(p)-64,p.name+'走過來了','#ff8fab',15);}
 function updateStoryScene(dt){const sc=G.storyScene;if(!sc)return;
  sc.t+=dt;const p=sc.p;
- if(sc.phase===0&&Math.abs(p.x-(G.catX-64))<16){sc.phase=1;sc.t=0;
+ if(sc.phase===0&&Math.abs(p.x-(G.catX-64))<22){sc.phase=1;sc.t=0;
   bubble(p,'謝謝你守住我們');burst(p.x,citY(p)-24,12,'#ff8fab',90,'heart');sfxThank();}
  else if(sc.phase===1&&sc.t>1.7){sc.phase=2;sc.t=0;
   bubble(p,sc.line||(STORIES[p.name]||'').split('。')[0]+'。');
@@ -554,19 +597,22 @@ function sfxStory(){[523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,.3,'
 function sfxJingle(win){const seq=win?[523,659,784,1047,784,1047]:[392,330,262,196];
  seq.forEach((f,i)=>setTimeout(()=>beep(f,.34,'triangle',.2),i*165));}
 function loadFacilities(){try{const f=JSON.parse(localStorage.getItem('city_facilities')||'[]');
- return DISTRICTS.map((_,i)=>FACILITIES[f[i]]?f[i]:null);}catch(e){return[null,null,null,null,null];}}
+ return DISTRICTS.map((_,i)=>FACILITIES[f[i]]?f[i]:null);}catch(e){return Array(8).fill(null);}}
 function saveFacilities(){localStorage.setItem('city_facilities',JSON.stringify(G.facilities));}
 function newGame(){
- const citizens=CITIZEN_DEFS.map((d,i)=>({name:d[0],home:d[1],job:d[2],cloth:d[3],hair:d[4],skin:d[5],
-  x:24+Math.random()*(W-48),lane:Math.random(),vx:0,dir:1,walkPh:Math.random()*6,moving:false,
+ const citizens=CITIZEN_DEFS.map((d,i)=>{const R=DIST_RECT[d[1]];
+  return{name:d[0],home:d[1],job:d[2],cloth:d[3],hair:d[4],skin:d[5],
+  wx:R.x+90+Math.random()*420,wy:R.y+430+Math.random()*300,x:0,y:0,s:1,lane:Math.random(),vx:0,dir:1,walkPh:Math.random()*6,moving:false,
   state:'work',mood:0,heart:+(localStorage.getItem('heart_'+d[0])||0),
   hurt:0,saved:0,injured:0,gone:false,leaving:false,returning:false,
   bubble:'',bubbleT:0,bubbleCd:2+Math.random()*8,jit:((i*41)%64)-32,fleeT:0,wander:0,wanderT:Math.random()*4,
-  patience:0,homeT:0,patMul:0.7+((i*37)%60)/100,persona:PERSONA_OF[i],react:'',reactT:0,reactCd:0})); // M10人口慣性+M12個性/反應演出
- const props=[];
- for(let i=0;i<3;i++)props.push({type:'oil',x:50+i*(W-100)/2+(Math.random()-.5)*30,y:H-260-Math.random()*150,r:15,alive:true,respawn:0});
- props.push({type:'water',x:60+Math.random()*(W-120),y:H-330,r:17,alive:true,respawn:0});
- props.push({type:'elec',x:60+Math.random()*(W-120),y:H-400,r:15,alive:true,respawn:0});
+  patience:0,homeT:0,patMul:0.7+((i*37)%60)/100,persona:PERSONA_OF[i],react:'',reactT:0,reactCd:0};}); // M10人口慣性+M12個性/反應演出+空間重建世界座標
+ citizens.forEach(p=>syncEnt(p));
+ const props=[]; // 空間重建:道具是街區裡的結構(油桶港邊/市場/車站,水塔公園,電塔金庫旁)
+ [[4,'oil'],[2,'oil'],[5,'oil'],[6,'water'],[1,'elec']].forEach(([di,type],i)=>{
+  const R=DIST_RECT[di];
+  props.push({type,di,wx:R.x+110+((i*197)%380),wy:R.y+685+((i*89)%70),alt:18,x:0,y:0,s:1,r:15,alive:true,respawn:0});});
+ props.forEach(p=>syncEnt(p));
  const carry=loadCarry(),sn=Math.max(1,SESSION.n||1),dur=durationForSession(sn);
  const startPop=clamp(carry.pop??14,12,14); // M12跨局人口延續(上局末+2,下限12)
  citizens.forEach((p,i)=>{if((i+sn)%14>=startPop){p.gone=true;p.homeT=0.55;}}); // 缺員依局數輪替
@@ -580,13 +626,13 @@ function newGame(){
   revenge:carry.grudge.length?{name:carry.grudge[0],at:14+Math.random()*8,state:'wait',t:0}:null,
   nukeReady:false,nukeUsed:false,returnGraceT:0,leakTimes:[],blackoutT:0,paradeT:0,waveState:'',happyHist:[],crashT:0,crashCd:0,lastActionT:-9,returnHinted:0,
   shake:0,freeze:0,flash:0,
-  taxT:0,lastTax:0,fireT:0,catX:W/2,catPop:0,comboPop:0,comboN:0,priceWarned:0,chainMsgCd:0,
+  taxT:0,lastTax:0,fireT:0,catX:W/2,catWX:1200,catWY:1500,catY:520,catPop:0,comboPop:0,comboN:0,priceWarned:0,chainMsgCd:0,
   oilMul:1,taxMul:1,priceMul:1,facDiscount:0,repairBonus:0,quests:null,
   tutorial:null,firstBlast:true,frenzyT:0,storyScene:null,storyQueue:[],
   legend:store.get('city_legend',0),
   affixes:sn>=8?(()=>{const pool=['gale','harvest','oilparty','grumpy','balloonrush','fogbank'];
    const a=pool[(sn+daySeed)%pool.length],b=pool[(sn*2+daySeed+3)%pool.length];
-   return[a,b===a?pool[(sn+1)%pool.length]:b];})():[],projects:loadProjects(),facLv:store.get('city_fac_lv',[0,0,0,0,0]),
+   return[a,b===a?pool[(sn+1)%pool.length]:b];})():[],projects:loadProjects(),facLv:[...store.get('city_fac_lv',[]),...Array(8).fill(0)].slice(0,8),
   lastBlastT:-9,lastSwipeT:-9,tailMul:1,tailComboMul:2,swipeTrail:null,upkeepPaid:false,
   chaosAts:sn>=3?[dur*0.34,dur*0.66]:[dur*(0.42+Math.random()*0.14)],chaosDone:[],banner:null};
 }
@@ -595,8 +641,8 @@ const priceOf=()=>1+(100-G.districtHp[2])*0.018*(G.priceMul||1)*(1-0.05*((G.pros
 const popCount=()=>G.citizens.filter(c=>!c.gone&&!c.leaving).length; // M9審修:拖行李離城中不算人口(與sim instant-gone對齊,空城判定不灌水)
 // M9 生存判定:空城不是守住。幸福上限跟人口+存活街區連動(人走/區夷平,上限就降)
 const aliveDistricts=()=>G.districtHp.filter(h=>h>0).length;
-const happyCap=()=>Math.min(25+75*popCount()/14,40+12*aliveDistricts());
-const WIN_POP=7,WIN_DIST=3; // 結算勝門檻:人口>=7/14 且存活街區>=3/5
+const happyCap=()=>Math.min(25+75*popCount()/14,40+7.5*aliveDistricts()); // 空間重建8區:上限同舊5區(40+60)
+const WIN_POP=7,WIN_DIST=5; // 結算勝門檻:人口>=7/14 且存活街區>=5/8(空間重建)
 // M10 行為變化(破查表)+M11 相位隨機化+輕點硬門:每隻霧/裝甲週期與相位偏移生成時隨機,
 // 背固定週期失效;轉換前0.45秒透明度/橘光漸變預告,讀畫面狀態選動詞。
 // 霧:凝實(青圈)爆只打散(轉霧散+緩速)、甩只推、輕點穿過;霧散(半透明)必須輕點收(連鎖鄰近霧散)。
@@ -608,7 +654,7 @@ function phaseOf(type){ // M11每隻相位參數隨機(外審收窄範圍保可�
  if(type==='armor'){const p=3.8+Math.random()*1.1;return{phPeriod:p,phOff:Math.random()*p,hotDur:1.5+Math.random()*0.7};}
  return{};}
 const phaseT=c=>(c.age+(c.phOff||0))%(c.phPeriod||2.6); // 目前相位位置(預告漸變用)
-const distOf=x=>clamp(Math.floor(x/(W/5)),0,4);
+const distOf=x=>distOfWorld(clamp(x/W,0,1)*WORLD_W,400); // 舊螢幕欄位相容,新判定用distOfWorld
 function say(s,lock){if(G&&G.msgLockT>0&&!lock)return;const el=$('msg');el.textContent=s;
  el.style.fontSize=s.length>23?'11px':s.length>19?'12px':'13.5px'; // M12審修:長msg縮字不截斷(390px msg列約269px)
  if(lock&&G)G.msgLockT=2;} // M12重要警告鎖定msg列不重疊截斷
@@ -630,10 +676,19 @@ function scheduleOf(p,hour){
  if(hour>=22||hour<6)return{state:'sleep',dist:p.home};
  if(hour>=17&&hour<22){
   if(G.districtHp[3]<=0)return{state:'shop',dist:2};
-  return (p.home+p.job)%3===0?{state:'shop',dist:2}:{state:'night',dist:3};}
+  const m=(p.home+p.job)%5; // 空間重建:傍晚分散夜市/市場/公園/車站
+  return m===0?{state:'shop',dist:2}:m===3?{state:'night',dist:6}:m===4?{state:'night',dist:5}:{state:'night',dist:3};}
  if(hour>=7&&hour<17)return{state:'work',dist:p.job};
  return{state:'shop',dist:2};
 }
+function placeCrisis(c,di,altExtra=0){ // 空間重建:危機從目標街區上空掉落,落點在街區地面
+ const R=DIST_RECT[di];
+ if(c.wx===undefined){c.wx=R.x+70+Math.random()*460;c.wy=R.y+120+Math.random()*560;}
+ const gy=proj(c.wx,c.wy).y;
+ c.alt=gy+34+altExtra;c.di=di;
+ const fallScale=(gy+34)/530; // 落地時間與舊版等時(後排地面高,落速等比放慢不偷襲)
+ c.vy*=fallScale;if(c.baseVy)c.baseVy*=fallScale;
+ return syncEnt(c);}
 function spawnCrisis(){
  const t=G.t,fr=t/G.duration,roll=Math.random();let type='fire';
  // M6審修:兩段擲骰——新危機獨立機率,基礎危機(氣球/快速)另擲不被吃掉
@@ -643,20 +698,21 @@ function spawnCrisis(){
  else if(G.sessionN>=2&&fr>0.18&&roll<.24)type='armor';   // 第2局裝甲
  else if(G.sessionN>=5&&fr>0.2&&roll<.35)type='wall';     // M9第5局護殼:只能甩尾敲殼
  else if(G.sessionN>=5&&fr>0.16&&roll<.39){ // M9紙飛機群:橫排飛來,只能甩尾掃(爆/點只吹偏)
-  const dir=Math.random()<.5?1:-1,y0=90+Math.random()*(H*0.42);
-  for(let i=0;i<3;i++)G.crises.push({x:dir>0?-30-i*54:W+30+i*54,y:y0+((i%2)?16:-10),type:'plane',
-   vy:16+Math.random()*8,vx:dir*(48+Math.random()*16),hp:1,r:15,age:0,dead:false,baseVy:20});
+  const dir=Math.random()<.5?1:-1,wy0=200+Math.random()*1100;
+  for(let i=0;i<3;i++){const c={wx:dir>0?-160-i*330:WORLD_W+160+i*330,wy:wy0+((i%2)?90:-60),
+   alt:300+Math.random()*120,x:0,y:0,s:1,type:'plane',
+   vy:16+Math.random()*8,vx:dir*(48+Math.random()*16),hp:1,r:15,age:0,dead:false,baseVy:20};
+   G.crises.push(syncEnt(c));}
   if(!G.taught.plane){G.taught.plane=1;say('紙飛機:甩尾掃整排,爆只吹偏!');}
   return;}
  else{const kind=Math.random();
   if(t>12&&kind<(G.affixes&&G.affixes.includes('balloonrush')?.26:.14))type='balloon';else if(t>8&&kind<.3)type='fast';
   else if(fr>0.28&&kind<.48)type='tank';else if(fr>0.4&&kind<.58)type='split';}
  // M7 繁榮吸引危機:繁榮>=4的街區更容易被盯上(繁榮是風險不是純獎勵)
- let sx=24+Math.random()*(W-48);
+ let di=pickSpawnDistrict(); // 空間重建:危機來自街區(加權)
  const rich=G.prosperity.map((v,i)=>v>=4?i:-1).filter(i=>i>=0);
- if(rich.length&&Math.random()<0.16*rich.length){const di=rich[Math.floor(Math.random()*rich.length)];
-  sx=clamp(di*(W/5)+14+Math.random()*(W/5-28),24,W-24);}
- const base={x:sx,y:-24,type,age:0,dead:false};
+ if(rich.length&&Math.random()<0.16*rich.length)di=rich[Math.floor(Math.random()*rich.length)];
+ const base={x:0,y:-24,type,age:0,dead:false};
  if(type==='fire')Object.assign(base,{vy:50+Math.random()*20,vx:(Math.random()-.5)*24,hp:1,r:17});
  if(type==='fast')Object.assign(base,{vy:118,vx:(Math.random()-.5)*40,hp:1,r:14});
  if(type==='tank')Object.assign(base,{vy:36,vx:(Math.random()-.5)*12,hp:3,r:27});
@@ -672,11 +728,13 @@ function spawnCrisis(){
  if(weather.id==='fog')base.vy*=0.88; // 濃霧補償:落速慢
  if((G.projectsActive||G.projects||[]).includes('lighthouse'))base.vy*=0.93; // M7燈塔 M9工程需維護才有效
  if(G.sessionN>=6)base.vy*=1+0.03*(G.sessionN-5)+(G.legend||0)*0.02; // M7 後期落速曲線
- G.crises.push(base);
+ G.crises.push(placeCrisis(base,di));
  // M9群聚生成:火危機有時三隻一群掉下來,蓄力爆的完美連鎖食物,輕點/甩尾清不完
  if(type==='fire'&&fr>0.15&&Math.random()<(G.sessionN<=1?0.20:G.sessionN===2?0.35:G.sessionN<=4?0.42:0.52))
-  for(let i=0;i<2;i++)G.crises.push({x:clamp(sx+(Math.random()-.5)*84,24,W-24),y:-24-(i+1)*34,
-   type:'cluster',vy:base.vy,vx:(Math.random()-.5)*24,hp:1,r:17,age:0,dead:false}); // 群聚火團只能蓄力爆,點/甩只推
+  for(let i=0;i<2;i++){const c={wx:clamp(base.wx+(Math.random()-.5)*520,60,WORLD_W-60),
+   wy:clamp(base.wy+(Math.random()-.5)*260,60,WORLD_H-60),x:0,y:0,type:'cluster',
+   vy:base.vy/Math.max(.3,(proj(base.wx,base.wy).y+34)/530),vx:(Math.random()-.5)*24,hp:1,r:17,age:0,dead:false};
+   G.crises.push(placeCrisis(c,distOfWorld(c.wx,c.wy),(i+1)*34));} // 群聚火團只能蓄力爆,點/甩只推
 }
 function hurtHappy(n,why,x,y){G.happy-=n;if(x)float(x,y,why+' -'+Math.round(n),'#ff8fab',14);}
 function addCaps(n,x,y){G.caps+=n;localStorage.setItem('city_caps',G.caps);
@@ -725,11 +783,12 @@ function blast(x,y,r,opts={}){
    burst(c.x,c.y,13,c.type==='fire'||c.type==='meteor'?'#ff7b3f':'#ffe9a8',190,'spark');
    if(c.type==='meteor'){G.score+=25;float(c.x,c.y-24,'流星+25','#ffcf3f',13);}
    burst(c.x,c.y,5,'#4a3a55',90,'smoke');
-   if(c.type==='split')for(let i=0;i<2;i++)G.crises.push({x:c.x+(Math.random()-.5)*46,y:c.y-6,type:'fire',
-    vy:76,vx:(Math.random()-.5)*70,hp:1,r:13,age:0,dead:false});
+   if(c.type==='split')for(let i=0;i<2;i++){const nc={wx:c.wx+(Math.random()-.5)*280,wy:c.wy,alt:(c.alt||120)+10,
+    x:0,y:0,type:'fire',vy:76,vx:(Math.random()-.5)*70,hp:1,r:13,age:0,dead:false};
+    G.crises.push(syncEnt(nc));}
   }else float(c.x,c.y-26,'裂甲','#fff',11);
  };
- for(const c of G.crises)if(!c.dead&&Math.hypot(c.x-x,c.y-y)<r+c.r)damage(c,opts.dmg||1);
+ for(const c of G.crises)if(!c.dead&&Math.hypot(c.x-x,c.y-y)<blastReach(x,y,r,c)+c.r)damage(c,opts.dmg||1); // 空間重建:建築遮擋有效半徑7折
  if(G.arc>0&&kills>0){let left=G.arc;
   for(const c of G.crises){if(left<=0)break;if(c.dead||c.type==='balloon')continue;
    if(Math.hypot(c.x-x,c.y-y)<r+130){G.rings.push({x:c.x,y:c.y,r:4,max:34,life:1,color:'#7bf1ff'});
@@ -750,11 +809,11 @@ function blast(x,y,r,opts={}){
  // 市民:記仇/感恩跨局,受傷去醫院或回家
  for(const p of G.citizens){if(p.gone)continue;
   const py=citY(p);
-  if(Math.hypot(p.x-x,py-y)<r*0.82){citHit++;p.hurt++;p.mood=-1;p.injured=7;if(citHit>=2)setCatMood('hurt',1.6);
+  if(Math.hypot(p.x-x,py-y)<r*0.62){citHit++;p.hurt++;p.mood=-1;p.injured=7;if(citHit>=2)setCatMood('hurt',1.6);
    p.patience=clamp(p.patience+0.22,0,1); // M12被炸傷想搬走:離城綁自然局主因(爆傷),修市場/幸福回來再回城
    if(G.revenge&&G.revenge.state==='charge'&&G.revenge.name===p.name)G.revenge.smashNow=true;
    p.heart=clamp(p.heart-1,-3,5);localStorage.setItem('heart_'+p.name,p.heart);
-   const hosp=G.facilities[distOf(p.x)]==='hosp';
+   const hosp=G.facilities[distOfWorld(p.wx,p.wy)]==='hosp';
    hurtHappy((hosp?3:6)*G.citMul,p.name+'!',p.x,py-34);
    bubble(p,LINES.hurt[Math.floor(Math.random()*LINES.hurt.length)]);sfxGrumble();
    const wit=G.citizens.filter(q=>q!==p&&!q.gone&&Math.abs(q.x-p.x)<130).length;
@@ -763,7 +822,7 @@ function blast(x,y,r,opts={}){
    p.fleeT=0.8;p.dir=p.x<x?-1:1;burst(p.x,py,7,'#ff8fab',95,'spark');}
   else if(Math.hypot(p.x-x,py-y)<r+64&&G.t>(p.reactCd||0)){ // M12受驚跳:爆風近身沒炸到也跳(膽小跳更高)
    p.react='jump';p.reactT=p.persona==='timid'?0.55:0.38;p.reactCd=G.t+2.6;}
-  if(kills>0&&Math.hypot(p.x-x,py-y)<r+56&&Math.hypot(p.x-x,py-y)>=r*0.82){p.saved++;p.mood=1;
+  if(kills>0&&Math.hypot(p.x-x,py-y)<r+56&&Math.hypot(p.x-x,py-y)>=r*0.62){p.saved++;p.mood=1;
    p.react=p.persona==='dancer'?'spin':'hop';p.reactT=0.8; // M12被救開心:愛跳舞轉圈,其餘小跳
    if(p.saved%3===0){p.heart=clamp(p.heart+1,-3,5);localStorage.setItem('heart_'+p.name,p.heart);
     float(p.x,py-38,p.name+'謝謝','#ff8fab',12);
@@ -781,7 +840,7 @@ function blast(x,y,r,opts={}){
    sfxPerfect();if(navigator.vibrate)navigator.vibrate([45,30,70]);
    if(G.stats.perfect%3===0&&G.frenzyT<=0){G.frenzyT=8;G.catPop=1.6;G.shake=Math.max(G.shake,10);
     G.banner={text:'焗米暴走!',t:2.2};sfxAlarm();
-    burst(G.catX,H-100,34,'#ff5d8f',260,'spark');}
+    burst(G.catX,(G.catY||H-100)-40,34,'#ff5d8f',260,'spark');}
    if(G.ult>=3&&!G.nukeReady)$('ultBtn').style.display='block';
    if(G.perfectHeal)G.happy=Math.min(100,G.happy+G.perfectHeal);
    beep(990,.15,'sine',.2);beep(1320,.22,'sine',.16);}}
@@ -810,7 +869,7 @@ function blast(x,y,r,opts={}){
  G.crises=G.crises.filter(c=>!c.dead);
  return{kills,citHit};
 }
-const citY=p=>H-54-p.lane*34;
+const citY=p=>p.y; // 空間重建:市民腳底=世界投影y(深度決定大小與遮擋)
 // M6 事件池隨連打演化:第2局+停電/遊行,第3局+地震/氣球節,第4局+流星雨
 const CHAOS_DEFS={
  fish:{icon:'fish',n:'魚雨'},rat:{icon:'rat',n:'鼠群'},hungry:{icon:'hungry',n:'餓爆'},
@@ -835,12 +894,12 @@ function fireChaosEvent(force){
  G.chaosDone.push(kind);
  sfxAlarm();G.catPop=1.3;
  if(kind==='fish'){G.banner={text:'魚雨!',t:2.2};
-  for(let i=0;i<5;i++)G.crises.push({x:40+Math.random()*(W-80),y:-30-i*36,type:'fish',
-   vy:86,vx:(Math.random()-.5)*30,hp:1,r:16,age:0,dead:false});
+  for(let i=0;i<5;i++)G.crises.push(placeCrisis({x:0,y:0,type:'fish',
+   vy:86,vx:(Math.random()-.5)*30,hp:1,r:16,age:0,dead:false},pickSpawnDistrict(),i*36));
   say('魚雨!落地市民撿魚幸福+3');}
  else if(kind==='rat'){G.banner={text:'鼠群偷金庫!',t:2.2};
-  for(let i=0;i<4;i++)G.crises.push({x:W/5+30+Math.random()*60,y:-30-i*30,type:'rat',
-   vy:96,vx:(Math.random()-.5)*36,hp:1,r:14,age:0,dead:false});
+  for(let i=0;i<4;i++)G.crises.push(placeCrisis({x:0,y:0,type:'rat',
+   vy:96,vx:(Math.random()-.5)*36,hp:1,r:14,age:0,dead:false},1,i*30)); // 鼠群衝金庫區
   say('鼠群衝金庫!別讓牠們落地');}
  else if(kind==='blackout'){G.banner={text:'停電!',t:2.2};G.blackoutT=10;
   say('全城停電10秒:電塔失效,靠油桶水塔!');}
@@ -849,26 +908,26 @@ function fireChaosEvent(force){
   for(const p of G.citizens)if(!p.gone)burst(p.x,citY(p)-24,4,'#ff8fab',70,'heart');
   say('遊行!市民聚夜市幸福+5,別炸到人潮');}
  else if(kind==='quake'){G.banner={text:'地震!',t:2.2};G.shake=Math.max(G.shake,16);
-  const di=Math.floor(Math.random()*5);
+  const di=Math.floor(Math.random()*8);
   G.districtHp[di]=Math.max(0,G.districtHp[di]-8);
-  for(let i=0;i<4;i++)G.crises.push({x:40+Math.random()*(W-80),y:-30-i*30,type:'fire',
-   vy:64,vx:(Math.random()-.5)*40,hp:1,r:17,age:0,dead:false});
+  for(let i=0;i<4;i++)G.crises.push(placeCrisis({x:0,y:0,type:'fire',
+   vy:64,vx:(Math.random()-.5)*40,hp:1,r:17,age:0,dead:false},di,i*30));
   burst(W/2,H-80,36,'#8a7a5c',240,'debris');
   say('地震!'+DISTRICTS[di].n+'受損,危機被震下來了');}
  else if(kind==='balloonFest'){G.banner={text:'氣球節!',t:2.2};
-  for(let i=0;i<4;i++)G.crises.push({x:50+i*(W-100)/3,y:-30-i*44,type:'balloon',
-   vy:40,vx:(Math.random()-.5)*14,hp:1,r:16,age:0,dead:false});
+  for(let i=0;i<4;i++)G.crises.push(placeCrisis({x:0,y:0,type:'balloon',
+   vy:40,vx:(Math.random()-.5)*14,hp:1,r:16,age:0,dead:false},[3,6,2,7][i],i*44));
   say('氣球節!全是市民,忍住別炸,落地+4');}
  else if(kind==='meteor'){G.banner={text:'流星雨!',t:2.2};
-  for(let i=0;i<5;i++)G.crises.push({x:36+Math.random()*(W-72),y:-30-i*52,type:'meteor',
-   vy:148,vx:(Math.random()-.5)*36,hp:1,r:15,age:0,dead:false});
+  for(let i=0;i<5;i++)G.crises.push(placeCrisis({x:0,y:0,type:'meteor',
+   vy:148,vx:(Math.random()-.5)*36,hp:1,r:15,age:0,dead:false},pickSpawnDistrict(),i*52));
   say('流星雨!極快,炸掉一顆+25分');}
  else if(kind==='typhoon'){G.banner={text:'颱風來了!',t:2.2};G.typhoonT=12;
   say('颱風12秒:危機被狂吹,甩尾逆風掃回去!');sfxAlarm();}
  else{G.banner={text:'焗米餓爆!',t:2.2};setCatMood('sneak',2);
   G.ult=Math.min(3,G.ult+1);if(G.ult>=3&&!G.nukeReady)$('ultBtn').style.display='block';
   G.happy=Math.max(1,G.happy-3);G.shake=Math.max(G.shake,9);
-  burst(G.catX,H-90,26,'#ffcf3f',220,'spark');
+  burst(G.catX,(G.catY||H-90)-40,26,'#ffcf3f',220,'spark');
   say('焗米餓到發狂!幸福-3,大招+1格');}}
 // M6 記仇市民真來砸市場:預警衝刺5秒,輕點推開可勸退,不處理市場-18血
 function updateRevenge(dt){
@@ -880,12 +939,14 @@ function updateRevenge(dt){
   bubble(p,'市長!我要砸市場!!');
   say(rv.name+'記仇衝市場!輕點推開他勸退,不然市場被砸');}
  else if(rv.state==='charge'){rv.t+=dt;
-  const tx=2*(W/5)+W/10,vx=clamp((tx-p.x)*2.6,-150,150);
-  p.moving=true;p.dir=vx>0?1:-1;p.walkPh+=dt*14;p.x=clamp(p.x+vx*dt,10,W-10);
+  const mc=distCenter(2),tx=proj(mc.x,mc.y).x; // 空間重建:衝向市場街區中心
+  const vx=clamp((mc.x-p.wx)*1.4,-820,820),vy2=clamp((mc.y+240-p.wy)*1.4,-560,560);
+  p.moving=true;p.dir=vx>0?1:-1;p.walkPh+=dt*14;
+  p.wx=clamp(p.wx+vx*dt,40,WORLD_W-40);p.wy=clamp(p.wy+vy2*dt,60,WORLD_H-40);syncEnt(p);
   if(rv.smashNow||rv.t>=5||(rv.t>=4.8&&Math.abs(p.x-tx)<14)){ // M6審修:宣稱5秒預警就給滿(舊版到市場2.5秒就砸)
    rv.state='done';G.districtHp[2]=Math.max(0,G.districtHp[2]-18);
-   G.shake=Math.max(G.shake,14);burst(tx,H-100,34,'#8a7a5c',260,'debris');
-   float(tx,H-150,rv.name+'砸市場!','#ff5d5d',21);sfxGrumble();
+   G.shake=Math.max(G.shake,14);burst(tx,proj(mc.x,mc.y).y-60,34,'#8a7a5c',260,'debris');
+   float(tx,proj(mc.x,mc.y).y-110,rv.name+'砸市場!','#ff5d5d',21);sfxGrumble();
    p.heart=-1;localStorage.setItem('heart_'+p.name,-1);
    bubble(p,'哼!扯平了!');
    say(rv.name+'砸了市場!物價x'+priceOf().toFixed(2)+',他氣消了');}}}
@@ -920,12 +981,13 @@ function update(dt){
  if(hour>=17&&hour<23&&G.districtHp[3]>0)
   G.happy+=Math.min(1.4,0.45*G.facilities.reduce((a,f,i)=>a+(f==='lamp'?1+(G.facLv[i]||0):0),0))*dt;
  if(G.districtHp[0]<=0)G.happy-=0.2*dt;
+ if(G.districtHp[6]>0)G.happy+=0.03*dt;else G.happy-=0.12*dt; // 空間重建:公園幸福回復/夷平衰減
  const popNow=popCount();
  if(popNow<=6)G.happy-=1.1*dt; // M9空城衰減:人走光幸福自己垮,氣球落地也救不回空城
  G.happy=Math.min(happyCap(),G.happy); // M9幸福上限跟人口/街區連動
  if(popNow<9&&G.popWarned<1){G.popWarned=1;say('人口剩 '+popNow+'/14!結算要守住至少 '+WIN_POP+' 人,空城=下台——保市場壓物價!');}
  if(popNow>=10)G.popWarned=0;
- if(aliveDistricts()<=WIN_DIST&&G.popWarned<2){G.popWarned=2;say('街區只剩 '+aliveDistricts()+'/5 存活!再夷平一區結算就輸了!');}
+ if(aliveDistricts()<=WIN_DIST&&G.popWarned<2){G.popWarned=2;say('街區只剩 '+aliveDistricts()+'/8 存活!再夷平一區結算就輸了!');}
  // M9 pop<=3持續判負(第1-2局放寬16秒,其後10秒),回城來得及就活
  if(popNow<=3){G.emptyT+=dt;if(G.emptyT>=(G.sessionN<=2?16:10)){endGame();return;}}
  else G.emptyT=0;
@@ -937,12 +999,12 @@ function update(dt){
  if(G.taxT>=5){G.taxT=0;const alive=G.districtHp.filter(h=>h>0).length;
   const popR=popCount()/14,vaultMul=G.districtHp[1]>0?1:0.5;
   const prosSum=G.prosperity.reduce((a,b)=>a+b,0);
-  G.lastTax=Math.round((alive*4+prosSum)*popR*vaultMul*(G.taxMul||1)*(weather.id==='festival'?1.5:1)*(G.affixes&&G.affixes.includes('harvest')?1.5:1));
+  G.lastTax=Math.round((alive*2.5+prosSum)*popR*vaultMul*(G.taxMul||1)*(weather.id==='festival'?1.5:1)*(G.affixes&&G.affixes.includes('harvest')?1.5:1));
   G.score+=G.lastTax;G.stats.tax+=G.lastTax; // M9稅收只給分(rankScore排除),罐蓋靠完美連鎖
   if(G.caps>110){const fee=Math.ceil((G.caps-110)*0.06);G.caps-=fee;G.stats.fees+=fee; // M10囤積稅>110每5秒課6%(M10審修:扣款曾被行尾註解吞掉,畫面說扣罐蓋沒扣)
    localStorage.setItem('city_caps',G.caps);float(W/2,H-196,'囤積費-'+fee+'罐','#ff8fab',12);} // 囤罐有代價
   float(W/2,H-168,'稅+'+G.lastTax,'#9dffb0',12);}
- G.heat=Math.max(0,G.heat-dt*0.40); // M9三動詞輪用熱預算放寬,退化連點仍過熱
+ G.heat=Math.max(0,G.heat-dt*(G.districtHp[7]>0?0.55:0.30)); // M9熱預算+空間重建:焗米窩在,過熱衰減快
  G.spawnT-=dt;
  // M6 密度波浪:12秒週期爆發/喘息,連打局喘息補償新機制
  const wavePh=G.t%12,waveMul=wavePh<5?0.62:wavePh<9?1.55:1;
@@ -955,17 +1017,18 @@ function update(dt){
  const interval=Math.max(0.34,(1.04-(G.t/G.duration)*0.58)*waveMul*sessMul); // M8生存校準:審者8局全勝太易,生成加密
  if(G.spawnT<=0&&G.t<G.duration-4){G.spawnT=interval;spawnCrisis();}
  if(G.t>G.duration-14&&!G.bossSpawned){G.bossSpawned=true;
-  G.boss={x:W/2,y:-50,vy:34,r:44,hp:6+Math.max(0,G.sessionN-4)+(G.legend||0),dead:false,twin:G.sessionN>=7};
-  if(G.boss.twin)G.boss2={x:W/2-92,y:-90,vy:30,r:34,hp:5+(G.legend||0),dead:false};
+  G.boss={wx:900,wy:420,alt:proj(900,420).y+60,x:0,y:-50,vy:34,r:44,hp:6+Math.max(0,G.sessionN-4)+(G.legend||0),dead:false,twin:G.sessionN>=7};
+  syncEnt(G.boss);
+  if(G.boss.twin){G.boss2={wx:340,wy:1180,alt:proj(340,1180).y+90,x:0,y:-90,vy:30,r:34,hp:5+(G.legend||0),dead:false};syncEnt(G.boss2);}
   say(G.boss.twin?'雙核心掉下來了!兩個都要炸,圈圈對準暴擊!':'金庫核心掉下來了!圈圈對準時炸是暴擊!');beep(196,.5,'sawtooth',.25);}
- if(G.boss&&!G.boss.dead){G.boss.y+=G.boss.vy*dt;G.boss.x+=Math.sin(G.t*1.3)*22*dt;
-  if(G.boss.y>H-130){G.boss.dead=true;G.districtHp[distOf(G.boss.x)]=Math.max(0,G.districtHp[distOf(G.boss.x)]-35);
+ if(G.boss&&!G.boss.dead){G.boss.alt-=G.boss.vy*dt;G.boss.wx+=Math.sin(G.t*1.3)*135*dt;syncEnt(G.boss);
+  if(G.boss.alt<=46){G.boss.dead=true;const bdi=distOfWorld(G.boss.wx,G.boss.wy);G.districtHp[bdi]=Math.max(0,G.districtHp[bdi]-35);
    let panic=3;for(const p of G.citizens)if(panic>0&&!p.gone&&!p.leaving){p.patience=1;panic--;} // M10核心落地恐慌:耐心爆表但仍受遷移速率上限,不再3人同幀消失
-   hurtHappy(30,'核心落地!',G.boss.x,H-150);
-   G.shake=18;burst(G.boss.x,H-120,54,'#ff5d5d',290,'spark');}}
- if(G.boss2&&!G.boss2.dead){G.boss2.y+=G.boss2.vy*dt;G.boss2.x+=Math.sin(G.t*1.7+2)*26*dt;
-  if(G.boss2.y>H-130){G.boss2.dead=true;G.districtHp[distOf(G.boss2.x)]=Math.max(0,G.districtHp[distOf(G.boss2.x)]-28);
-   hurtHappy(22,'副核心落地!',G.boss2.x,H-150);G.shake=16;}}
+   hurtHappy(30,'核心落地!',G.boss.x,G.boss.y);
+   G.shake=18;burst(G.boss.x,G.boss.y+30,54,'#ff5d5d',290,'spark');}}
+ if(G.boss2&&!G.boss2.dead){G.boss2.alt-=G.boss2.vy*dt;G.boss2.wx+=Math.sin(G.t*1.7+2)*160*dt;syncEnt(G.boss2);
+  if(G.boss2.alt<=40){G.boss2.dead=true;const bdi2=distOfWorld(G.boss2.wx,G.boss2.wy);G.districtHp[bdi2]=Math.max(0,G.districtHp[bdi2]-28);
+   hurtHappy(22,'副核心落地!',G.boss2.x,G.boss2.y);G.shake=16;}}
  G.windT-=dt;if(G.windT<=0){G.windT=6;G.windDir*=-1; // M10風向每6秒翻轉:霧隨風飄,預判提前量(畫面左上風向箭頭)
   float(G.windDir>0?54:W-54,44,G.windDir>0?'風向→':'←風向','#7bf1ff',13);}
  for(const c of G.crises){c.age+=dt;if(c.baseVy===undefined)c.baseVy=Math.max(30,c.vy);
@@ -976,32 +1039,33 @@ function update(dt){
   c.vy+=(c.baseVy-c.vy)*Math.min(1,dt*0.9); // M7審修:被推/甩上天的危機要落回來,不然永遠消失+影子半徑負值凍結
   if(c.slowT>0)c.slowT-=dt; // M11爆打散緩速
   if(c.shieldT>0)c.shieldT-=dt; // M11審修氣球護盾冷卻
-  c.x+=(c.vx+weather.wind+(G.affixes&&G.affixes.includes('gale')?22:0)+(G.typhoonT>0?55*Math.sin(G.t*1.7):0))*dt;c.y+=c.vy*(c.slowT>0?0.5:1)*dt;
-  if(c.type==='plane'){if((c.vx>0&&c.x>W+40)||(c.vx<0&&c.x<-40)){ // 進場中的飛機在畫面外不算逃,飛出城只漏一次
+  c.wx+=(c.vx+weather.wind+(G.affixes&&G.affixes.includes('gale')?22:0)+(G.typhoonT>0?55*Math.sin(G.t*1.7):0))*6.15*dt;
+  c.alt-=c.vy*(c.slowT>0?0.5:1)*dt;syncEnt(c); // 空間重建:高度落向街區地面
+  if(c.type==='plane'){if((c.vx>0&&c.wx>WORLD_W+240)||(c.vx<0&&c.wx<-240)){ // 進場中的飛機在畫面外不算逃,飛出城只漏一次
     c.dead=true;G.stats.leaks++;G.stats.leakTypes.plane=(G.stats.leakTypes.plane||0)+1;G.leakTimes.push(G.t);G.chain=0; // M10審修:飛機漏也要進leakTypes/leakTimes(結算漏最多+核彈漏8觸發不漏計)
     hurtHappy(4,'飛機逃了',clamp(c.x,30,W-30),c.y);}} // M11紙飛機逃逸幸福-4 // 紙飛機飛出城=漏,甩尾掃才算守住
-  else{if(c.x<16){c.x=16;c.vx=Math.abs(c.vx);}if(c.x>W-16){c.x=W-16;c.vx=-Math.abs(c.vx);}}
-  if(c.y>H-72&&!c.dead){c.dead=true;
-   if(c.type==='fish'){G.happy=Math.min(100,G.happy+3);addCaps(3,c.x,H-120);setCatMood('sneak',1.8); // M12偷吃心虛:魚落地焗米左右張望
-    float(c.x,H-112,'撿到魚+3','#9dffb0',13);beep(880,.15);}
+  else{if(c.wx<70){c.wx=70;c.vx=Math.abs(c.vx);}if(c.wx>WORLD_W-70){c.wx=WORLD_W-70;c.vx=-Math.abs(c.vx);}syncEnt(c);}
+  if(c.alt<=0&&c.type!=='plane'&&!c.dead){c.dead=true;const gy2=proj(c.wx,c.wy).y;
+   if(c.type==='fish'){G.happy=Math.min(100,G.happy+3);addCaps(3,c.x,gy2-48);setCatMood('sneak',1.8); // M12偷吃心虛:魚落地焗米左右張望
+    float(c.x,gy2-40,'撿到魚+3','#9dffb0',13);beep(880,.15);}
    else if(c.type==='rat'){const stolen=Math.min(G.caps,4);G.caps-=stolen;
     localStorage.setItem('city_caps',G.caps);
-    float(c.x,H-112,'偷走'+stolen+'罐!','#ff8fab',13);sfxGrumble();}
-   else if(c.type==='balloon'&&c.dive){G.stats.balloonCrash++;hurtHappy(4,'氣球摔了',c.x,H-112); // M10俯衝不煞車=摔,平穩落地才有獎
-    burst(c.x,H-80,16,'#ff8fab',170,'spark');beep(220,.25,'square',.16);}
-   else if(c.type==='balloon'){G.stats.balloonSaved++;G.happy=Math.min(100,G.happy+4);addCaps(2,c.x,H-120);
-    float(c.x,H-112,'平安落地+4','#9dffb0',13);beep(880,.15);}
-   else{G.stats.leaks++;G.stats.leakTypes[c.type]=(G.stats.leakTypes[c.type]||0)+1;G.leakTimes.push(G.t);G.chain=0;const di=distOf(c.x);
+    float(c.x,gy2-40,'偷走'+stolen+'罐!','#ff8fab',13);sfxGrumble();}
+   else if(c.type==='balloon'&&c.dive){G.stats.balloonCrash++;hurtHappy(4,'氣球摔了',c.x,gy2-40); // M10俯衝不煞車=摔,平穩落地才有獎
+    burst(c.x,gy2-8,16,'#ff8fab',170,'spark');beep(220,.25,'square',.16);}
+   else if(c.type==='balloon'){G.stats.balloonSaved++;G.happy=Math.min(100,G.happy+4);addCaps(2,c.x,gy2-48);
+    float(c.x,gy2-40,'平安落地+4','#9dffb0',13);beep(880,.15);}
+   else{G.stats.leaks++;G.stats.leakTypes[c.type]=(G.stats.leakTypes[c.type]||0)+1;G.leakTimes.push(G.t);G.chain=0;const di=distOfWorld(c.wx,c.wy);
     const before=G.districtHp[di];
     const facGap=G.sessionN>=4?Math.max(0,3-G.facilities.filter(Boolean).length)*3:0; // M9不蓋設施後期吃虧:防災缺口漏怪更痛
-    G.districtHp[di]=Math.max(0,G.districtHp[di]-((c.type==='tank'?36:c.type==='meteor'?24:c.type==='wall'||c.type==='ghost'||c.type==='armor'?26:c.type==='cluster'||c.type==='shard'?24:c.type==='plane'?12:19)+facGap)); // M8漏怪更痛
+    G.districtHp[di]=Math.max(0,G.districtHp[di]-((c.type==='tank'?36:c.type==='meteor'?24:c.type==='wall'?32:c.type==='ghost'||c.type==='armor'?26:c.type==='cluster'||c.type==='shard'?24:c.type==='plane'?12:19)+facGap)); // M8漏怪更痛
     if(G.districtHp[di]<=0&&before>0){say(DISTRICTS[di].n+'被夷平了!'+DISTRICTS[di].fn.split(',')[1]+'!');
-     burst(c.x,H-90,30,'#8a7a5c',240,'debris');}
+     burst(c.x,gy2-18,30,'#8a7a5c',240,'debris');}
     else if(di===2&&G.chainMsgCd<=0){G.chainMsgCd=4;
-     float(c.x,H-140,'物價x'+priceOf().toFixed(2),'#ffb84d',12);}
-    hurtHappy(c.type==='tank'?12:c.type==='meteor'?7:c.type==='wall'?8:c.type==='ghost'?10:c.type==='armor'?8:c.type==='cluster'||c.type==='shard'?6:c.type==='plane'?3:4.5,DISTRICTS[di].n+'!',c.x,H-112); // M11霧漏幸福-10
-    G.shake=Math.max(G.shake,7);burst(c.x,H-72,20,'#ff5d5d',210,'spark');
-    burst(c.x,H-72,8,'#8a7a5c',160,'debris');beep(110,.3,'sawtooth',.22);}}}
+     float(c.x,gy2-68,'物價x'+priceOf().toFixed(2),'#ffb84d',12);}
+    hurtHappy(c.type==='tank'?12:c.type==='meteor'?7:c.type==='wall'?8:c.type==='ghost'?10:c.type==='armor'?8:c.type==='cluster'||c.type==='shard'?6:c.type==='plane'?3:4.5,DISTRICTS[di].n+'!',c.x,gy2-40); // M11霧漏幸福-10
+    G.shake=Math.max(G.shake,7);burst(c.x,gy2,20,'#ff5d5d',210,'spark');
+    burst(c.x,gy2,8,'#8a7a5c',160,'debris');beep(110,.3,'sawtooth',.22);}}}
  G.crises=G.crises.filter(c=>!c.dead);
  // M5 突發混亂事件(外部審:規律掉落太死板,要不可預測撕裂感)
  if(G.chaosAts.some(at=>G.t>=at&&!(G._chaosFiredAt||[]).includes(at))){
@@ -1033,7 +1097,7 @@ function update(dt){
  G.fireT-=dt;
  if(G.fireT<=0){G.fireT=2.5;
   G.facilities.forEach((f,di)=>{if(f!=='fire')return;
-   const c=G.crises.find(c=>!c.dead&&c.type==='fire'&&distOf(c.x)===di&&c.y>H-330);
+   const c=G.crises.find(c=>!c.dead&&c.type==='fire'&&distOfWorld(c.wx,c.wy)===di&&c.alt<260);
    if(c){c.dead=true;G.stats.kills++;G.score+=6;
     float(c.x,c.y-22,'滅火','#7bf1ff',11);
     burst(c.x,c.y,18,'#7bf1ff',170,'drop');beep(740,.12,'sine',.1);}});
@@ -1052,8 +1116,10 @@ function update(dt){
    if(p.patience>=1&&G.migCd<=0){G.migCd=2.2;p.patience=0;p.leaving=true;G.stats.left++;
     bubble(p,LINES.leave[Math.floor(Math.random()*LINES.leave.length)]);
     if(G.chainMsgCd<=0){G.chainMsgCd=4;say(p.name+'拖行李離城了…物價 x'+pr.toFixed(2)+',稅收跟著掉');}}}
-  if(p.leaving){p.dir=p.x<W/2?-1:1;p.x+=p.dir*52*dt;p.moving=true;p.walkPh+=dt*11;
-   if(p.x<-24||p.x>W+24){p.gone=true;p.leaving=false;}
+  if(p.leaving){const st=distCenter(5); // 空間重建:拖行李去車站離城
+   const vx=clamp((st.x-p.wx)*1.2,-430,430),vy2=clamp((st.y+300-p.wy)*1.2,-380,380);
+   p.dir=vx>0?1:-1;p.wx+=vx*dt;p.wy+=vy2*dt;p.moving=true;p.walkPh+=dt*11;syncEnt(p);
+   if(Math.abs(p.wx-st.x)<46&&Math.abs(p.wy-(st.y+300))<46){p.gone=true;p.leaving=false;}
    continue;}
   if(p.gone){ // M11回城放寬:資格物價<1.45且幸福>26(舊<1.35/>40窗口體感不存在),
    // 想家速率提高、消退-0.12/秒不一筆勾銷(外審保脾氣)、回城1人/1.25秒走回來看得見
@@ -1061,32 +1127,35 @@ function update(dt){
    if(canReturn&&!G.returnHinted&&G.citizens.some(q=>q.gone)){G.returnHinted=1;
     say('物價降了,市民想回家…守住市場!');}
    if(!canReturn)G.returnHinted=0;
-   p.homeT=clamp(p.homeT+(canReturn?dt*(0.16+(14-popCount())*0.03)*p.patMul:-dt*0.12),0,1);
+   p.homeT=clamp(p.homeT+(canReturn?dt*(0.16+(14-popCount())*0.03)*p.patMul*(G.districtHp[5]>0?1.35:0.7):-dt*0.12),0,1); // 車站功能:回城速率
    if(p.homeT>=1&&G.retCd<=0){G.retCd=1.25;p.homeT=0;p.patience=0;G.stats.returns++;
-    p.gone=false;p.returning=true;p.x=Math.random()<.5?-14:W+14;
+    p.gone=false;p.returning=true;{const st=distCenter(5);p.wx=st.x;p.wy=st.y+300;syncEnt(p);} // 從車站走回來
     bubble(p,LINES.back[Math.floor(Math.random()*LINES.back.length)]);
-    float(clamp(p.x,40,W-40),H-150,p.name+'回城了!','#9dffb0',15);
+    float(clamp(p.x,40,W-40),p.y-64,p.name+'回城了!','#9dffb0',15);
     say(p.name+'走回城了!人口'+popCount()+'/14,城市又有希望');} // M11審修:gone已清再+1會比人口pill多1
    continue;}
   if(G.storyScene&&G.storyScene.p===p){ // 故事演出:走近焗米
-   const tx2=G.catX-64,vx2=clamp((tx2-p.x)*2.4,-88,88);
-   p.moving=Math.abs(vx2)>6;if(p.moving){p.dir=vx2>0?1:-1;p.walkPh+=dt*11;}
-   p.x=clamp(p.x+vx2*dt,10,W-10);continue;}
+   const tx2=G.catWX-390,vx2=clamp((tx2-p.wx)*2.4,-540,540);
+   p.moving=Math.abs(vx2)>40;if(p.moving){p.dir=vx2>0?1:-1;p.walkPh+=dt*11;}
+   p.wx=clamp(p.wx+vx2*dt,40,WORLD_W-40);p.wy+=(1430-p.wy)*Math.min(1,dt*2);syncEnt(p);continue;}
   if(G.revenge&&G.revenge.state==='charge'&&G.revenge.name===p.name)continue; // 衝市場中
-  if(p.returning&&p.x>16&&p.x<W-16)p.returning=false; // M11走回城內,回城演出結束
+  if(p.returning&&distOfWorld(p.wx,p.wy)!==5)p.returning=false; // M11走回城內,回城演出結束
   const sch=G.paradeT>0?{state:'night',dist:3}:scheduleOf(p,hour);p.state=sch.state;
-  const dw=W/5;p.wanderT-=dt;if(p.wanderT<=0){p.wanderT=2.5+Math.random()*3.5;p.wander=(Math.random()-.5)*dw*0.72;}
-  const tx=clamp(sch.dist*dw+dw/2+p.jit*0.4+p.wander,sch.dist*dw+12,sch.dist*dw+dw-12);
-  let vx=0;
-  if(Math.abs(tx-p.x)>7)vx=Math.sign(tx-p.x)*(p.returning?82:p.patience>0.5?17:30); // M12回城奔跑揮手/想家垂頭慢走
-  if(p.fleeT>0){p.fleeT-=dt;vx=p.dir*120;}
-  if(G.charging&&p.heart<0&&Math.abs(p.x-G.charging.x)<110)
-   vx+=(p.x<G.charging.x?-1:1)*95;
-  for(const c of G.crises)if(Math.abs(c.x-p.x)<42&&c.y>citY(p)-170&&c.y<citY(p))
-   vx+=(p.x<c.x?-1:1)*85;
-  p.moving=Math.abs(vx)>4;
-  if(p.moving){p.dir=vx>0?1:-1;p.walkPh+=dt*(Math.abs(vx)>60?13:9);}
-  p.x=clamp(p.x+vx*dt,10,W-10);
+  const R=DIST_RECT[sch.dist];p.wanderT-=dt;
+  if(p.wanderT<=0){p.wanderT=2.5+Math.random()*3.5;p.wander=(Math.random()-.5)*380;p.wanderY=(Math.random()-.5)*300;}
+  const tx=clamp(R.x+300+p.jit*2.4+p.wander,R.x+70,R.x+530);
+  const ty=clamp(R.y+660+(p.wanderY||0),R.y+580,R.y+760); // 街區前場活動,不鑽進建築
+  const spd=p.returning?560:p.patience>0.5?120:215; // M12回城奔跑/想家慢走(世界單位)
+  let vx=clamp((tx-p.wx)*1.6,-spd,spd),vy2=clamp((ty-p.wy)*1.6,-spd*0.8,spd*0.8);
+  if(Math.abs(tx-p.wx)<26&&Math.abs(ty-p.wy)<26){vx=0;vy2=0;}
+  if(p.fleeT>0){p.fleeT-=dt;vx=p.dir*760;}
+  if(G.charging){const cr=chargeRadius(),cd=Math.hypot(p.x-G.charging.x,citY(p)-G.charging.y);
+   if(cd<cr*0.85){vx+=(p.x<G.charging.x?-1:1)*900;vy2+=(citY(p)<G.charging.y?-1:1)*520;}} // 空間重建:蓄力圈內市民散開(市民站在落點區,給玩家等/縮圈的空間決策)
+  for(const c of G.crises)if(Math.abs(c.x-p.x)<42&&c.alt<170&&c.alt>0)
+   vx+=(p.x<c.x?-1:1)*520;
+  p.moving=Math.abs(vx)>26||Math.abs(vy2)>26;
+  if(p.moving){if(Math.abs(vx)>26)p.dir=vx>0?1:-1;p.walkPh+=dt*(Math.abs(vx)>380?13:9);}
+  p.wx=clamp(p.wx+vx*dt,40,WORLD_W-40);p.wy=clamp(p.wy+vy2*dt,60,WORLD_H-30);syncEnt(p);
   if(p.bubbleCd<=0&&Math.random()<dt*0.25&&!(G.revenge&&G.revenge.state==='charge')
      &&!G.citizens.some(q=>q!==p&&q.bubbleT>0.4)){
    const pool=Math.random()<0.34?PERSONA_LINES[p.persona]: // M12個性台詞(泡泡同時1個,冷卻7-16秒不洗版)
@@ -1095,14 +1164,17 @@ function update(dt){
    if(pool)bubble(p,pool[Math.floor(Math.random()*pool.length)]);}
  }
  for(const p of G.props)if(!p.alive){p.respawn-=dt;
-  if(p.respawn<=0){p.alive=true;p.x=40+Math.random()*(W-80);}}
+  if(p.respawn<=0){p.alive=true;const R=DIST_RECT[p.di];
+   p.wx=R.x+110+Math.random()*380;p.wy=R.y+685+Math.random()*70;syncEnt(p);}}
  // 警察:混亂通緝(警局讓混亂衰減快)
  const wantCops=G.chaos>=9?2:G.chaos>=5?1:0;
- while(G.cops.length<wantCops){G.cops.push({x:Math.random()<.5?-20:W+20,lane:.4,walkPh:0});
+ while(G.cops.length<wantCops){const st=distCenter(5);
+  G.cops.push(syncEnt({wx:st.x,wy:st.y+320,x:0,y:0,s:1,lane:.4,walkPh:0}));
   say('混亂太高,警察市民來了!被抓到蓄力罰分!');}
  for(const cop of G.cops){const tx=G.charging?G.charging.x:W/2;
-  const vx=clamp((tx-cop.x)*2.2,-95,95);cop.x+=vx*dt;cop.walkPh+=dt*10;
-  if(G.charging&&Math.abs(cop.x-G.charging.x)<34&&G.charging.y>H-190){
+  const vx=clamp((tx-cop.x)*13,-600,600);cop.wx=clamp(cop.wx+vx*dt,40,WORLD_W-40);
+  cop.wy+=(1440-cop.wy)*Math.min(1,dt*1.5);syncEnt(cop);cop.walkPh+=dt*10;
+  if(G.charging&&Math.abs(cop.x-G.charging.x)<34&&G.charging.y>cop.y-120){
    G.charging=null;G.cool=1.2;G.score=Math.max(0,G.score-80);
    G.chaos=Math.max(0,G.chaos-3);
    say('被警察抓到蓄力!罰 80 分,混亂下降');beep(520,.25,'square',.2);}}
@@ -1118,8 +1190,16 @@ function update(dt){
  G.rings=G.rings.filter(r=>r.life>0);
  G.shake*=Math.pow(0.001,dt);G.flash=Math.max(0,G.flash-dt*2.2);
  G.catPop=Math.max(0,G.catPop-dt*3.2);G.comboPop=Math.max(0,G.comboPop-dt*2);
- const catTx=G.charging?G.charging.x:W/2;
- G.catX+=(clamp(catTx,52,W-52)-G.catX)*Math.min(1,dt*7);
+ const catTxWX=G.charging?clamp(1200+(G.charging.x-W/2)/W*WORLD_W,300,WORLD_W-300):1200;
+ G.catWX+=(catTxWX-G.catWX)*Math.min(1,dt*5);
+ {const q=proj(G.catWX,G.catWY);G.catX=q.x;G.catY=q.y;}
+ if(!G.charging)CAM.x+=(clamp((1200-G.catWX)/WORLD_W*36,-18,18)-CAM.x)*Math.min(1,dt*1.6);
+ // 鏡頭閒置慢移帶視差,蓄力瞄準凍結(外審);實體螢幕座標隨鏡頭同步
+ for(const p of G.citizens)if(!p.gone)syncEnt(p);
+ for(const c of G.crises)syncEnt(c);
+ for(const p of G.props)syncEnt(p);
+ if(G.boss&&!G.boss.dead)syncEnt(G.boss);
+ if(G.boss2&&!G.boss2.dead)syncEnt(G.boss2);
  checkQuests(false);
  if(G.settleIdx<G.settleAt.length&&G.t>=G.settleAt[G.settleIdx]){
   G.settleIdx++;showSettle();return;}
@@ -1351,7 +1431,7 @@ function endGame(){
  // M9.1評級實機校準:逐局par表(審者6局rankScore2440/1526/1580/793/1692/1735對舊門檻
  // 3200/2100/1925/2012/2100/2188全A以下=S不可達;par按實機分布+sim人因分布定,技巧bot
  // S率目標15-30%,SS=parx1.4+品質門+bossKill稀有<=10%)。與sim-blast.mjs S_PAR逐字同步。
- const S_PAR=[2500,2050,2000,2000,1550,1650,1550,1500]; // M11重校:霧輕點硬門後後段rankScore下移
+ const S_PAR=[2500,2050,2000,2000,1550,1730,1550,1500]; // M11重校:霧輕點硬門後後段rankScore下移
  const sThr=S_PAR[Math.min(7,G.sessionN-1)]*(1+0.10*(G.legend||0))*(G.scoreMul||1);
  const qualityS=s=>s.leaks+s.citHit<=26&&popEnd>=9;
  const qualitySS=s=>s.leaks+s.citHit<=16&&s.left<=4&&s.citHit<=9&&popEnd>=11; // M10 SS品質門微放寬
@@ -1421,10 +1501,10 @@ function endGame(){
  $('endPreview').innerHTML=nextPreviewHtml(nextCarry);
  $('againBtn').textContent=nextCarry.grudge.length?'復仇再戰':'再守一局';
  $('endStats').innerHTML='評級 <b>'+rank+'</b>｜分數 '+G.score+'(評級分 '+rankScore+',不含稅/大招)｜第'+G.sessionN+'局/'+G.duration+'秒<br>'+
-  (win?'守住:人口 '+popEnd+'/14｜街區 '+aliveEnd+'/5<br>':'死因:'+loseCause+'<br>')+
+  (win?'守住:人口 '+popEnd+'/14｜街區 '+aliveEnd+'/8<br>':'死因:'+loseCause+'<br>')+
   '清除危機 '+s.kills+'｜完美連鎖 '+s.perfect+'｜最高連鎖 x'+G.bestChain+'<br>'+
   '炸傷市民 '+s.citHit+'｜離城 '+s.left+' 人｜回城 '+s.returns+' 人｜最終物價 x'+priceOf().toFixed(2)+'｜人口 '+popCount()+'/14<br>'+
-  '稅收總計 '+s.tax+'｜罐蓋剩 '+G.caps+(gratitude?'｜市民感謝金+'+gratitude:'')+'｜設施 '+G.facilities.filter(Boolean).length+'/5 座<br>'+leakLine+'｜氣球救回 '+s.diveSave+' 摔了 '+s.balloonCrash+(ssGap?'｜'+ssGap:'')+'<br>'+questLine+'<br>故事卡 '+meta.stories().length+'/14｜技能點 '+meta.points()+'(市長手冊點技能線)';
+  '稅收總計 '+s.tax+'｜罐蓋剩 '+G.caps+(gratitude?'｜市民感謝金+'+gratitude:'')+'｜設施 '+G.facilities.filter(Boolean).length+'/8 座<br>'+leakLine+'｜氣球救回 '+s.diveSave+' 摔了 '+s.balloonCrash+(ssGap?'｜'+ssGap:'')+'<br>'+questLine+'<br>故事卡 '+meta.stories().length+'/14｜技能點 '+meta.points()+'(市長手冊點技能線)';
  $('endQuotes').innerHTML=citizenQuotes().map(q=>
   '<div class="quote"><b>'+q[0]+':</b>「'+q[1]+'」</div>').join('');
  $('endLesson').textContent=lesson;
@@ -1467,248 +1547,302 @@ function drawSky(hour,light){
  else{const sx=W*(0.16+0.68*clamp((hour-6)/12,0,1)),sy=96-Math.sin(clamp((hour-6)/12,0,1)*3.14)*52;
   ctx.fillStyle='rgba(255,214,110,.35)';ctx.beginPath();ctx.arc(sx,sy,34,0,6.28);ctx.fill();
   ctx.fillStyle='#ffd66e';ctx.beginPath();ctx.arc(sx,sy,21,0,6.28);ctx.fill();}
- // 雲
+ // 雲(視差0.6)
  ctx.fillStyle='rgba(255,255,255,'+(0.16+light*0.3)+')';
- for(let i=0;i<4;i++){const cx=((i*137+performance.now()/160*(i+1))%(W+130))-65,cy=44+i*36;
+ for(let i=0;i<4;i++){const cx=((i*137+performance.now()/160*(i+1))%(W+130))-65+CAM.x*0.6,cy=44+i*36;
   ctx.beginPath();ctx.ellipse(cx,cy,34,11,0,0,6.28);
   ctx.ellipse(cx+22,cy+3,24,9,0,0,6.28);ctx.fill();}
  if(weather.id==='rain'||weather.id==='storm'){ctx.strokeStyle='rgba(160,210,255,.5)';ctx.lineWidth=1.4;ctx.beginPath();
   for(let i=0;i<(weather.id==='storm'?70:42);i++){const x=(i*47+performance.now()/9)%W,y=(i*89+performance.now()/4)%H;
    ctx.moveTo(x,y);ctx.lineTo(x-4,y+13);}ctx.stroke();}
- // 遠山+遠景天際線(同世界縱深)
+ // 遠山(視差0.18)+遠景天際線(視差0.42):背景在地平線後,不再是底欄貼紙
+ const horY=H*0.32;
  ctx.fillStyle=mixHex('#3a3460','#8ab8d8',light*0.55);
- ctx.beginPath();ctx.moveTo(-24,H-150);
- for(let i=0;i<=6;i++)ctx.lineTo(-24+i*(W+48)/6,H-170-((i*53+daySeed)%84)-30);
- ctx.lineTo(W+24,H-150);ctx.closePath();ctx.fill();
+ ctx.beginPath();ctx.moveTo(-40,horY+6);
+ for(let i=0;i<=6;i++)ctx.lineTo(-40+i*(W+80)/6+CAM.x*0.18,horY-26-((i*53+daySeed)%64));
+ ctx.lineTo(W+40,horY+6);ctx.closePath();ctx.fill();
  ctx.fillStyle=mixHex('#2a2450','#6a9ec4',light*0.5);
- for(let i=0;i<9;i++){const bw=W/8,bh=76+((i*67+daySeed)%92);
-  ctx.fillRect(i*bw+2,H-118-bh,bw-5,bh+40);
+ for(let i=0;i<10;i++){const bw=W/9,bh=44+((i*67+daySeed)%66),bx=i*bw-14+CAM.x*0.42;
+  ctx.fillRect(bx,horY+4-bh,bw-6,bh);
   ctx.fillStyle=light<0.6?'rgba(255,215,107,.75)':'rgba(255,255,255,.35)';
-  for(let wy=0;wy<4;wy++)for(let wx=0;wx<2;wx++)
-   if((i+wy+wx)%2)ctx.fillRect(i*bw+9+wx*bw/2.4,H-106-bh+wy*22,5,7);
+  for(let wy=0;wy<3;wy++)for(let wx=0;wx<2;wx++)
+   if((i+wy+wx)%2)ctx.fillRect(bx+6+wx*bw/2.6,horY-bh+8+wy*16,4.4,6);
   ctx.fillStyle=mixHex('#2a2450','#6a9ec4',light*0.5);}
 }
-function drawBuilding(di,x,dw,groundY,light,hour){
- const d=DISTRICTS[di],hp=G?G.districtHp[di]:100;
- const baseH=[104,124,94,88,96][di];
- const hgt=baseH*(0.24+0.76*hp/100);
- const bx=x+4,bw=dw-8,by=groundY-hgt;
- shadow(x+dw/2,groundY+4,dw*0.46,.34);
- if(hp<=0){ // 瓦礫
+// ---- 空間重建繪製:地面梯形/道路網/建築三面體積/地標佔空間/小地圖 ----
+const DISTRICT_TINT=['rgba(232,93,117,.16)','rgba(255,207,63,.17)','rgba(255,140,90,.16)','rgba(155,109,214,.19)','rgba(77,184,201,.17)','rgba(150,130,220,.16)','rgba(110,220,140,.18)','rgba(255,180,80,.20)'];
+const GROUND_COL=['#5c4a66','#66582e','#6b444c','#454e78','#33565e','#4d4070','#35604a','#7a5426'];
+function poly(pts,fill){ctx.fillStyle=fill;ctx.beginPath();
+ ctx.moveTo(pts[0].x,pts[0].y);for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i].x,pts[i].y);
+ ctx.closePath();ctx.fill();}
+function drawGround(light,hour){
+ // 街區地面(8區真分區,透視梯形)
+ for(let di=0;di<8;di++){const R=DIST_RECT[di];
+  const lift=di===7?-7:di===4?4:0; // 焗米窩高台/港邊低地(外審高度差)
+  const c=[proj(R.x,R.y),proj(R.x+R.w,R.y),proj(R.x+R.w,R.y+R.h),proj(R.x,R.y+R.h)];
+  c.forEach(q=>q.y+=lift);
+  poly(c,shade(GROUND_COL[di],light*0.92+0.18));
+  poly(c,DISTRICT_TINT[di]);
+  ctx.strokeStyle='rgba(255,255,255,.14)';ctx.lineWidth=1.2;ctx.beginPath();
+  ctx.moveTo(c[0].x,c[0].y);c.forEach(q=>ctx.lineTo(q.x,q.y));ctx.closePath();ctx.stroke();
+  if(di===7){ // 高台階梯線
+   ctx.strokeStyle='rgba(255,220,150,.5)';ctx.lineWidth=2;
+   for(let i=0;i<3;i++){const a=proj(R.x+120,R.y+R.h-14-i*26),b=proj(R.x+480,R.y+R.h-14-i*26);
+    ctx.beginPath();ctx.moveTo(a.x,a.y-7);ctx.lineTo(b.x,b.y-7);ctx.stroke();}}
+  if(di===4){ // 港邊水面(前緣)
+   const w1=proj(R.x,R.y+620),w2=proj(R.x+R.w,R.y+620),w3=proj(R.x+R.w,R.y+R.h),w4=proj(R.x,R.y+R.h);
+   poly([w1,w2,w3,w4],mixHex('#1d3a55','#4da8c9',light*0.7));
+   ctx.strokeStyle='rgba(255,255,255,.45)';ctx.lineWidth=1.3;ctx.beginPath();
+   for(let i=0;i<3;i++){const a=proj(R.x+40,R.y+660+i*46),b=proj(R.x+R.w-40,R.y+660+i*46);
+    ctx.moveTo(a.x,a.y+Math.sin(performance.now()/500+i)*1.4);
+    ctx.quadraticCurveTo((a.x+b.x)/2,a.y-2.4,b.x,b.y);ctx.stroke();}}
+  if(di===6){ // 公園池塘
+   const pc=proj(R.x+300,R.y+610);
+   ctx.fillStyle=mixHex('#1d4a55','#5cc9d8',light*0.7);
+   ctx.beginPath();ctx.ellipse(pc.x,pc.y,34*pc.s,10*pc.s,0,0,6.28);ctx.fill();
+   ctx.strokeStyle='rgba(255,255,255,.4)';ctx.lineWidth=1.2;ctx.stroke();}}
+ // 道路網:橫向大道(兩排之間)+前排大道+縱向街,車道線向地平線收斂
+ const road=shade('#3d3654',light*0.9+0.16);
+ for(const[ry,rh]of[[748,104],[1468,132]]){
+  poly([proj(-60,ry),proj(WORLD_W+60,ry),proj(WORLD_W+60,ry+rh),proj(-60,ry+rh)],road);
+  ctx.fillStyle='rgba(255,233,168,.6)';
+  for(let wx=60;wx<WORLD_W;wx+=170){const a=proj(wx,ry+rh/2),b=proj(wx+86,ry+rh/2);
+   ctx.fillRect(a.x,a.y-1.4,Math.max(3,b.x-a.x),2.8*a.s);}}
+ for(const rx of[600,1200,1800]){
+  poly([proj(rx-42,0),proj(rx+42,0),proj(rx+42,WORLD_H),proj(rx-42,WORLD_H)],road);
+  ctx.fillStyle='rgba(255,233,168,.5)';
+  for(let wy=60;wy<WORLD_H;wy+=190){const a=proj(rx,wy),b=proj(rx,wy+92);
+   ctx.fillRect(a.x-1.2,a.y,2.4*a.s,Math.max(2.4,b.y-a.y));}}
+}
+function drawBuildingW(b,light,hour){
+ const di=b.di,d=DISTRICTS[di],hp=G?G.districtHp[di]:100,now=performance.now()/1000;
+ const fl=proj(b.wx-b.w/2,b.wy),fr=proj(b.wx+b.w/2,b.wy);
+ const bl=proj(b.wx-b.w/2,b.wy-b.d*0.38),br=proj(b.wx+b.w/2,b.wy-b.d*0.38);
+ const lift=di===7?-7:di===4?4:0;
+ [fl,fr,bl,br].forEach(q=>q.y+=lift);
+ const bh=b.h*0.118*(0.24+0.76*Math.max(0,hp)/100);
+ const top=(q)=>({x:q.x,y:q.y-bh*q.s});
+ shadow((fl.x+fr.x)/2,fl.y+4,(fr.x-fl.x)*0.58,.36);
+ if(b.kind==='tree'||b.kind==='park'){ // 公園樹群佔空間
+  for(const[ox,oy,sc]of[[-70,0,1],[40,-70,0.8],[110,30,0.66]]){
+   const q=proj(b.wx+ox,b.wy+oy);q.y+=lift;
+   ctx.strokeStyle=shade('#5c4426',light);ctx.lineWidth=4*q.s;ctx.lineCap='round';
+   ctx.beginPath();ctx.moveTo(q.x,q.y);ctx.lineTo(q.x,q.y-24*q.s*sc);ctx.stroke();
+   ctx.fillStyle=shade(hp>0?'#3f9e5f':'#6b6a4d',light);
+   ctx.beginPath();ctx.arc(q.x,q.y-36*q.s*sc,17*q.s*sc,0,6.28);
+   ctx.arc(q.x-12*q.s*sc,q.y-27*q.s*sc,12*q.s*sc,0,6.28);
+   ctx.arc(q.x+12*q.s*sc,q.y-27*q.s*sc,12*q.s*sc,0,6.28);ctx.fill();
+   if(light<0.62&&hp>0){ctx.fillStyle='rgba(255,215,107,.9)';
+    ctx.beginPath();ctx.arc(q.x-7*q.s,q.y-34*q.s*sc,2,0,6.28);
+    ctx.arc(q.x+8*q.s,q.y-29*q.s*sc,2,0,6.28);ctx.fill();}}
+  return;}
+ if(hp<=0){ // 瓦礫佔地面
   ctx.fillStyle=shade('#6b5a6e',light);
-  for(let i=0;i<6;i++){const rx=bx+i*bw/6,rh=9+((i*29+di)%17);
-   ctx.beginPath();ctx.moveTo(rx,groundY);ctx.lineTo(rx+bw/12,groundY-rh);
-   ctx.lineTo(rx+bw/6,groundY);ctx.closePath();ctx.fill();}
-  ctx.fillStyle='#ffb84d';ctx.font='bold 10px system-ui';ctx.textAlign='center';
-  ctx.fillText(d.n+' 夷平',x+dw/2,groundY-26);
-  drawFacility(di,x,dw,groundY,light,hour,true);return;}
- // 主體+側面陰影(光影)
- ctx.fillStyle=shade(d.wall,light);ctx.fillRect(bx,by,bw,hgt);
- ctx.fillStyle='rgba(20,12,36,.28)';ctx.fillRect(bx+bw*0.72,by,bw*0.28,hgt);
- ctx.fillStyle='rgba(255,255,255,.13)';ctx.fillRect(bx,by,4,hgt);
- // 屋頂依街區性格
- ctx.fillStyle=shade(d.roof,light);
- if(di===1){ctx.beginPath();ctx.arc(x+dw/2,by,bw*0.4,3.14,0);ctx.fill();
-  ctx.fillRect(bx-2,by-3,bw+4,6);}
- else if(di===2||di===3){ // 攤位雨棚條紋
-  for(let i=0;i<5;i++){ctx.fillStyle=shade(i%2?(di===2?'#e85d75':'#f2b84d'):'#f7ecd0',light);
-   ctx.beginPath();ctx.moveTo(bx+i*bw/5,by+12);ctx.lineTo(bx+i*bw/5+3,by-6);
-   ctx.lineTo(bx+(i+1)*bw/5-3,by-6);ctx.lineTo(bx+(i+1)*bw/5,by+12);ctx.closePath();ctx.fill();}}
- else{ctx.beginPath();ctx.moveTo(bx-3,by+2);ctx.lineTo(x+dw/2,by-19);
-  ctx.lineTo(bx+bw+3,by+2);ctx.closePath();ctx.fill();}
- // 窗:晚上亮燈
- const night=light<0.6;
- for(let wy=0;wy<3;wy++)for(let wx=0;wx<3;wx++){
+  for(let i=0;i<6;i++){const q=proj(b.wx-b.w/2+i*b.w/6,b.wy),rh=(10+((i*29+di)%18))*q.s;
+   ctx.beginPath();ctx.moveTo(q.x,q.y);ctx.lineTo(q.x+9*q.s,q.y-rh);
+   ctx.lineTo(q.x+18*q.s,q.y);ctx.closePath();ctx.fill();}
+  return;}
+ // 三面體積:側牆(暗)+正面牆+屋頂平面(亮)
+ poly([fr,br,top(br),top(fr)],shade(d.wall,light*0.62));
+ poly([fl,fr,top(fr),top(fl)],shade(d.wall,light));
+ poly([top(fl),top(fr),top(br),top(bl)],shade(d.roof,light*1.12));
+ ctx.strokeStyle='rgba(16,10,30,.35)';ctx.lineWidth=1.1;ctx.beginPath();
+ ctx.moveTo(top(fl).x,top(fl).y);ctx.lineTo(top(fr).x,top(fr).y);
+ ctx.lineTo(top(br).x,top(br).y);ctx.lineTo(fl.x,fl.y);ctx.stroke();
+ // 窗格:正面+側面,晚上亮燈
+ const night=light<0.62,cols=Math.max(2,Math.round(b.w/150)),rows=Math.max(2,Math.round(bh/30));
+ for(let wy=0;wy<rows;wy++)for(let wx=0;wx<cols;wx++){
   const lit=(di+wy*3+wx+daySeed)%3!==0;
   ctx.fillStyle=night&&lit?'#ffd76b':shade('#2c3a55',light+0.25);
-  const ww=bw/5.2;
-  ctx.fillRect(bx+7+wx*(bw-14)/2.6,by+14+wy*(hgt-30)/2.6,ww,Math.min(13,(hgt-34)/3));}
+  const ww=(fr.x-fl.x)/cols*0.42,wh=Math.min(11,bh*fl.s/rows*0.44);
+  ctx.fillRect(fl.x+(wx+0.3)*(fr.x-fl.x)/cols,top(fl).y+8+wy*(bh*fl.s-14)/rows,ww,wh);}
  // 門
  ctx.fillStyle=shade('#3a2a44',light);
- rr(x+dw/2-8,groundY-24,16,24,7);ctx.fill();
- // 街區招牌
- ctx.fillStyle=shade('#6b4a2e',light+0.15);rr(x+dw/2-22,by-33,44,17,8);ctx.fill();
- ctx.strokeStyle=shade('#c9a24d',light+0.2);ctx.lineWidth=1.6;ctx.stroke();
- ctx.fillStyle='#ffe9a8';ctx.font='bold 11px system-ui';ctx.textAlign='center';
- ctx.fillText(d.n,x+dw/2,by-20.5);
- // 市場物價牌:經濟鏈可見
- if(di===2&&G){const pr=priceOf();
-  ctx.fillStyle=pr>1.55?'#8a2438':pr>1.25?'#8a6424':'#2e6b4f';
-  rr(x+dw/2-27,by+16,54,19,5);ctx.fill();
-  ctx.strokeStyle='#f7ecd0';ctx.lineWidth=1.4;ctx.stroke();
-  ctx.fillStyle='#fff';ctx.font='bold 12px system-ui';
-  ctx.fillText('物價 x'+pr.toFixed(2),x+dw/2,by+30);}
- // 夜市燈籠串(有燈籠設施更亮)
- if(di===3){const lamp=G&&G.facilities[3]==='lamp';
-  ctx.strokeStyle='rgba(30,20,40,.7)';ctx.lineWidth=1.4;ctx.beginPath();
-  ctx.moveTo(bx,by+4);ctx.quadraticCurveTo(x+dw/2,by+20,bx+bw,by+4);ctx.stroke();
-  for(let i=0;i<5;i++){const lx=bx+7+i*(bw-14)/4+Math.sin(performance.now()/620+i*1.3)*2.2,ly=by+11+Math.sin(i/4*3.14)*6; // M12夜市燈籠搖
-   const glow=lamp?0.85:0.4;
-   if(night||lamp){ctx.fillStyle='rgba(255,170,80,'+glow*0.35+')';
-    ctx.beginPath();ctx.arc(lx,ly,11,0,6.28);ctx.fill();}
-   ctx.fillStyle=i%2?'#e85d75':'#f2b84d';
-   ctx.beginPath();ctx.ellipse(lx,ly,5,6.5,0,0,6.28);ctx.fill();}}
- // 港邊吊車
- if(di===4){ctx.strokeStyle=shade('#2f4a55',light);ctx.lineWidth=4;ctx.beginPath();
-  ctx.moveTo(bx+bw-12,groundY);ctx.lineTo(bx+bw-12,by-26);ctx.lineTo(bx+2,by-26);ctx.stroke();
-  ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(bx+12,by-26);ctx.lineTo(bx+12,by-4);ctx.stroke();
-  ctx.fillStyle=shade('#c97a3c',light);ctx.fillRect(bx+4,by-4,16,13);}
- // 受損:裂紋+冒煙+火光
+ const dw2=15*fl.s,dh2=23*fl.s;
+ rr((fl.x+fr.x)/2-dw2/2,fl.y-dh2,dw2,dh2,6*fl.s);ctx.fill();
+ drawLandmarkW(b,fl,fr,top(fl),top(fr),bh,light,hour,now);
+ // 受損裂紋+冒煙+火光
  if(hp<62){ctx.strokeStyle='rgba(24,16,32,.75)';ctx.lineWidth=1.6;ctx.beginPath();
-  ctx.moveTo(bx+10,by+8);ctx.lineTo(bx+17,by+26);ctx.lineTo(bx+11,by+42);
-  ctx.moveTo(bx+bw-12,by+14);ctx.lineTo(bx+bw-19,by+32);ctx.stroke();}
- if(hp<42&&Math.random()<0.24)
-  G.parts.push({x:bx+Math.random()*bw,y:by+4,vx:6,vy:-34,life:1.4,maxLife:1.4,
+  ctx.moveTo(fl.x+9,top(fl).y+8);ctx.lineTo(fl.x+16,top(fl).y+26);ctx.lineTo(fl.x+10,top(fl).y+42);
+  ctx.moveTo(fr.x-11,top(fr).y+14);ctx.lineTo(fr.x-18,top(fr).y+32);ctx.stroke();}
+ if(hp<42&&G&&Math.random()<0.2)
+  G.parts.push({x:(fl.x+fr.x)/2+(Math.random()-.5)*30,y:top(fl).y,vx:6,vy:-34,life:1.4,maxLife:1.4,
    color:'#4a3f55',r:5,kind:'smoke'});
- if(hp<26){const fl=Math.sin(performance.now()/70+di)*3;
+ if(hp<26){const fl2=Math.sin(now*14+di)*3,cx=(fl.x+fr.x)/2;
   ctx.fillStyle='rgba(255,120,50,.85)';
-  ctx.beginPath();ctx.ellipse(x+dw/2,by-2,9,13+fl,0,0,6.28);ctx.fill();
+  ctx.beginPath();ctx.ellipse(cx,top(fl).y-2,9,13+fl2,0,0,6.28);ctx.fill();
   ctx.fillStyle='rgba(255,205,90,.9)';
-  ctx.beginPath();ctx.ellipse(x+dw/2,by+1,5,8+fl*0.6,0,0,6.28);ctx.fill();}
- // M6 繁榮旗:完好跨局累積,掛旗可見+稅收加成
+  ctx.beginPath();ctx.ellipse(cx,top(fl).y+1,5,8+fl2*0.6,0,0,6.28);ctx.fill();}
+ // 繁榮旗+修復鷹架
  const pros=G&&G.prosperity?G.prosperity[di]:0;
- for(let i=0;i<pros;i++){const fx=bx+8+i*15;
+ for(let i=0;i<pros;i++){const fx=fl.x+7+i*13;
   ctx.strokeStyle=shade('#5c4426',light);ctx.lineWidth=2;ctx.beginPath();
-  ctx.moveTo(fx,by-14);ctx.lineTo(fx,by+8);ctx.stroke();
+  ctx.moveTo(fx,top(fl).y-12);ctx.lineTo(fx,top(fl).y+7);ctx.stroke();
   ctx.fillStyle=['#ffcf3f','#ff8fab','#7bf1ff','#9dffb0','#ff5d8f'][i%5];ctx.beginPath();
-  ctx.moveTo(fx,by-14);ctx.lineTo(fx+11,by-10.5);ctx.lineTo(fx,by-7);ctx.closePath();ctx.fill();}
- // M6 帶傷修復:鷹架+修復進度條(修到70)
+  ctx.moveTo(fx,top(fl).y-12);ctx.lineTo(fx+10,top(fl).y-8.6);ctx.lineTo(fx,top(fl).y-5.4);
+  ctx.closePath();ctx.fill();}
  if(G&&G.repairing&&G.repairing[di]&&hp<70){
-  ctx.strokeStyle=shade('#a8845c',light);ctx.lineWidth=2.4;
-  for(const sx of[bx+3,bx+bw-3]){ctx.beginPath();ctx.moveTo(sx,groundY);ctx.lineTo(sx,by+6);ctx.stroke();}
-  for(let i=0;i<3;i++){const sy=groundY-16-i*(hgt-24)/2.4;
-   ctx.beginPath();ctx.moveTo(bx+3,sy);ctx.lineTo(bx+bw-3,sy);ctx.stroke();}
-  ctx.beginPath();ctx.moveTo(bx+3,groundY);ctx.lineTo(bx+bw-3,by+10);ctx.stroke();
-  ctx.fillStyle='rgba(10,6,20,.7)';rr(x+8,by-46,dw-16,7,3.5);ctx.fill();
-  ctx.fillStyle='#ffb84d';rr(x+8,by-46,(dw-16)*clamp(hp/70,0,1),7,3.5);ctx.fill();}
- drawLandmark(di,x,dw,groundY,light,hour); // M12街區地標剪影+小動畫
- drawFacility(di,x,dw,groundY,light,hour,false);
+  ctx.strokeStyle=shade('#a8845c',light);ctx.lineWidth=2.2;
+  for(const sx of[fl.x+3,fr.x-3]){ctx.beginPath();ctx.moveTo(sx,fl.y);ctx.lineTo(sx,top(fl).y+6);ctx.stroke();}
+  for(let i=0;i<3;i++){const sy=fl.y-14-i*(bh*fl.s-22)/2.4;
+   ctx.beginPath();ctx.moveTo(fl.x+3,sy);ctx.lineTo(fr.x-3,sy);ctx.stroke();}}
 }
-// M12街區地標:5區各有剪影/招牌/氛圍色+小動畫,加3工程地標共8地標(外審:剪影優先動畫克制不遮判定)
-const DISTRICT_TINT=['rgba(232,93,117,.10)','rgba(255,207,63,.12)','rgba(255,140,90,.11)','rgba(155,109,214,.13)','rgba(77,184,201,.12)'];
-function drawLandmark(di,x,dw,groundY,light,hour){
- const now=performance.now()/1000,night=light<0.62,cx=x+dw/2;
- const hp=G?G.districtHp[di]:100;if(hp<=0)return;
- const baseH=[104,124,94,88,96][di],hgt=baseH*(0.24+0.76*hp/100),by=groundY-hgt;
+function drawLandmarkW(b,fl,fr,tfl,tfr,bh,light,hour,now){
+ const di=b.di,cx=(fl.x+fr.x)/2,night=light<0.62,s=fl.s;
  ctx.save();
- if(di===0){ // 住宅:屋頂水塔+晾衣繩搖
-  const tx0=x+15; // 水塔偏左不遮街區招牌
-  ctx.strokeStyle=shade('#5c4470',light);ctx.lineWidth=3;ctx.lineCap='round';
-  ctx.beginPath();ctx.moveTo(tx0-8,by-4);ctx.lineTo(tx0-5,by-20);ctx.moveTo(tx0+8,by-4);ctx.lineTo(tx0+5,by-20);ctx.stroke();
-  ctx.fillStyle=shade('#a86a4d',light);rr(tx0-11,by-36,22,17,4);ctx.fill();
-  ctx.fillStyle=shade('#7d4a32',light);ctx.beginPath();
-  ctx.moveTo(tx0-13,by-36);ctx.lineTo(tx0,by-45);ctx.lineTo(tx0+13,by-36);ctx.closePath();ctx.fill();
-  ctx.strokeStyle='rgba(30,20,40,.65)';ctx.lineWidth=1.3;ctx.beginPath();
-  ctx.moveTo(x+5,by+22);ctx.quadraticCurveTo(cx+8,by+30,x+dw-5,by+22);ctx.stroke();
-  const cloth=['#f7ecd0','#7bf1ff','#ff8fab'];
-  for(let i=0;i<3;i++){const lx=x+13+i*(dw-26)/2,sw2=Math.sin(now*1.7+i*2.1)*2.4;
-   ctx.fillStyle=shade(cloth[i],light);ctx.beginPath();
-   ctx.moveTo(lx-5,by+25);ctx.lineTo(lx+5,by+25);ctx.lineTo(lx+5+sw2,by+36);ctx.lineTo(lx-5+sw2,by+36);
-   ctx.closePath();ctx.fill();}}
- else if(di===1){ // 金庫:圓形金庫門轉輪+石柱+金磚堆
-  ctx.fillStyle=shade('#e8dcc0',light);
-  ctx.fillRect(x+6,by+16,6,hgt-16);ctx.fillRect(x+dw-12,by+16,6,hgt-16);
-  ctx.fillStyle=shade('#8a6d2a',light);ctx.beginPath();ctx.arc(cx,groundY-30,19,0,6.28);ctx.fill();
-  ctx.fillStyle=shade('#c9a24d',light);ctx.beginPath();ctx.arc(cx,groundY-30,15.5,0,6.28);ctx.fill();
-  ctx.strokeStyle=shade('#6b5320',light);ctx.lineWidth=3.4;ctx.beginPath();
-  ctx.arc(cx,groundY-30,9,0,6.28);ctx.stroke();
-  ctx.lineWidth=3;for(let i=0;i<4;i++){const a=i*1.57+now*0.35;
-   ctx.beginPath();ctx.moveTo(cx,groundY-30);
-   ctx.lineTo(cx+Math.cos(a)*9,groundY-30+Math.sin(a)*9);ctx.stroke();}
-  ctx.fillStyle='#5c4470';ctx.beginPath();ctx.arc(cx,groundY-30,3.4,0,6.28);ctx.fill();
-  ctx.fillStyle='#ffcf3f'; // 金磚堆
-  ctx.fillRect(cx+17,groundY-8,13,6);ctx.fillRect(cx+20,groundY-14,11,6);
-  ctx.fillStyle='rgba(255,255,255,.5)';ctx.fillRect(cx+19,groundY-8,4,2);}
- else if(di===2){ // 市場:拱門招牌+菜箱
-  ctx.strokeStyle=shade('#7d3f4a',light);ctx.lineWidth=4.4;ctx.lineCap='round';
-  ctx.beginPath();ctx.moveTo(cx-21,groundY);ctx.lineTo(cx-21,by+34);
-  ctx.quadraticCurveTo(cx,by+16,cx+21,by+34);ctx.lineTo(cx+21,groundY);ctx.stroke();
-  ctx.fillStyle=night?'#8a2438':shade('#b4656f',light);rr(cx-17,by+20,34,15,7);ctx.fill();
-  if(night){ctx.fillStyle='rgba(255,120,90,.35)';ctx.beginPath();ctx.arc(cx,by+27,22,0,6.28);ctx.fill();}
-  ctx.fillStyle='#ffe9a8';ctx.font='900 11px system-ui';ctx.textAlign='center';
-  ctx.fillText('菜市場',cx,by+31.5);
-  for(const[ox,cols]of[[-30,['#7ddb8a','#4d9e57']],[19,['#ffb84d','#e85a24']]]){
-   ctx.fillStyle=shade('#8a6a44',light);ctx.fillRect(cx+ox,groundY-11,13,11);
-   cols.forEach((c,i)=>{ctx.fillStyle=c;ctx.beginPath();
-    ctx.arc(cx+ox+4+i*6,groundY-12,3.6,0,6.28);ctx.fill();});}}
- else if(di===3){ // 夜市:直式霓虹招牌+攤位蒸氣(燈籠串在drawBuilding搖)
+ if(b.kind==='vault'){ // 金庫圓頂+圓門
+  ctx.fillStyle=shade('#c9a24d',light);ctx.beginPath();
+  ctx.arc(cx,tfl.y,(fr.x-fl.x)*0.34,3.14,0);ctx.fill();
+  ctx.fillStyle='#ffcf3f';ctx.beginPath();ctx.arc(cx,tfl.y-(fr.x-fl.x)*0.36,4*s,0,6.28);ctx.fill();
+  ctx.fillStyle=shade('#8a6d2a',light);ctx.beginPath();ctx.arc(cx,fl.y-24*s,16*s,0,6.28);ctx.fill();
+  ctx.strokeStyle=shade('#6b5320',light);ctx.lineWidth=3*s;ctx.beginPath();
+  ctx.arc(cx,fl.y-24*s,8*s,0,6.28);ctx.stroke();
+  ctx.lineWidth=2.6*s;for(let i=0;i<4;i++){const a=i*1.57+now*0.35;
+   ctx.beginPath();ctx.moveTo(cx,fl.y-24*s);
+   ctx.lineTo(cx+Math.cos(a)*8*s,fl.y-24*s+Math.sin(a)*8*s);ctx.stroke();}}
+ else if(b.kind==='market'){ // 市場拱門+物價牌
+  ctx.strokeStyle=shade('#7d3f4a',light);ctx.lineWidth=4.4*s;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(cx-19*s,fl.y);ctx.lineTo(cx-19*s,tfl.y+30*s);
+  ctx.quadraticCurveTo(cx,tfl.y+13*s,cx+19*s,tfl.y+30*s);ctx.lineTo(cx+19*s,fl.y);ctx.stroke();
+  if(G){const pr=priceOf();
+   ctx.fillStyle=pr>1.55?'#8a2438':pr>1.25?'#8a6424':'#2e6b4f';
+   rr(cx-27,tfl.y+2,54,18,5);ctx.fill();
+   ctx.strokeStyle='#f7ecd0';ctx.lineWidth=1.3;ctx.stroke();
+   ctx.fillStyle='#fff';ctx.font='bold 11.5px system-ui';ctx.textAlign='center';
+   ctx.fillText('物價 x'+pr.toFixed(2),cx,tfl.y+15);}}
+ else if(b.kind==='stall'){ // 攤棚條紋+菜箱
+  for(let i=0;i<4;i++){ctx.fillStyle=shade(i%2?(di===3?'#f2b84d':'#e85d75'):'#f7ecd0',light);
+   const x0=fl.x+i*(fr.x-fl.x)/4;
+   ctx.beginPath();ctx.moveTo(x0,tfl.y+13*s);ctx.lineTo(x0+3,tfl.y-4*s);
+   ctx.lineTo(x0+(fr.x-fl.x)/4-3,tfl.y-4*s);ctx.lineTo(x0+(fr.x-fl.x)/4,tfl.y+13*s);
+   ctx.closePath();ctx.fill();}
+  ctx.fillStyle=shade('#8a6a44',light);ctx.fillRect(cx-16*s,fl.y-10*s,13*s,10*s);
+  ctx.fillRect(cx+4*s,fl.y-10*s,13*s,10*s);
+  ctx.fillStyle='#7ddb8a';ctx.beginPath();ctx.arc(cx-10*s,fl.y-11*s,3.4*s,0,6.28);ctx.fill();
+  ctx.fillStyle='#ffb84d';ctx.beginPath();ctx.arc(cx+10*s,fl.y-11*s,3.4*s,0,6.28);ctx.fill();}
+ else if(b.kind==='night'){ // 夜市燈籠柱列+霓虹
+  for(const px of[fl.x+6,fr.x-6]){
+   ctx.strokeStyle=shade('#3a3450',light);ctx.lineWidth=3*s;ctx.beginPath();
+   ctx.moveTo(px,fl.y);ctx.lineTo(px,tfl.y-8*s);ctx.stroke();}
+  ctx.strokeStyle='rgba(30,20,40,.7)';ctx.lineWidth=1.3;ctx.beginPath();
+  ctx.moveTo(fl.x+6,tfl.y-8*s);ctx.quadraticCurveTo(cx,tfl.y+6*s,fr.x-6,tfl.y-8*s);ctx.stroke();
+  for(let i=0;i<5;i++){const lx=fl.x+10+i*(fr.x-fl.x-20)/4+Math.sin(now*1.7+i*1.3)*2,
+    ly=tfl.y-2*s+Math.sin(i/4*3.14)*6*s;
+   if(night){ctx.fillStyle='rgba(255,170,80,.32)';
+    ctx.beginPath();ctx.arc(lx,ly,10*s,0,6.28);ctx.fill();}
+   ctx.fillStyle=i%2?'#e85d75':'#f2b84d';
+   ctx.beginPath();ctx.ellipse(lx,ly,4.6*s,6*s,0,0,6.28);ctx.fill();}
   const flick=night&&Math.sin(now*13)>0.92?0.35:1;
-  if(night){ctx.fillStyle='rgba(255,93,143,'+(0.3*flick)+')';
-   ctx.beginPath();ctx.arc(x+13,by+34,20,0,6.28);ctx.fill();}
   ctx.fillStyle=night?'rgba(150,30,80,'+flick+')':shade('#5a3a5e',light);
-  rr(x+6,by+16,15,38,6);ctx.fill();
-  ctx.strokeStyle=night?'rgba(255,143,171,'+flick+')':shade('#c98aa8',light);
-  ctx.lineWidth=1.8;ctx.stroke();
-  ctx.fillStyle=night?'#ffd7e6':'#e8defc';ctx.font='900 11px system-ui';ctx.textAlign='center';
-  ctx.fillText('夜',x+13.5,by+32);ctx.fillText('市',x+13.5,by+47);
-  ctx.strokeStyle='rgba(255,255,255,'+(night?0.5:0.34)+')';ctx.lineWidth=2;ctx.lineCap='round';
-  for(let i=0;i<2;i++){const sx2=cx+12+i*13,ph=(now*0.7+i*0.5)%1; // 蒸氣上升
-   ctx.beginPath();ctx.moveTo(sx2,groundY-16-ph*16);
-   ctx.quadraticCurveTo(sx2+4,groundY-22-ph*16,sx2,groundY-28-ph*16);ctx.stroke();}}
- else if(di===4){ // 港邊:小船浮沉+桅燈閃爍+海鷗(吊車在drawBuilding)
-  const bobY=Math.sin(now*1.4)*2.2,boatX=cx-8,boatY=H-26+bobY;
-  ctx.fillStyle=shade('#8a4a32',light);ctx.beginPath();
-  ctx.moveTo(boatX-19,boatY);ctx.lineTo(boatX+19,boatY);ctx.lineTo(boatX+12,boatY+9);
-  ctx.lineTo(boatX-12,boatY+9);ctx.closePath();ctx.fill();
-  ctx.strokeStyle=shade('#5c3a24',light);ctx.lineWidth=2.6;ctx.beginPath();
-  ctx.moveTo(boatX,boatY);ctx.lineTo(boatX,boatY-30);ctx.stroke();
-  ctx.fillStyle=shade('#f7ecd0',light);ctx.beginPath();
-  ctx.moveTo(boatX+1.5,boatY-29);ctx.lineTo(boatX+1.5,boatY-6);ctx.lineTo(boatX+14,boatY-6);
-  ctx.closePath();ctx.fill();
-  const blink=night?(Math.sin(now*2.6)>0?1:0.25):0.5; // 桅燈
-  if(night){ctx.fillStyle='rgba(255,220,120,'+(0.4*blink)+')';
-   ctx.beginPath();ctx.arc(boatX,boatY-32,11,0,6.28);ctx.fill();}
-  ctx.fillStyle='rgba(255,220,120,'+blink+')';
-  ctx.beginPath();ctx.arc(boatX,boatY-32,3,0,6.28);ctx.fill();
-  if(light>0.55){ctx.strokeStyle='rgba(40,50,80,.7)';ctx.lineWidth=1.9;ctx.lineCap='round';
-   const gx=x+dw-16+Math.sin(now*0.9)*7,gy=by-24+Math.cos(now*1.3)*3,fl=Math.sin(now*7)*3;
-   ctx.beginPath();ctx.moveTo(gx-7,gy+fl);ctx.quadraticCurveTo(gx,gy-3,gx,gy);
-   ctx.quadraticCurveTo(gx,gy-3,gx+7,gy+fl);ctx.stroke();}}
+  rr(fl.x+3,tfl.y+16*s,14,34*s,6);ctx.fill();
+  ctx.fillStyle=night?'#ffd7e6':'#e8defc';ctx.font='900 10.5px system-ui';ctx.textAlign='center';
+  ctx.fillText('夜',fl.x+10,tfl.y+30*s);ctx.fillText('市',fl.x+10,tfl.y+44*s);}
+ else if(b.kind==='harbor'){ // 港邊吊車+貨櫃
+  ctx.strokeStyle=shade('#2f4a55',light);ctx.lineWidth=4*s;ctx.beginPath();
+  ctx.moveTo(fr.x-9,fl.y);ctx.lineTo(fr.x-9,tfl.y-22*s);ctx.lineTo(fl.x+2,tfl.y-22*s);ctx.stroke();
+  ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(fl.x+11,tfl.y-22*s);
+  ctx.lineTo(fl.x+11,tfl.y-2*s+Math.sin(now*1.2)*2);ctx.stroke();
+  ctx.fillStyle=shade('#c97a3c',light);ctx.fillRect(fl.x+3,tfl.y-2*s,16*s,12*s);
+  ctx.fillStyle=shade('#4da8c9',light);ctx.fillRect(cx+8*s,fl.y-11*s,20*s,11*s);
+  ctx.fillStyle=shade('#e85d75',light);ctx.fillRect(cx+12*s,fl.y-21*s,16*s,10*s);}
+ else if(b.kind==='station'){ // 車站時鐘塔+月台
+  ctx.fillStyle=shade('#e8dcc0',light);ctx.beginPath();
+  ctx.arc(cx,tfl.y-8*s,11*s,0,6.28);ctx.fill();
+  ctx.strokeStyle=shade('#4d4070',light);ctx.lineWidth=2*s;ctx.stroke();
+  ctx.beginPath();ctx.moveTo(cx,tfl.y-8*s);ctx.lineTo(cx,tfl.y-15*s);
+  ctx.moveTo(cx,tfl.y-8*s);ctx.lineTo(cx+5*s,tfl.y-6*s);ctx.stroke();
+  ctx.fillStyle=shade('#4d4070',light);
+  ctx.beginPath();ctx.moveTo(cx-13*s,tfl.y-16*s);ctx.lineTo(cx,tfl.y-27*s);
+  ctx.lineTo(cx+13*s,tfl.y-16*s);ctx.closePath();ctx.fill();
+  ctx.fillStyle=shade('#8a94a8',light);ctx.fillRect(fl.x-4,fl.y-5*s,(fr.x-fl.x)+8,5*s);}
+ else if(b.kind==='nest'){ // 焗米窩大窩+魚招牌(不改貓臉,窩是建築)
+  ctx.fillStyle=shade('#c94d7a',light);ctx.beginPath();
+  ctx.ellipse(cx,fl.y-9*s,(fr.x-fl.x)*0.4,13*s,0,0,6.28);ctx.fill();
+  ctx.fillStyle=shade('#e87fb0',light);ctx.beginPath();
+  ctx.ellipse(cx,fl.y-13*s,(fr.x-fl.x)*0.3,9*s,0,0,6.28);ctx.fill();
+  ctx.strokeStyle=shade('#5c4426',light);ctx.lineWidth=3*s;ctx.beginPath();
+  ctx.moveTo(fr.x-8,fl.y);ctx.lineTo(fr.x-8,tfl.y-14*s);ctx.stroke();
+  ctx.fillStyle='#4da8c9';ctx.beginPath();
+  ctx.ellipse(fr.x-17*s,tfl.y-14*s,11*s,5.6*s,0.3,0,6.28);ctx.fill();
+  ctx.beginPath();ctx.moveTo(fr.x-8*s,tfl.y-18*s);ctx.lineTo(fr.x-1*s,tfl.y-23*s);
+  ctx.lineTo(fr.x-2*s,tfl.y-11*s);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(fr.x-22*s,tfl.y-15*s,1.7*s,0,6.28);ctx.fill();}
+ else if(b.kind==='house'&&di===0){ // 住宅陽台+晾衣
+  ctx.strokeStyle='rgba(30,20,40,.6)';ctx.lineWidth=1.2;ctx.beginPath();
+  ctx.moveTo(fl.x+4,tfl.y+20*s);ctx.quadraticCurveTo(cx,tfl.y+27*s,fr.x-4,tfl.y+20*s);ctx.stroke();
+  const cloth=['#f7ecd0','#7bf1ff','#ff8fab'];
+  for(let i=0;i<3;i++){const lx=fl.x+11+i*(fr.x-fl.x-22)/2,sw2=Math.sin(now*1.7+i*2.1)*2.2;
+   ctx.fillStyle=shade(cloth[i],light);ctx.beginPath();
+   ctx.moveTo(lx-4.4,tfl.y+23*s);ctx.lineTo(lx+4.4,tfl.y+23*s);
+   ctx.lineTo(lx+4.4+sw2,tfl.y+33*s);ctx.lineTo(lx-4.4+sw2,tfl.y+33*s);
+   ctx.closePath();ctx.fill();}}
  ctx.restore();
 }
-// M12街區血條畫在市民層之上+深色底(底欄不被市民遮)
-function drawDistrictBars(groundY,dw){
+function drawDistrictLabels(light){
  if(!G)return;
- for(let di=0;di<5;di++){const hp=G.districtHp[di],x=di*dw;
-  ctx.fillStyle='rgba(10,6,20,.72)';rr(x+7,groundY+6,dw-14,7,3.5);ctx.fill();
+ for(let di=0;di<8;di++){const R=DIST_RECT[di],hp=G.districtHp[di];
+  const q=proj(R.x+300,Math.min(R.y+716,1430));q.y+=di===7?-7:di===4?4:0;
+  const label=DISTRICTS[di].n+(hp<=0?' 夷平':'');
+  ctx.font='bold 10.5px system-ui';ctx.textAlign='center';
+  const tw=ctx.measureText(label).width+12;
+  ctx.fillStyle=hp<=0?'rgba(138,36,56,.9)':'rgba(16,10,30,.72)';
+  rr(q.x-tw/2,q.y-9,tw,15,7);ctx.fill();
+  ctx.fillStyle=hp<=0?'#ffb84d':'#ffe9a8';ctx.fillText(label,q.x,q.y+2.6);
+  // 屋頂血條(diegetic,外審)+地面血條
+  ctx.fillStyle='rgba(10,6,20,.72)';rr(q.x-24,q.y+8,48,5.4,2.7);ctx.fill();
   ctx.fillStyle=hp>55?'#7ddb8a':hp>28?'#ffb84d':'#ff5d5d';
-  if(hp>0){rr(x+8.5,groundY+7.5,(dw-17)*hp/100,4,2);ctx.fill();}}}
-function drawFacility(di,x,dw,groundY,light,hour,rubble){
+  if(hp>0){rr(q.x-23,q.y+9,46*hp/100,3.4,1.7);ctx.fill();}}}
+function drawFacilityW(di,light,hour){
  if(!G)return;const f=G.facilities[di];if(!f)return;
- const cx=x+dw-15,cy=groundY;
+ const R=DIST_RECT[di],q=proj(R.x+512,R.y+660);q.y+=di===7?-7:di===4?4:0;
+ const cx=q.x,cy=q.y,s=q.s;
  const cols={fire:'#d6543c',hosp:'#f2f2f2',police:'#3c5a8a',lamp:'#f2b84d'};
- shadow(cx,cy+3,13,.3);
- ctx.fillStyle=shade(cols[f],light);rr(cx-11,cy-30,22,30,3);ctx.fill();
- ctx.fillStyle='rgba(20,12,36,.3)';ctx.fillRect(cx+4,cy-30,7,30);
+ shadow(cx,cy+3,12*s,.3);
+ ctx.fillStyle=shade(cols[f],light);rr(cx-10*s,cy-27*s,20*s,27*s,3);ctx.fill();
+ ctx.fillStyle='rgba(20,12,36,.3)';ctx.fillRect(cx+3.6*s,cy-27*s,6.4*s,27*s);
  ctx.fillStyle=shade('#3a2a44',light);
- ctx.beginPath();ctx.moveTo(cx-13,cy-30);ctx.lineTo(cx,cy-40);ctx.lineTo(cx+13,cy-30);ctx.closePath();ctx.fill();
+ ctx.beginPath();ctx.moveTo(cx-12*s,cy-27*s);ctx.lineTo(cx,cy-36*s);
+ ctx.lineTo(cx+12*s,cy-27*s);ctx.closePath();ctx.fill();
  ctx.textAlign='center';
  if(f==='hosp'){ctx.fillStyle='#e83c5a';
-  ctx.fillRect(cx-2,cy-24,4,13);ctx.fillRect(cx-6.5,cy-19.5,13,4);}
+  ctx.fillRect(cx-1.8*s,cy-21*s,3.6*s,12*s);ctx.fillRect(cx-6*s,cy-17*s,12*s,3.6*s);}
  else if(f==='fire'){ctx.fillStyle='#ffd76b';
-  ctx.beginPath();ctx.ellipse(cx,cy-16,5,8,0,0,6.28);ctx.fill();
-  ctx.fillStyle='#ff7b3f';ctx.beginPath();ctx.ellipse(cx,cy-13,3,5,0,0,6.28);ctx.fill();}
+  ctx.beginPath();ctx.ellipse(cx,cy-14*s,4.6*s,7.4*s,0,0,6.28);ctx.fill();
+  ctx.fillStyle='#ff7b3f';ctx.beginPath();ctx.ellipse(cx,cy-11*s,2.8*s,4.6*s,0,0,6.28);ctx.fill();}
  else if(f==='police'){ctx.fillStyle='#ffd76b';
   ctx.beginPath();for(let i=0;i<5;i++){const a=-1.57+i*1.257;
-   ctx.lineTo(cx+Math.cos(a)*6,cy-17+Math.sin(a)*6);
-   const a2=a+0.628;ctx.lineTo(cx+Math.cos(a2)*2.6,cy-17+Math.sin(a2)*2.6);}
+   ctx.lineTo(cx+Math.cos(a)*5.6*s,cy-15*s+Math.sin(a)*5.6*s);
+   const a2=a+0.628;ctx.lineTo(cx+Math.cos(a2)*2.4*s,cy-15*s+Math.sin(a2)*2.4*s);}
   ctx.closePath();ctx.fill();}
  else{const on=hour>=16.5||hour<6;
-  if(on){ctx.fillStyle='rgba(255,180,80,.4)';ctx.beginPath();ctx.arc(cx,cy-17,15,0,6.28);ctx.fill();}
-  ctx.fillStyle='#e85d75';ctx.beginPath();ctx.ellipse(cx,cy-17,6,8,0,0,6.28);ctx.fill();
-  ctx.strokeStyle='#8a2438';ctx.lineWidth=1;ctx.beginPath();
-  ctx.moveTo(cx-6,cy-17);ctx.lineTo(cx+6,cy-17);ctx.stroke();}
- ctx.font='bold 8.5px system-ui'; // M12設施標籤屋頂上方深色pill,底欄不再被市民遮
+  if(on){ctx.fillStyle='rgba(255,180,80,.4)';ctx.beginPath();ctx.arc(cx,cy-15*s,14*s,0,6.28);ctx.fill();}
+  ctx.fillStyle='#e85d75';ctx.beginPath();ctx.ellipse(cx,cy-15*s,5.6*s,7.4*s,0,0,6.28);ctx.fill();}
+ ctx.font='bold 8.5px system-ui';
  const flw=ctx.measureText(FACILITIES[f].n).width+9;
- ctx.fillStyle='rgba(16,10,30,.78)';rr(cx-flw/2,cy-56,flw,13,6);ctx.fill();
- ctx.fillStyle='#fff';ctx.fillText(FACILITIES[f].n,cx,cy-46.5);
- if(rubble){ctx.fillStyle='#ffb84d';ctx.font='bold 8px system-ui';
-  ctx.fillText('(街區夷平)',cx,cy-62);}
+ ctx.fillStyle='rgba(16,10,30,.78)';rr(cx-flw/2,cy-50*s,flw,13,6);ctx.fill();
+ ctx.fillStyle='#fff';ctx.fillText(FACILITIES[f].n,cx,cy-50*s+9.5);
+}
+function drawMinimap(){
+ if(!G)return;
+ const mw=78,mh=52,mx=W-mw-7,my=7;
+ ctx.fillStyle='rgba(12,8,26,.78)';rr(mx-3,my-3,mw+6,mh+6,8);ctx.fill();
+ ctx.strokeStyle='rgba(255,207,63,.65)';ctx.lineWidth=1.2;ctx.stroke();
+ for(let di=0;di<8;di++){const hp=G.districtHp[di];
+  const gx=mx+(di%4)*mw/4,gy=my+Math.floor(di/4)*mh/2;
+  ctx.fillStyle=hp<=0?'#5a2436':hp>55?'#2e6b4f':hp>28?'#8a6424':'#8a2438';
+  ctx.fillRect(gx+1,gy+1,mw/4-2,mh/2-2);}
+ ctx.fillStyle='#ff5d5d';
+ for(const c of G.crises){if(c.wx===undefined)continue;
+  ctx.beginPath();ctx.arc(mx+clamp(c.wx/WORLD_W,0,1)*mw,my+clamp(c.wy/WORLD_H,0,1)*mh,2.1,0,6.28);ctx.fill();}
+ ctx.fillStyle='#ffcf3f';ctx.beginPath();
+ ctx.arc(mx+clamp(G.catWX/WORLD_W,0,1)*mw,my+clamp(G.catWY/WORLD_H,0,1)*mh,3.2,0,6.28);ctx.fill();
+ ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=1.2;
+ ctx.strokeRect(mx+2+CAM.x*0.14,my+2,mw-4,mh-4); // 鏡頭框
 }
 function drawCitizen(p,light){
  // M12個性演出:6種個性配件/步態/反應(膽小抱枕小碎步/貪吃雞腿搖擺/愛跳舞緞帶彈跳轉圈/
  // 暴躁頭巾跺腳/愛睏睡帽慢晃/愛現墨鏡金鍊挺胸),受驚跳/被救跳/想家垂頭/回城奔跑揮手/離城回頭
- const y=citY(p),s=0.82+p.lane*0.34,now=performance.now();
+ const y=citY(p),s=0.60+(p.s||1)*0.56,now=performance.now(); // 空間重建:大小隨深度(後排約0.85x前排約1.24x)
  const per=p.persona||'foodie';
  const react=p.reactT>0?p.react:'';
  const jumpY=react==='jump'?-Math.sin((1-p.reactT/(per==='timid'?0.55:0.38))*3.14)*(per==='timid'?17:10)
@@ -1891,7 +2025,7 @@ function drawCitizen(p,light){
   ctx.fillStyle='#33244d';ctx.fillText(p.bubble,bx+tw/2,by+14.5);}
 }
 function drawCop(cop,light){
- const y=H-58-cop.lane*26,sw=Math.sin(cop.walkPh);
+ const y=cop.y,sw=Math.sin(cop.walkPh);
  shadow(cop.x,y+3,11,.32);
  ctx.save();ctx.translate(cop.x,y);ctx.scale(cop.x<W/2?1:-1,1);
  ctx.strokeStyle=shade('#2c3a66',light);ctx.lineWidth=4.8;ctx.lineCap='round';
@@ -1914,9 +2048,15 @@ function drawCop(cop,light){
 }
 function drawCrisis(c,light){
  if(weather.id==='fog')ctx.globalAlpha=clamp((c.y-30)/170,0.18,1); // 濃霧:低空才看清
- // 落地預警影
- ctx.fillStyle='rgba(255,60,60,.32)';ctx.beginPath();
- ctx.ellipse(c.x,H-70,Math.max(2,c.r*(0.5+c.y/H)),5,0,0,6.28);ctx.fill(); // M7審修:危機被甩上天/短螢幕流星雨時半徑負值會拋錯凍結整局
+ // 落地預警:落點影子隨高度放大變濃+落點圈+軌跡虛線(外審空間線索)
+ if(c.wx!==undefined&&c.type!=='plane'){const g=proj(c.wx,c.wy),near=clamp(1-(c.alt||0)/420,0,1);
+  if(c.type==='fast'||c.type==='meteor'||(c.alt||0)<190){
+   ctx.strokeStyle='rgba(255,180,90,.4)';ctx.lineWidth=1.6;ctx.setLineDash([4,5]);
+   ctx.beginPath();ctx.moveTo(c.x,c.y+c.r*0.6);ctx.lineTo(g.x,g.y);ctx.stroke();ctx.setLineDash([]);}
+  ctx.fillStyle='rgba(255,60,60,'+(0.14+near*0.34)+')';ctx.beginPath();
+  ctx.ellipse(g.x,g.y,Math.max(3,c.r*(0.45+near*0.75)),Math.max(2,3+near*3.4),0,0,6.28);ctx.fill();
+  ctx.strokeStyle='rgba(255,90,90,'+(0.35+near*0.5)+')';ctx.lineWidth=1.6;ctx.beginPath();
+  ctx.ellipse(g.x,g.y,c.r*(0.7+near*0.5),4+near*3,0,0,6.28);ctx.stroke();}
  ctx.save();ctx.translate(c.x,c.y);ctx.rotate(Math.sin(c.age*7)*0.1);
  const fl=Math.sin(performance.now()/60+c.age*9);
  if(c.type==='fire'||c.type==='split'||c.type==='cluster'){
@@ -2126,12 +2266,12 @@ function drawCrisis(c,light){
 }
 function drawProp(p,light){
  const bob=Math.sin(performance.now()/420+p.x)*2.4;
- shadow(p.x,H-70,13,.22);
+ shadow(p.x,proj(p.wx,p.wy).y+3,13,.3);
  ctx.save();ctx.translate(p.x,p.y+bob);
  ctx.strokeStyle='rgba(255,255,255,.4)';ctx.lineWidth=1.6;
  ctx.beginPath();ctx.arc(0,0,p.r+6+Math.sin(performance.now()/300)*2,0,6.28);ctx.stroke();
  ctx.strokeStyle=shade('#5c4a3c',light);ctx.lineWidth=3;ctx.lineCap='round';
- const legH=(H-72)-(p.y+bob)-17;
+ const legH=Math.max(4,proj(p.wx,p.wy).y-(p.y+bob)-17);
  ctx.beginPath();ctx.moveTo(-13,19);ctx.lineTo(-13,19+legH);
  ctx.moveTo(13,19);ctx.lineTo(13,19+legH);
  ctx.moveTo(-13,19+legH*0.5);ctx.lineTo(13,19+legH*0.5);ctx.stroke();
@@ -2163,42 +2303,30 @@ function drawProp(p,light){
  ctx.restore();
 }
 // M5 同世界密度:街燈光暈/木箱/招牌旗/地面反光/鳥(只在街道與天空,不擋判定區)
-function drawStreetDensity(groundY,dw,light,hour){
+// M5 同世界密度+空間重建:街燈沿大道/木箱/招牌旗/鳥/前景草叢(世界座標,不擋判定區)
+function drawStreetDensity(light,hour){
  const night=light<0.62;
- for(let i=0;i<=5;i++){const x=i*dw+6; // 街燈
-  ctx.strokeStyle=shade('#3a3450',light);ctx.lineWidth=3;ctx.lineCap='round';
-  ctx.beginPath();ctx.moveTo(x,groundY+8);ctx.lineTo(x,groundY-44);
-  ctx.lineTo(x+9,groundY-44);ctx.stroke();
-  if(night){const g=ctx.createRadialGradient(x+11,groundY-40,2,x+11,groundY-40,34);
-   g.addColorStop(0,'rgba(255,190,90,.5)');g.addColorStop(1,'rgba(255,190,90,0)');
-   ctx.fillStyle=g;ctx.beginPath();ctx.arc(x+11,groundY-40,34,0,6.28);ctx.fill();}
+ for(const[wx,wy]of[[300,800],[900,800],[1500,800],[2100,800],[300,1520],[900,1520],[1500,1520],[2100,1520]]){
+  const q=proj(wx,wy); // 街燈
+  ctx.strokeStyle=shade('#3a3450',light);ctx.lineWidth=3*q.s;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(q.x,q.y);ctx.lineTo(q.x,q.y-42*q.s);
+  ctx.lineTo(q.x+9*q.s,q.y-42*q.s);ctx.stroke();
+  if(night){const g=ctx.createRadialGradient(q.x+11*q.s,q.y-38*q.s,2,q.x+11*q.s,q.y-38*q.s,32*q.s);
+   g.addColorStop(0,'rgba(255,190,90,.45)');g.addColorStop(1,'rgba(255,190,90,0)');
+   ctx.fillStyle=g;ctx.beginPath();ctx.arc(q.x+11*q.s,q.y-38*q.s,32*q.s,0,6.28);ctx.fill();}
   ctx.fillStyle=night?'#ffd76b':shade('#8a94a8',light);
-  ctx.beginPath();ctx.arc(x+11,groundY-40,4.2,0,6.28);ctx.fill();}
- for(let di=0;di<5;di++){const x=di*dw; // 木箱+布旗
+  ctx.beginPath();ctx.arc(q.x+11*q.s,q.y-38*q.s,4*q.s,0,6.28);ctx.fill();}
+ for(let di=0;di<8;di++){const R=DIST_RECT[di],q=proj(R.x+70,R.y+690); // 木箱
   ctx.fillStyle=shade('#8a6a44',light);
-  ctx.fillRect(x+dw-26,groundY-13,13,13);ctx.fillRect(x+dw-22,groundY-24,10,11);
-  ctx.strokeStyle=shade('#5c4426',light);ctx.lineWidth=1.4;
-  ctx.strokeRect(x+dw-26,groundY-13,13,13);
-  ctx.beginPath();ctx.moveTo(x+dw-26,groundY-13);ctx.lineTo(x+dw-13,groundY);ctx.stroke();
-  const flagCols=['#e85d75','#f2b84d','#4db6c9'];
-  ctx.strokeStyle='rgba(30,20,40,.6)';ctx.lineWidth=1.2;ctx.beginPath();
-  ctx.moveTo(x+6,groundY-58);ctx.quadraticCurveTo(x+dw/2,groundY-48,x+dw-6,groundY-58);ctx.stroke();
-  for(let i=0;i<4;i++){const fx=x+12+i*(dw-24)/3,fy=groundY-55+Math.sin(i/3*3.14)*4;
-   ctx.fillStyle=shade(flagCols[(di+i)%3],light);
-   ctx.beginPath();ctx.moveTo(fx-5,fy);ctx.lineTo(fx+5,fy);
-   ctx.lineTo(fx,fy+9+Math.sin(performance.now()/380+di+i)*1.6);ctx.closePath();ctx.fill();}}
- // 地面反光(雨天/夜晚更亮)
- ctx.fillStyle=(weather.id==='rain'||weather.id==='storm')?'rgba(160,210,255,.22)':night?'rgba(255,190,90,.13)':'rgba(255,255,255,.07)';
- for(let i=0;i<5;i++){ctx.beginPath();
-  ctx.ellipse(i*dw+dw*0.42,H-34-(i%2)*16,dw*0.3,4.6,0,0,6.28);ctx.fill();}
- // 鳥(白天)
+  ctx.fillRect(q.x,q.y-12*q.s,13*q.s,12*q.s);ctx.fillRect(q.x+3*q.s,q.y-22*q.s,10*q.s,10*q.s);
+  ctx.strokeStyle=shade('#5c4426',light);ctx.lineWidth=1.3;
+  ctx.strokeRect(q.x,q.y-12*q.s,13*q.s,12*q.s);}
  if(light>0.6){ctx.strokeStyle='rgba(40,50,80,.65)';ctx.lineWidth=1.8;ctx.lineCap='round';
-  for(let i=0;i<3;i++){const bx=((performance.now()/46*(i+1)+i*150)%(W+80))-40,
+  for(let i=0;i<3;i++){const bx=((performance.now()/46*(i+1)+i*150)%(W+80))-40+CAM.x*0.5,
    by=58+i*26+Math.sin(performance.now()/300+i)*4,fl2=Math.sin(performance.now()/130+i*2)*3.4;
    ctx.beginPath();ctx.moveTo(bx-7,by+fl2);ctx.quadraticCurveTo(bx,by-3,bx,by);
    ctx.quadraticCurveTo(bx,by-3,bx+7,by+fl2);ctx.stroke();}}
- // 前景剪影草叢(底部兩角,不擋市民)
- ctx.fillStyle='rgba(18,12,34,.55)';
+ ctx.fillStyle='rgba(18,12,34,.5)'; // 前景剪影草叢
  for(const sx of[-6,W-30]){ctx.beginPath();ctx.moveTo(sx,H);
   for(let i=0;i<5;i++)ctx.lineTo(sx+6+i*8,H-14-((i*37)%16));
   ctx.lineTo(sx+42,H);ctx.closePath();ctx.fill();}
@@ -2208,8 +2336,8 @@ function drawCat(light){
  const mood=G.catMood&&G.catMood.t>0?G.catMood.kind:'';
  const squash=charging?1-clamp(r/132,0,1)*0.22:1+G.catPop*0.24;
  const size=92*(charging?1+clamp(r/132,0,1)*0.18:1+G.catPop*0.3);
- const x=G.catX+(mood==='hurt'?(Math.random()-.5)*5:0),y=H-6;
- shadow(x,H-4,size*0.36,.4);
+ const x=G.catX+(mood==='hurt'?(Math.random()-.5)*5:0),y=(G.catY||H-6)+8;
+ shadow(x,y-2,size*0.36,.4);
  ctx.save();ctx.translate(x,y);
  // M12蓄力歪頭:歪頭角隨蓄力加大+壓扁瞇眼感;蹭人朝市民傾;偷吃左右張望翻面
  const tilt=charging?0.17*clamp(r/132,0,1)+Math.sin(performance.now()/46)*0.03*clamp(r/90,0,1)
@@ -2234,28 +2362,28 @@ function drawCat(light){
  if(G.catPop>0.35){ctx.strokeStyle='rgba(255,255,255,'+(G.catPop*0.9)+')';
   ctx.lineWidth=3.4;ctx.lineCap='round';
   for(const s of[-1,1])for(let i=0;i<3;i++){ctx.beginPath();
-   ctx.arc(x+s*size*0.52,H-size*0.52,20+i*9,s>0?-0.9:2.2,s>0?0.5:3.6);ctx.stroke();}
+   ctx.arc(x+s*size*0.52,y-size*0.52,20+i*9,s>0?-0.9:2.2,s>0?0.5:3.6);ctx.stroke();}
   ctx.fillStyle='#ffe9a8';ctx.font='900 24px system-ui';ctx.textAlign='center';
-  ctx.fillText('喵!!',x,H-size-16);}
+  ctx.fillText('喵!!',x,y-size-16);}
  if(charging){ctx.fillStyle='rgba(255,190,80,.25)';
-  ctx.beginPath();ctx.arc(x,H-size*0.55,size*0.52+Math.sin(performance.now()/60)*4,0,6.28);ctx.fill();
+  ctx.beginPath();ctx.arc(x,y-size*0.55,size*0.52+Math.sin(performance.now()/60)*4,0,6.28);ctx.fill();
   if(r>108){ctx.fillStyle='#7bf1ff'; // 蓄滿汗滴:快撐不住了
-   ctx.beginPath();ctx.ellipse(x+size*0.42,H-size*0.86,3.4,5.4,0.4,0,6.28);ctx.fill();}}
+   ctx.beginPath();ctx.ellipse(x+size*0.42,y-size*0.86,3.4,5.4,0.4,0,6.28);ctx.fill();}}
  // M12演出符號(畫在貓旁,不改貓臉):蹭人愛心/偷吃心虛汗+魚/受傷怒筋
  if(mood==='nuzzle'){ctx.fillStyle='#ff8fab';
-  for(let i=0;i<3;i++){const hx=x+34+i*15,hy=H-size-42-Math.sin(performance.now()/220+i*2)*6; // M12審修:愛心抬高避市民頭
+  for(let i=0;i<3;i++){const hx=x+34+i*15,hy=y-size-42-Math.sin(performance.now()/220+i*2)*6; // M12審修:愛心抬高避市民頭
    ctx.beginPath();ctx.moveTo(hx,hy+5);
    ctx.bezierCurveTo(hx-7,hy-3,hx-3,hy-8,hx,hy-3);
    ctx.bezierCurveTo(hx+3,hy-8,hx+7,hy-3,hx,hy+5);ctx.fill();}}
  if(mood==='sneak'){ctx.fillStyle='#7bf1ff';
-  ctx.beginPath();ctx.ellipse(x-size*0.44,H-size*0.82,3.6,5.8,-0.4,0,6.28);ctx.fill();
-  ctx.fillStyle='#4da8c9';ctx.beginPath();ctx.ellipse(x+size*0.4,H-14,13,6.4,0.4,0,6.28);ctx.fill();
-  ctx.beginPath();ctx.moveTo(x+size*0.4+10,H-19);ctx.lineTo(x+size*0.4+19,H-25);
-  ctx.lineTo(x+size*0.4+17,H-12);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.ellipse(x-size*0.44,y-size*0.82,3.6,5.8,-0.4,0,6.28);ctx.fill();
+  ctx.fillStyle='#4da8c9';ctx.beginPath();ctx.ellipse(x+size*0.4,y-8,13,6.4,0.4,0,6.28);ctx.fill();
+  ctx.beginPath();ctx.moveTo(x+size*0.4+10,y-13);ctx.lineTo(x+size*0.4+19,y-19);
+  ctx.lineTo(x+size*0.4+17,y-6);ctx.closePath();ctx.fill();
   ctx.fillStyle='#ffe9a8';ctx.font='900 15px system-ui';ctx.textAlign='center';
-  ctx.fillText('不是我吃的',x,H-size-46);} // M12審修:抬高避市民/泡泡遮擋
+  ctx.fillText('不是我吃的',x,y-size-46);} // M12審修:抬高避市民/泡泡遮擋
  if(mood==='hurt'){ctx.strokeStyle='#ff3b30';ctx.lineWidth=3;ctx.lineCap='round';
-  const vx=x+size*0.4,vy=H-size*0.9;
+  const vx=x+size*0.4,vy=y-size*0.9;
   ctx.beginPath();ctx.moveTo(vx-6,vy-6);ctx.lineTo(vx,vy);ctx.lineTo(vx+6,vy-6);
   ctx.moveTo(vx-6,vy+6);ctx.lineTo(vx,vy);ctx.lineTo(vx+6,vy+6);ctx.stroke();}
 }
@@ -2267,59 +2395,49 @@ function draw(){
  if(G&&G.charging){const cr=chargeRadius()/132;
   ctx.translate((Math.random()-.5)*cr*3.4,(Math.random()-.5)*cr*3.4);}
  drawSky(hour,light);
- const groundY=H-72,dw=W/5;
- // 街道
- ctx.fillStyle=shade('#4a4066',light);ctx.fillRect(-24,groundY,W+48,H-groundY+24);
- ctx.fillStyle=shade('#5c5078',light);ctx.fillRect(-24,groundY,W+48,9);
- ctx.fillStyle='rgba(255,233,168,.55)';
- for(let x=6;x<W;x+=34)ctx.fillRect(x,H-26,18,3.4);
- // 港邊水面
- ctx.fillStyle=mixHex('#1d3a55','#4da8c9',light*0.7);
- ctx.fillRect(4*dw+2,H-24,dw-4,22);
- ctx.strokeStyle='rgba(255,255,255,.4)';ctx.lineWidth=1.4;ctx.beginPath();
- for(let i=0;i<3;i++){const wy=H-18+i*6;
-  ctx.moveTo(4*dw+7,wy);ctx.quadraticCurveTo(4*dw+dw/2,wy-3+Math.sin(performance.now()/500+i)*1.6,4*dw+dw-7,wy);}
- ctx.stroke();
- for(let di=0;di<5;di++){ctx.fillStyle=DISTRICT_TINT[di]; // M12街區氛圍色
-  ctx.fillRect(di*dw,groundY-6,dw,H-groundY+6);}
- for(let di=0;di<5;di++)drawBuilding(di,di*dw,dw,groundY,light,hour);
- drawStreetDensity(groundY,dw,light,hour);
- if(G&&G.projects){const prj=G.projects,now=performance.now()/1000;
-  if(prj.includes('wheel')){const cx=3.5*dw,cy=groundY-152; // M7審修:抬高避開蓋設施按鈕 // 摩天輪(夜市)
+ drawGround(light,hour); // 空間重建:8街區地面+道路網透視
+ drawStreetDensity(light,hour);
+ if(!G){ // 開局前也看得到城市(建築+地標)
+  for(const b of[...BUILDINGS].sort((a,b2)=>a.wy-b2.wy))drawBuildingW(b,light,hour);
+  ctx.restore();return;}
+ // y排序:建築/設施/道具/市民/真市民/警察/焗米同序,真遮擋
+ const drawables=[];
+ for(const b of BUILDINGS)drawables.push({wy:b.wy,f:()=>drawBuildingW(b,light,hour)});
+ for(let di=0;di<8;di++)drawables.push({wy:DIST_RECT[di].y+660,f:()=>drawFacilityW(di,light,hour)});
+ for(const p of G.props)if(p.alive)drawables.push({wy:p.wy,f:()=>drawProp(p,light)});
+ for(const p of G.citizens)if(!p.gone)drawables.push({wy:p.wy,f:()=>drawCitizen(p,light)});
+ for(const p of remoteCitizens())drawables.push({wy:p.wy,f:()=>drawCitizen(p,light)});
+ for(const cop of G.cops)drawables.push({wy:cop.wy,f:()=>drawCop(cop,light)});
+ drawables.push({wy:G.catWY,f:()=>drawCat(light)});
+ if(G.projects){const prj=G.projects,now=performance.now()/1000;
+  if(prj.includes('wheel'))drawables.push({wy:560,f:()=>{const q=proj(2100,560),cx=q.x,cy=q.y-104; // 摩天輪(夜市)
    ctx.strokeStyle=shade('#e87fb0',light);ctx.lineWidth=3;
-   ctx.beginPath();ctx.arc(cx,cy,34,0,6.28);ctx.stroke();
+   ctx.beginPath();ctx.arc(cx,cy,32,0,6.28);ctx.stroke();
    for(let i=0;i<6;i++){const a=now*0.25+i*1.047;
-    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(a)*34,cy+Math.sin(a)*34);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(a)*32,cy+Math.sin(a)*32);ctx.stroke();
     ctx.fillStyle=['#ffcf3f','#7bf1ff','#ff8fab'][i%3];
-    ctx.beginPath();ctx.arc(cx+Math.cos(a)*34,cy+Math.sin(a)*34,5,0,6.28);ctx.fill();}
+    ctx.beginPath();ctx.arc(cx+Math.cos(a)*32,cy+Math.sin(a)*32,5,0,6.28);ctx.fill();}
    ctx.strokeStyle=shade('#5c4470',light);ctx.beginPath();
-   ctx.moveTo(cx-16,groundY);ctx.lineTo(cx,cy);ctx.lineTo(cx+16,groundY);ctx.stroke();}
-  if(prj.includes('lighthouse')){const cx=4.38*dw; // M7審修:左移避開蓋設施按鈕(舊版整座被擋) // 燈塔(港邊)
-   ctx.fillStyle=shade('#f2f2f2',light);ctx.fillRect(cx-8,groundY-92,16,92);
-   ctx.fillStyle=shade('#d6543c',light);ctx.fillRect(cx-8,groundY-72,16,14);ctx.fillRect(cx-8,groundY-44,16,14);
-   const beam=Math.sin(now*0.9)>0;
-   if(light<0.75||beam){ctx.fillStyle='rgba(255,233,168,.35)';ctx.beginPath();
-    ctx.moveTo(cx,groundY-96);ctx.lineTo(cx-86,groundY-118+Math.sin(now)*10);
-    ctx.lineTo(cx-86,groundY-78+Math.sin(now)*10);ctx.closePath();ctx.fill();}
-   ctx.fillStyle='#ffe9a8';ctx.beginPath();ctx.arc(cx,groundY-96,6,0,6.28);ctx.fill();}
-  if(prj.includes('statue')){const cx=1.5*dw; // 焗米雕像(金庫)
-   ctx.fillStyle=shade('#8a94a8',light);ctx.fillRect(cx-14,groundY-16,28,16);
-   ctx.beginPath();ctx.ellipse(cx,groundY-34,15,17,0,0,6.28);ctx.fill();
-   ctx.beginPath();ctx.moveTo(cx-13,groundY-46);ctx.lineTo(cx-16,groundY-62);ctx.lineTo(cx-4,groundY-52);ctx.closePath();ctx.fill();
-   ctx.beginPath();ctx.moveTo(cx+13,groundY-46);ctx.lineTo(cx+16,groundY-62);ctx.lineTo(cx+4,groundY-52);ctx.closePath();ctx.fill();
-   ctx.fillStyle='#ffcf3f';ctx.beginPath();ctx.arc(cx-5,groundY-38,2.4,0,6.28);ctx.arc(cx+5,groundY-38,2.4,0,6.28);ctx.fill();}}
- if(!G){ctx.restore();return;}
- for(const p of G.props)if(p.alive)drawProp(p,light);
- drawCat(light);
- // 市民依 lane 由遠到近(畫在貓前面,名字泡泡不被擋)
- const sorted=[...G.citizens].filter(p=>!p.gone).sort((a,b)=>a.lane-b.lane);
- for(const p of sorted)drawCitizen(p,light);
- for(const p of remoteCitizens())drawCitizen(p,light);
- for(const cop of G.cops)drawCop(cop,light);
- drawDistrictBars(groundY,dw); // M12血條不被市民遮
+   ctx.moveTo(cx-15,q.y);ctx.lineTo(cx,cy);ctx.lineTo(cx+15,q.y);ctx.stroke();}});
+  if(prj.includes('lighthouse'))drawables.push({wy:1420,f:()=>{const q=proj(180,1420),cx=q.x,gy=q.y; // 燈塔(港邊)
+   ctx.fillStyle=shade('#f2f2f2',light);ctx.fillRect(cx-7,gy-84,14,84);
+   ctx.fillStyle=shade('#d6543c',light);ctx.fillRect(cx-7,gy-66,14,13);ctx.fillRect(cx-7,gy-40,14,13);
+   if(light<0.75){ctx.fillStyle='rgba(255,233,168,.32)';ctx.beginPath();
+    ctx.moveTo(cx,gy-88);ctx.lineTo(cx+82,gy-108+Math.sin(now)*9);
+    ctx.lineTo(cx+82,gy-70+Math.sin(now)*9);ctx.closePath();ctx.fill();}
+   ctx.fillStyle='#ffe9a8';ctx.beginPath();ctx.arc(cx,gy-88,5.6,0,6.28);ctx.fill();}});
+  if(prj.includes('statue'))drawables.push({wy:700,f:()=>{const q=proj(900,700),cx=q.x,gy=q.y; // 焗米雕像(金庫前廣場)
+   ctx.fillStyle=shade('#8a94a8',light);ctx.fillRect(cx-13,gy-14,26,14);
+   ctx.beginPath();ctx.ellipse(cx,gy-30,14,16,0,0,6.28);ctx.fill();
+   ctx.beginPath();ctx.moveTo(cx-12,gy-42);ctx.lineTo(cx-15,gy-57);ctx.lineTo(cx-4,gy-48);ctx.closePath();ctx.fill();
+   ctx.beginPath();ctx.moveTo(cx+12,gy-42);ctx.lineTo(cx+15,gy-57);ctx.lineTo(cx+4,gy-48);ctx.closePath();ctx.fill();
+   ctx.fillStyle='#ffcf3f';ctx.beginPath();ctx.arc(cx-4.6,gy-34,2.2,0,6.28);ctx.arc(cx+4.6,gy-34,2.2,0,6.28);ctx.fill();}});}
+ drawables.sort((a,b)=>a.wy-b.wy).forEach(d=>d.f());
+ drawDistrictLabels(light);
+ drawMinimap();
  for(const c of G.crises)drawCrisis(c,light);
  if(G.boss&&!G.boss.dead){const b=G.boss;
-  shadow(b.x,H-70,40,.3);
+  {const g=proj(b.wx,b.wy);shadow(g.x,g.y,40,.34);}
   ctx.save();ctx.translate(b.x,b.y);ctx.rotate(Math.sin(G.t*2)*0.05);
   ctx.fillStyle=shade('#8a6d2a',light);rr(-38,-34,76,68,10);ctx.fill();
   ctx.fillStyle=shade('#c9a24d',light);rr(-31,-27,62,54,8);ctx.fill();
@@ -2336,7 +2454,7 @@ function draw(){
   ctx.fillStyle='rgba(16,10,30,.78)';rr(b.x-52,b.y-b.r-24,104,17,8);ctx.fill();
   ctx.fillStyle=crit?'#ffcf3f':'#fff';ctx.font='bold 12px system-ui';ctx.textAlign='center';
   ctx.fillText('金庫核心 HP '+Math.ceil(b.hp)+(crit?' 現在炸!':''),b.x,b.y-b.r-11.5);} // M11審修:護盾0.3傷讓HP變9.3999長尾
- if(G.boss2&&!G.boss2.dead){const b=G.boss2;shadow(b.x,H-70,32,.3);
+ if(G.boss2&&!G.boss2.dead){const b=G.boss2,g2=proj(b.wx,b.wy);shadow(g2.x,g2.y,32,.34);
   ctx.save();ctx.translate(b.x,b.y);ctx.rotate(Math.sin(G.t*2.4)*0.08);
   ctx.fillStyle=shade('#2f5c66',light);rr(-28,-25,56,50,9);ctx.fill();
   ctx.fillStyle=shade('#4d8a96',light);rr(-22,-19,44,38,7);ctx.fill();
@@ -2360,8 +2478,14 @@ function draw(){
   ctx.beginPath();ctx.arc(ch.x,ch.y,r,0,6.28);ctx.stroke();ctx.setLineDash([]);
   ctx.fillStyle='rgba(255,180,60,.15)';ctx.beginPath();ctx.arc(ch.x,ch.y,r,0,6.28);ctx.fill();
   let danger=0,kills=0;
-  for(const p of G.citizens)if(!p.gone&&Math.hypot(p.x-ch.x,citY(p)-ch.y)<r*0.82)danger++;
-  for(const c of G.crises)if(Math.hypot(c.x-ch.x,c.y-ch.y)<r+c.r)kills++;
+  for(const p of G.citizens)if(!p.gone&&Math.hypot(p.x-ch.x,citY(p)-ch.y)<r*0.62)danger++;
+  for(const c of G.crises){const occ=occludedByBuilding(ch.x,ch.y,c);
+   if(Math.hypot(c.x-ch.x,c.y-ch.y)<(occ?r*0.7:r)+c.r)kills++;
+   else if(occ&&Math.hypot(c.x-ch.x,c.y-ch.y)<r+c.r){ // 外審:遮擋紅虛線預告,不冤枉
+    ctx.strokeStyle='rgba(255,59,48,.9)';ctx.lineWidth=2;ctx.setLineDash([4,4]);
+    ctx.beginPath();ctx.moveTo(ch.x,ch.y);ctx.lineTo(c.x,c.y);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle='#ff3b30';ctx.font='900 11px system-ui';ctx.textAlign='center';
+    ctx.fillText('擋',c.x,c.y-c.r-8);}}
   ctx.font='bold 15px system-ui';ctx.textAlign='center';
   const label=danger?'會炸到 '+danger+' 位市民!':'可清 '+kills+' 個';
   const tw=ctx.measureText(label).width+18;
@@ -2407,11 +2531,11 @@ function draw(){
   ctx.font='bold 12px system-ui';
   ctx.fillText(p.name+':'+(G.storyScene.line||STORIES[p.name]||'').slice(0,19)+'…',W/2,H-138);}
  if(G.revenge&&G.revenge.state==='charge'){ // 記仇高亮:市場紅圈脈衝+箭頭
-  const mx=2*(W/5)+W/10,pu=1+Math.sin(performance.now()/150)*0.08;
+  const mq=proj(1500,560),mx=mq.x,pu=1+Math.sin(performance.now()/150)*0.08;
   ctx.strokeStyle='rgba(255,59,48,.95)';ctx.lineWidth=4;
-  ctx.beginPath();ctx.ellipse(mx,H-118,(W/10+8)*pu,74*pu,0,0,6.28);ctx.stroke();
+  ctx.beginPath();ctx.ellipse(mx,mq.y-46,52*pu,62*pu,0,0,6.28);ctx.stroke();
   ctx.fillStyle='#ff3b30';ctx.beginPath();
-  ctx.moveTo(mx-11,H-216);ctx.lineTo(mx+11,H-216);ctx.lineTo(mx,H-196);ctx.closePath();ctx.fill();}
+  ctx.moveTo(mx-11,mq.y-142);ctx.lineTo(mx+11,mq.y-142);ctx.lineTo(mx,mq.y-122);ctx.closePath();ctx.fill();}
  if(G.banner){ctx.globalAlpha=clamp(G.banner.t,0,1);
   ctx.fillStyle='rgba(138,36,56,.94)';rr(16,8,W-32,34,12);ctx.fill();
   ctx.strokeStyle='#ffcf3f';ctx.lineWidth=2;ctx.stroke();
@@ -2483,8 +2607,9 @@ function doSwipe(x1,y1,x2,y2){
    if(G.sessionN<5){c.vx+=ux*110;c.vy*=-0.45;continue;} // 第3-4局甩尾只有推
    if(c.type==='wall'&&!c.cracked){c.cracked=true;c.hp=1;G.stats.cracked++;G.score+=8;
     c.vx+=ux*80;c.vy=Math.min(c.vy,20);float(c.x,c.y-30,'敲裂護殼!殼片蓄力爆收!','#9dffb0',14);
-    if(!c.sharded){c.sharded=true;for(let i=0;i<2;i++)G.crises.push({x:clamp(c.x+(i?46:-46),24,W-24),y:c.y-8, // M11護殼裂噴殼片+M12落速38/判定r18(外審:給真人反應時間+容錯)
-     type:'shard',vy:38,vx:(i?1:-1)*26,hp:1,r:18,age:0,dead:false,baseVy:38});}
+    if(!c.sharded){c.sharded=true;for(let i=0;i<2;i++){const nc={wx:clamp(c.wx+(i?285:-285),70,WORLD_W-70),wy:c.wy,
+     alt:(c.alt||140)+8,x:0,y:0,type:'shard',vy:38,vx:(i?1:-1)*26,hp:1,r:18,age:0,dead:false,baseVy:38};
+     G.crises.push(syncEnt(nc));}} // M11護殼裂噴殼片+M12落速38/判定r18
     continue;} // M9護殼只能甩尾敲
    if(c.type==='armor'&&armorHot(c)){c.vx+=ux*90;c.vy=Math.min(c.vy,22);float(c.x,c.y-28,'甲過熱!改用爆','#ff7b3f',12);continue;} // M10過熱甩不動
    if(c.type==='armor'&&!c.cracked){c.cracked=true;c.hp=1;G.stats.cracked++;G.score+=8;
@@ -2567,9 +2692,10 @@ function start(){SESSION.n++;SESSION.ts=Date.now();store.set('city_session',SESS
  G=applySkills(newGame());G.quests=makeQuests(G.citizens);paused=false;
  // M5 前10秒鉤子:開場即危機群聚+油桶,第一爆就完美連鎖,教學靠做
  const cx=W/2,cy=H*0.3;
- [[-44,-16],[0,8],[44,-16]].forEach(o=>G.crises.push({x:cx+o[0],y:cy+o[1],type:'fire',
-  vy:24,vx:0,hp:1,r:17,age:0,dead:false}));
- if(G.props[0]){G.props[0].x=cx+86;G.props[0].y=cy+6;G.props[0].alive=true;}
+ [[-270,-16],[0,8],[270,-16]].forEach(o=>{const c={wx:1200+o[0],wy:520,alt:proj(1200,520).y-cy-o[1],
+   x:0,y:0,type:'fire',vy:24,vx:0,hp:1,r:17,age:0,dead:false};
+  G.crises.push(syncEnt(c));});
+ if(G.props[0]){G.props[0].wx=1740;G.props[0].wy=560;G.props[0].di=2;G.props[0].alive=true;syncEnt(G.props[0]);}
  G.tutorial={x:cx,y:cy};G.spawnT=2.6;G.catPop=1.2;
  const shouter=G.citizens[Math.floor(Math.random()*G.citizens.length)];
  bubble(shouter,'市長!失火啦!快炸!');
@@ -2697,12 +2823,12 @@ const m4Key=()=>localStorage.getItem('city_m4_key')||'';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dash=v=>v==null||v===''?'—':v;
 function hashStr(s){let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;return h;}
-const DISTRICT_ALIAS={residential:0,home:0,housing:0,vault:1,market:2,nightmarket:3,night_market:3,arena:1,station:0,nest:0,harbor:4,port:4,
- '住宅區':0,'金庫':1,'市場':2,'夜市':3,'港邊':4,'擂台':3};
+const DISTRICT_ALIAS={residential:0,home:0,housing:0,vault:1,market:2,nightmarket:3,night_market:3,arena:1,station:5,nest:7,park:6,harbor:4,port:4,
+ '住宅區':0,'金庫':1,'市場':2,'夜市':3,'港邊':4,'車站':5,'公園':6,'焗米窩':7,'擂台':3};
 function districtIdx(d,name){
- if(typeof d==='number'&&d>=0&&d<5)return d;
+ if(typeof d==='number'&&d>=0&&d<8)return d;
  if(d!=null&&DISTRICT_ALIAS[String(d).toLowerCase()]!=null)return DISTRICT_ALIAS[String(d).toLowerCase()];
- return hashStr(name)%5;}
+ return hashStr(name)%8;}
 const REMOTE_CLOTH={agent:['#1f7a8c','#2e6bd6','#6b4dd6','#1f9e8a'],human:['#e8873c','#d6547a','#e8b83c','#c94d4d']};
 const REMOTE_HAIR=['bun','long','spiky','cap','bald'];
 function remoteCitizens(){
@@ -2711,11 +2837,12 @@ function remoteCitizens(){
  return list.slice(0,30).map(c=>{
   const name=String(c.name||'無名市民'),kind=c.kind==='agent'?'agent':'human';
   const di=districtIdx(c.district,name),slot=perDist[di]=(perDist[di]||0)+1;
-  const h=hashStr(name),dw=W/5;
-  const baseX=di*dw+dw/2+((slot%3)-1)*dw*0.26+((h%17)-8);
-  return{name,kind,remote:true,cans:c.cans??null,
-   x:clamp(baseX+Math.sin(performance.now()/1400+h)*7,16,W-16),
-   lane:0.58+((h>>3)%38)/100,dir:Math.sin(performance.now()/1400+h)>0?1:-1,
+  const h=hashStr(name),R=DIST_RECT[di];
+  const wx=R.x+300+((slot%3)-1)*150+((h%17)-8)*4+Math.sin(performance.now()/1400+h)*44;
+  const wy=R.y+560+((h>>3)%160);
+  const q=proj(wx,wy);
+  return{name,kind,remote:true,cans:c.cans??null,wx,wy,x:q.x,y:q.y,s:q.s,
+   lane:0.58,dir:Math.sin(performance.now()/1400+h)>0?1:-1,
    walkPh:performance.now()/180+h,moving:true,state:'work',mood:0,heart:0,
    hurt:0,injured:0,gone:false,leaving:false,bubble:'',bubbleT:0,
    cloth:REMOTE_CLOTH[kind][h%4],hair:REMOTE_HAIR[h%5],skin:'#f2c49b'};});
@@ -2879,7 +3006,7 @@ if(QS.has('auto')){ // QA 截圖用:自動開局並蓄力一發
    G.prosperity=[5,4,3,5,2];G.caps=750;
    for(let i=0;i<6;i++)G.crises.push({x:60+i*52,y:150+(i%2)*46,type:'fire',vy:0,vx:0,hp:1,r:17,age:1,dead:false});
    doSwipe(30,190,W-30,150);}
-  if(QS.get('ui')==='carry'){G.districtHp=[35,100,42,100,88];
+  if(QS.get('ui')==='carry'){G.districtHp=[35,100,42,100,88,100,64,100];
    G.repairing=[true,false,true,false,false];G.prosperity=[0,2,0,3,1];}
   if(QS.get('ui')==='endgrudge'){const p=G.citizens.find(c=>c.name==='老王');
    p.hurt=3;p.heart=-2;G.score=1500;G.t=G.duration;endGame();}

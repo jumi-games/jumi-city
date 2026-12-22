@@ -2126,7 +2126,7 @@ document.getElementById('citAccept').onclick = () => {
 
 /* ---- first-person Jumi eyes ---- */
 const fp = { active: false, yaw: 0, pitch: 0.02, roll: 0,
-  pos: new THREE.Vector3(cellX(21.5), 1.2, cellZ(21.5) + 24),
+  pos: new THREE.Vector3(cellX(21.5), 0.99, cellZ(21.5) + 24),
   walkTarget: null, walkHold: false, walkPhase: 0, moving: false };
 function toggleFP(force) {
   fp.active = force !== undefined ? !!force : !fp.active;
@@ -2136,7 +2136,7 @@ function toggleFP(force) {
   if (fp.active) {
     if (player.vehicle) exitVehicle();
     setMode('player');
-    fp.pos.set(player.x, 1.2, player.z);
+    fp.pos.set(player.x, 0.99, player.z);
     fp.yaw = Math.atan2(-Math.sin(player.heading), -Math.cos(player.heading));
     fp.pitch = 0.02; fp.walkTarget = null;
     toast('🐱 焗米眼睛：🕹️走 · 拖曳環視 · 💥按住朝視線炸');
@@ -2178,17 +2178,17 @@ function updateFP(dt) {
     const dx = fp.walkTarget.x - player.x, dz = fp.walkTarget.z - player.z;
     if (Math.hypot(dx, dz) < 2.2) fp.walkTarget = null;
     else {
-      const d = Math.hypot(dx, dz), sp = 15 * dt;
-      moveSolid(player, dx / d * sp, dz / d * sp, 1.5);
+      const d = Math.hypot(dx, dz), sp = 6 * dt;
+      moveSolid(player, dx / d * sp, dz / d * sp, 0.55);
       player.heading = Math.atan2(dx, dz);
-      fp.pos.set(player.x, 1.2, player.z);
+      fp.pos.set(player.x, 0.99, player.z);
     }
   }
   fp.moving = player.moving || !!fp.walkTarget;
-  if (fp.moving) fp.walkPhase += dt * (player.running ? 12 : 9);
-  const bob = fp.moving ? Math.abs(Math.sin(fp.walkPhase)) * 0.16 : Math.sin(perfNow() * 1.6) * 0.03;
+  if (fp.moving) fp.walkPhase += dt * (player.running ? 20 : 10.5);
+  const bob = fp.moving ? Math.abs(Math.sin(fp.walkPhase)) * 0.05 : Math.sin(perfNow() * 1.6) * 0.03;
   fp.roll = 0.032 + (fp.moving ? Math.sin(fp.walkPhase) * 0.038 : Math.sin(perfNow() * 0.7) * 0.012);
-  camera.position.set(fp.pos.x, 1.2 + bob, fp.pos.z);
+  camera.position.set(fp.pos.x, 0.99 + bob, fp.pos.z);
   camera.rotation.order = 'YXZ';
   camera.rotation.set(fp.pitch, fp.yaw, fp.roll);
   const stepL = fp.moving ? Math.max(0, Math.sin(fp.walkPhase)) : 0;
@@ -2205,7 +2205,7 @@ function startGame() {
   document.body.classList.add('started');
   document.getElementById('postcard').style.display = 'none';
   setMode('player'); // GTA third-person is the default main view
-  player.camYaw = Math.PI; player.camPitch = 0.42;
+  player.camYaw = Math.PI; player.camPitch = 0.34;
   game.spawnT = 2.2;
   toast('📣 ' + named[quests[0].giver].name + '在喊你 ❗');
   updateQuestHUD(); updateEconHUD(); updateHUD();
@@ -2242,7 +2242,7 @@ function resetShift() {
   if (fp.active) toggleFP(false);
   setMode('player');
   player.x = cellX(21.5) + 18; player.z = cellZ(21.5) + 18;
-  player.heading = -0.785; player.camYaw = Math.PI; player.camPitch = 0.42;
+  player.heading = -0.785; player.camYaw = Math.PI; player.camPitch = 0.34;
   document.getElementById('settle').style.display = 'none';
   document.getElementById('over').style.display = 'none';
   document.getElementById('postcard').style.display = 'none';
@@ -2256,7 +2256,7 @@ updateEconHUD(); updateQuestHUD();
    joystick walk/run, drag camera, interact, drive truck/bike ======= */
 const player = { mode: 'player', x: cellX(21.5), z: cellZ(21.5) + 34,
   heading: 0, speed: 0, moving: false, running: false,
-  camYaw: Math.PI, camPitch: 0.42, walkPhase: 0, vehicle: null, camDistCur: 17 };
+  camYaw: Math.PI, camPitch: 0.34, walkPhase: 0, vehicle: null, camDistCur: 9.5 };
 const joystick = { active: false, x: 0, y: 0, mag: 0, running: false, pointerId: null };
 const vehicle = { current: null, kind: null, speed: 0 }; // QA-facing summary
 
@@ -2334,14 +2334,14 @@ const catParts = {};
     tailParent.add(seg); catParts.tail.push(seg);
     tailParent = seg; tx = 0; ty = 0.5; tz = -0.3;
   }
-  catGroup.scale.setScalar(1.52); // 大焗米:手機上要一眼認出是貓不是屁股
+  catGroup.scale.setScalar(0.42); // 合理比例:耳尖約1.6,市民2.2+、低樓5+,大貓但走得進巷子;可見度靠鏡頭拉近
   catGroup.position.set(player.x, 0, player.z);
   catGroup.rotation.y = player.heading;
   scene.add(catGroup);
 }
 const catRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffb02e,
   transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
-catRing.rotation.x = -Math.PI / 2; catRing.position.y = 0.55; catRing.scale.setScalar(3.4);
+catRing.rotation.x = -Math.PI / 2; catRing.position.y = 0.12; catRing.scale.setScalar(1.25);
 scene.add(catRing);
 
 /* bikes parked around the city (rideable) */
@@ -2545,7 +2545,7 @@ function updatePlayer(dt, t) {
     }
     catGroup.visible = !isTruck; // on the bike you see Jumi; in the truck cab, hidden
     if (!isTruck) {
-      catGroup.position.set(v.x, 1.55, v.z);
+      catGroup.position.set(v.x, 1.8, v.z);
       catGroup.rotation.y = v.heading;
       catParts.legs.forEach((leg, i) =>
         leg.rotation.x = Math.sin(t * 11 + (i % 2) * Math.PI) * 0.55);
@@ -2567,53 +2567,53 @@ function updatePlayer(dt, t) {
     player.running = joystick.running || keys.has('shift');
     if (player.moving) {
       mx /= Math.max(mag, 1); mz /= Math.max(mag, 1);
-      const speed = (player.running ? 23 : 11.5) * clamp(mag, 0.35, 1);
+      const speed = (player.running ? 10.5 : 5.5) * clamp(mag, 0.35, 1);
       player.speed = speed;
-      moveSolid(player, mx * speed * dt, mz * speed * dt, 1.5);
+      moveSolid(player, mx * speed * dt, mz * speed * dt, 0.55);
       player.heading = angleLerp(player.heading, Math.atan2(mx, mz), 1 - Math.pow(0.0001, dt));
-      player.walkPhase += dt * (player.running ? 13 : 9);
+      player.walkPhase += dt * speed * 1.9; // 步頻跟速度綁:腳不滑步
     } else player.speed = 0;
     catGroup.visible = !fp.active;
-    const bob = player.moving ? Math.abs(Math.sin(player.walkPhase)) * 0.22
-                              : Math.sin(t * 1.8) * 0.04;
+    const bob = player.moving ? Math.abs(Math.sin(player.walkPhase)) * 0.07
+                              : Math.sin(t * 1.8) * 0.015;
     catGroup.position.set(player.x, bob, player.z);
     catGroup.rotation.y = player.heading;
     catParts.legs.forEach((leg, i) => {
       const phase = (i === 0 || i === 3) ? 0 : Math.PI; // diagonal gait
       leg.rotation.x = player.moving
-        ? Math.sin(player.walkPhase + phase) * (player.running ? 0.85 : 0.55) : 0;
+        ? Math.sin(player.walkPhase + phase) * (player.running ? 0.75 : 0.5) : 0;
     });
     catParts.head.rotation.z = 0.17 + Math.sin(t * 1.3) * 0.05
       + (player.moving ? Math.sin(player.walkPhase) * 0.04 : 0);
     catParts.tail.forEach((seg, i) =>
       seg.rotation.z = Math.sin(t * 2.6 - i * 0.7) * 0.28);
-    if (fp.active) { fp.pos.set(player.x, 1.2, player.z); }
+    if (fp.active) { fp.pos.set(player.x, 0.99, player.z); }
   } else {
     catGroup.visible = !fp.active && !player.vehicle;
-    catGroup.position.set(player.x, Math.sin(t * 1.8) * 0.04, player.z);
+    catGroup.position.set(player.x, Math.sin(t * 1.8) * 0.015, player.z);
     catGroup.rotation.y = player.heading;
     catParts.tail.forEach((seg, i) => seg.rotation.z = Math.sin(t * 2.6 - i * 0.7) * 0.28);
   }
   // third-person follow camera (default main view after start)
   catRing.visible = game.started && !fp.active && !player.vehicle;
   catRing.position.x = player.x; catRing.position.z = player.z;
-  catRing.scale.setScalar(3.4 * (1 + Math.sin(t * 4) * 0.08));
+  catRing.scale.setScalar(1.25 * (1 + Math.sin(t * 4) * 0.08));
   if (game.started && player.mode === 'player' && !fp.active) {
-    const want = player.vehicle ? (player.vehicle.delivery ? 36 : 25) : 17;
+    const want = player.vehicle ? (player.vehicle.delivery ? 36 : 25) : 9.5;
     const cp = Math.cos(player.camPitch), sp = Math.sin(player.camPitch);
     const dirX = Math.sin(player.camYaw) * cp, dirY = sp, dirZ = Math.cos(player.camYaw) * cp;
     // 鏡頭防遮擋:射線撞建築/地標就拉到牆前,焗米永遠不被擋住
-    const tHit = camRayT(player.x, 3.6, player.z, dirX * want, dirY * want, dirZ * want);
-    const clear = Math.max(6.5, want * tHit - 1.2);
+    const tHit = camRayT(player.x, 1.1, player.z, dirX * want, dirY * want, dirZ * want);
+    const clear = Math.max(4, want * tHit - 1.2);
     const target = Math.min(want, clear);
     // 拉近要快(防穿牆),推遠要慢(防抖)
     if (target < player.camDistCur - 1.5) player.camDistCur = target;
     else player.camDistCur += clamp(target - player.camDistCur,
       -dt * 60, dt * 14);
     const dist = player.camDistCur;
-    camera.position.set(player.x + dirX * dist, 3.2 + dirY * dist,
+    camera.position.set(player.x + dirX * dist, 1.05 + dirY * dist,
                         player.z + dirZ * dist);
-    camera.lookAt(player.x, 3.1, player.z);
+    camera.lookAt(player.x, 0.95, player.z);
     updateFoliageFade(camera.position.x, camera.position.y, camera.position.z,
                       player.x, player.z, Math.max(dt, 0.001));
   }
@@ -2841,7 +2841,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
   resetShift, settleShift, handleTap, tapTargetAt,
   deliveryTrucks: trucks.filter(a => a.delivery),
   player, vehicle, joystick, bikes, setMode, enterVehicle, exitVehicle,
-  scanInteract, facingBlastPoint, catGroup, hitsSolid, moveSolid, camRayT, colliders,
+  scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, camRayT, colliders,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
     trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,

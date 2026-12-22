@@ -1,0 +1,1526 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>焗米貓城 3D 超級大城市</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0b1026;
+    font-family:"PingFang TC","Microsoft JhengHei",system-ui,sans-serif;color:#fff7e8;
+    -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;}
+  #app{position:fixed;inset:0;}
+  canvas{display:block;touch-action:none;}
+  .hud{position:fixed;z-index:3;pointer-events:none;text-shadow:0 1px 6px rgba(0,0,0,.75);}
+  .pill{background:rgba(10,14,34,.62);border:1px solid rgba(255,255,255,.20);
+    border-radius:14px;backdrop-filter:blur(5px);padding:8px 11px;}
+  #title{top:10px;left:10px;max-width:min(78vw,430px);}
+  #title h1{margin:0;font-size:20px;letter-spacing:.05em;font-weight:900;line-height:1.15;}
+  #title p{margin:3px 0 0;font-size:12px;line-height:1.45;color:#ffe9c4;}
+  #clock{font-weight:800;color:#ffd98a;}
+  #chips{top:86px;left:10px;right:10px;display:flex;gap:5px;overflow-x:auto;
+    pointer-events:auto;padding-bottom:2px;scrollbar-width:none;}
+  #chips::-webkit-scrollbar{display:none;}
+  .chip{flex:0 0 auto;font-size:12px;font-weight:700;padding:5px 10px;border-radius:999px;
+    background:rgba(10,14,34,.62);border:1px solid rgba(255,255,255,.25);color:#fff7e8;cursor:pointer;}
+  .chip:active{transform:scale(.96);}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:-1px;}
+  #score{top:10px;right:10px;text-align:right;font-size:13px;line-height:1.55;font-weight:800;}
+  #score .big{font-size:21px;color:#ffd98a;}
+  #hint{left:50%;transform:translateX(-50%);bottom:10px;font-size:12px;font-weight:700;
+    text-align:center;white-space:nowrap;max-width:96vw;overflow:hidden;text-overflow:ellipsis;}
+  #toast{top:132px;left:50%;transform:translateX(-50%);font-size:15px;font-weight:900;
+    color:#ffe1d6;background:rgba(120,20,10,.72);border:1px solid rgba(255,180,150,.55);
+    border-radius:999px;padding:6px 14px;opacity:0;transition:opacity .25s;white-space:nowrap;}
+  #charge{left:50%;transform:translateX(-50%);bottom:52px;width:min(62vw,300px);opacity:0;transition:opacity .12s;}
+  #charge .lab{text-align:center;font-size:12px;font-weight:900;margin-bottom:4px;}
+  #chargeBar{height:12px;border-radius:999px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.4);overflow:hidden;}
+  #chargeFill{height:100%;width:0%;background:linear-gradient(90deg,#57e6a9,#ffd23e,#ff5a3c);border-radius:999px;}
+  #mini{right:10px;bottom:46px;pointer-events:auto;}
+  #mini canvas{border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(8,12,28,.7);}
+  #fps{right:10px;bottom:158px;font:11px ui-monospace,Menlo,monospace;color:#cfe0ff;text-align:right;}
+  #arrow{position:fixed;z-index:4;width:34px;height:34px;margin:-17px 0 0 -17px;display:none;
+    align-items:center;justify-content:center;font-size:20px;pointer-events:none;
+    filter:drop-shadow(0 2px 5px rgba(0,0,0,.8));}
+  #over{inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;
+    background:rgba(5,8,20,.55);z-index:6;}
+  #over .card{text-align:center;padding:26px 30px;}
+  #over h2{margin:0 0 6px;font-size:26px;}
+  #over p{margin:4px 0 14px;color:#ffe9c4;}
+  #again{font-size:16px;font-weight:900;padding:10px 26px;border:0;border-radius:999px;
+    background:#ff9f2e;color:#2a1503;cursor:pointer;}
+  @media (max-width:480px){
+    #title h1{font-size:17px;} #title p{font-size:11px;}
+    #chips{top:78px;} #toast{top:118px;font-size:13px;}
+    #score{font-size:11.5px;} #score .big{font-size:17px;}
+    #hint{font-size:11px;bottom:8px;} #mini{bottom:40px;}
+  }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./three.module.min.js" } }
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div class="hud pill" id="title">
+  <h1>🐱 焗米貓城 3D</h1>
+  <p><span id="clock">台北 --:--</span> · 44×44 街區 · 8 大區<br>危機從天上掉下來，別讓它落地！</p>
+</div>
+<div class="hud" id="chips"></div>
+<div class="hud pill" id="score">
+  <div>分數 <span class="big" id="scoreNum">0</span></div>
+  <div id="hearts">❤️❤️❤️❤️❤️</div>
+  <div id="combo">連擊 ×0</div>
+</div>
+<div class="hud" id="toast"></div>
+<div class="hud" id="charge"><div class="lab">蓄力中…放開引爆！</div>
+  <div id="chargeBar"><div id="chargeFill"></div></div></div>
+<div class="hud pill" id="hint">拖曳環繞 · 雙指縮放/平移 · 按住蓄力、放開引爆（別炸到市民！）</div>
+<div class="hud" id="mini"><canvas id="miniCv" width="104" height="104"></canvas></div>
+<div class="hud" id="fps">…</div>
+<div id="arrow">⚠️</div>
+<div class="hud" id="over"><div class="card pill">
+  <h2>😿 貓城被砸爛了</h2><p id="overText"></p>
+  <button id="again">再守一次</button>
+</div></div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// three r160 vendored locally (no CDN). Hand-rolled orbit/pan/pinch,
+// procedural window shader, everything instanced where it counts.
+
+/* ================= rng (stable city layout) ================= */
+let seed = 20261222;
+const rand = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+  let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const rr = (a, b) => a + rand() * (b - a);
+const pick = arr => arr[Math.floor(rand() * arr.length)];
+const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
+
+/* ================= renderer / scene / camera ================= */
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+let pixelCap = 1.5; // fill-rate cap for phones; adaptive quality may lower it
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelCap));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1026);
+scene.fog = new THREE.Fog(0x0b1026, 420, 1250);
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 2400);
+
+const hemi = new THREE.HemisphereLight(0x8fb4ff, 0x3a2a1a, 0.9);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff2d8, 2.4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 1.2;
+scene.add(sun, sun.target);
+// a few warm point lights at hero spots (physical units: candela, decay 2)
+const warmLights = [];
+function warmLight(x, y, z, intensity, distance) {
+  const l = new THREE.PointLight(0xffa04d, intensity, distance, 2);
+  l.position.set(x, y, z); scene.add(l); warmLights.push(l); return l;
+}
+
+/* ================= shared helpers ================= */
+const std = (color, rough = 0.92, metal = 0) =>
+  new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+const glowMat = new THREE.MeshBasicMaterial({ toneMapped: false }); // instance color = glow
+const dummy = new THREE.Object3D(), tmpColor = new THREE.Color();
+
+function instanced(geo, mat, items, { shadow = false, receive = false } = {}) {
+  const mesh = new THREE.InstancedMesh(geo, mat, Math.max(items.length, 1));
+  items.forEach((it, i) => {
+    dummy.position.set(it.x, it.y, it.z);
+    dummy.rotation.set(it.rx || 0, it.ry || 0, it.rz || 0);
+    dummy.scale.set(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    if (it.c !== undefined) mesh.setColorAt(i, tmpColor.set(it.c));
+  });
+  mesh.count = items.length;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.castShadow = shadow; mesh.receiveShadow = receive;
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  return mesh;
+}
+const BOX = new THREE.BoxGeometry(1, 1, 1);
+
+/* ================= city grid & districts =================
+   44×44 blocks, pitch 14 → city is 616×616 units. i: west→east,
+   j: north→south. East strip is harbour + water.               */
+const N = 44, P = 14, HALF = N * P / 2; // 308
+const cellX = i => (i - (N - 1) / 2) * P;
+const cellZ = j => (j - (N - 1) / 2) * P;
+const roadCoord = k => (k - N / 2) * P; // road lines between blocks, k=0..44
+
+const DIST = {
+  home:    { name: '住宅區', sub: '晾衣巷',   chip: '#8d7fd6', pad: 0x2a2c4a,
+             pal: [0x8d84c8, 0x7286c4, 0xa894c8, 0x7fa3b8, 0xc4b294, 0x9ab09a, 0xb88aa0] },
+  vault:   { name: '金庫區', sub: '圓頂金庫', chip: '#ffd23e', pad: 0x33302a,
+             pal: [0x2e4a6e, 0x1f6e6a, 0x8a7434, 0x3a5a8a, 0x6e5a2e, 0x274b5e] },
+  market:  { name: '市場區', sub: '拱門市場', chip: '#2ec4a6', pad: 0x1e3a34,
+             pal: [0x5aa888, 0xe0d4ae, 0x4f9a82, 0xc8b088, 0x7ab8a0] },
+  night:   { name: '夜市區', sub: '燈籠街',   chip: '#ff5a3c', pad: 0x3d2026,
+             pal: [0xa85a44, 0xb86a44, 0x9a5040, 0xc47a4a, 0x8a4a52] },
+  port:    { name: '港邊區', sub: '吊車與船', chip: '#3d8bfd', pad: 0x2c3440,
+             pal: [0x5a7086, 0x8a5a44, 0x4a6a7a, 0x7a6a52] },
+  station: { name: '車站區', sub: '時鐘塔',   chip: '#c8d4e8', pad: 0x2e3244,
+             pal: [0x8a94ae, 0xa8b0c4, 0x72809e, 0xb8a888] },
+  park:    { name: '公園區', sub: '池塘大樹', chip: '#57c98a', pad: 0x1e4a30, pal: [] },
+  nest:    { name: '焗米窩', sub: '貓耳屋',   chip: '#ff9f2e', pad: 0x45301e,
+             pal: [0xf2c078, 0xe8a860, 0xf6d49a, 0xe09050, 0xf0b884] },
+};
+const hash2 = (i, j) => { let h = Math.imul(i + 1, 374761393) ^ Math.imul(j + 1, 668265263);
+  h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
+
+function districtAt(i, j) {
+  if (i >= 41) return 'water';
+  if (i >= 37) return 'port';
+  if (i >= 28 && j <= 13) return 'vault';
+  if (i >= 18 && i <= 26 && j <= 7) return 'station';
+  if (i >= 18 && i <= 25 && j >= 18 && j <= 25) return 'nest';
+  if (i >= 14 && i <= 25 && j >= 31 && j <= 41) return 'night';
+  if (i <= 12 && j >= 30) return 'park';
+  if (i <= 11 && j >= 18 && j <= 28) return 'market';
+  if (hash2(i, j) < 0.035) return 'park'; // pocket parks sprinkled in housing
+  return 'home';
+}
+// blocks kept clear for landmarks / plazas / pond / rail
+function reserved(i, j) {
+  if (i >= 20 && i <= 23 && j >= 20 && j <= 23) return true;      // nest plaza
+  if (i >= 31 && i <= 33 && j >= 5 && j <= 7) return true;        // vault dome
+  if (i >= 19 && i <= 25 && j >= 3 && j <= 5) return true;        // station hall + tower
+  if (j === 2 && i >= 12 && i <= 32) return true;                 // rail strip
+  if (i >= 4 && i <= 7 && j >= 22 && j <= 24) return true;        // market arch plaza
+  if (j === 36 && i >= 15 && i <= 24) return true;                // lantern street
+  if (i >= 4 && i <= 8 && j >= 34 && j <= 38) return true;        // park pond
+  if (i === 40) return true;                                      // pier + cranes
+  return false;
+}
+const CENTERS = { // label / jump targets (cell coords)
+  home: [8, 7], vault: [32, 6], station: [22, 4], nest: [21.5, 21.5],
+  market: [5.5, 23], night: [19.5, 36], park: [6, 36], port: [38.5, 21],
+};
+
+/* ================= ground, pads, roads, water ================= */
+const groundMat = new THREE.MeshBasicMaterial({ color: 0x232838 });
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1500, 1500), groundMat);
+ground.rotation.x = -Math.PI / 2; ground.position.y = -0.25; ground.receiveShadow = true;
+scene.add(ground);
+const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(N * P + 10, N * P + 10),
+  new THREE.MeshLambertMaterial({ color: 0x2b2f3d }));
+asphalt.rotation.x = -Math.PI / 2; asphalt.position.y = -0.05; asphalt.receiveShadow = true;
+scene.add(asphalt);
+
+// water: east harbour + a southern bay strip; striped canvas texture scrolls
+const waterCv = document.createElement('canvas'); waterCv.width = waterCv.height = 128;
+{ const c = waterCv.getContext('2d'); c.fillStyle = '#1a4a86'; c.fillRect(0, 0, 128, 128);
+  c.strokeStyle = 'rgba(160,210,255,.35)'; c.lineWidth = 3;
+  for (let y = 8; y < 128; y += 22) { c.beginPath();
+    for (let x = 0; x <= 128; x += 8) c.lineTo(x, y + Math.sin(x * .3 + y) * 3); c.stroke(); } }
+const waterTex = new THREE.CanvasTexture(waterCv);
+waterTex.wrapS = waterTex.wrapT = THREE.RepeatWrapping; waterTex.repeat.set(10, 26);
+waterTex.colorSpace = THREE.SRGBColorSpace;
+const waterMat = new THREE.MeshStandardMaterial({ map: waterTex, color: 0x9fc4e8,
+  roughness: 0.32, metalness: 0.2, emissive: 0x0d2c52, emissiveIntensity: 0.5 });
+const water = new THREE.Mesh(new THREE.PlaneGeometry(190, N * P + 220), waterMat);
+water.rotation.x = -Math.PI / 2; water.position.set(HALF + 62, 0.02, 0);
+scene.add(water);
+
+// district pads (one instanced draw) — colour-coding readable from the air
+const pads = [], dashes = [], lampPoles = [], lampGlobes = [];
+for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+  const d = districtAt(i, j);
+  if (d === 'water') continue;
+  const base = new THREE.Color(DIST[d].pad);
+  base.offsetHSL(0, 0, rr(-0.015, 0.015));
+  pads.push({ x: cellX(i), y: 0.09, z: cellZ(j), sx: P - 3.4, sy: 0.18, sz: P - 3.4, c: base.getHex() });
+}
+// avenue dashes + lamps every 8 blocks
+for (let k = 0; k <= N; k += 8) {
+  for (let s = -HALF + 5; s < HALF; s += 9) {
+    dashes.push({ x: s, y: 0.03, z: roadCoord(k), sx: 3.2, sy: 0.05, sz: 0.34, c: 0xffd98a });
+    if (k < 40) dashes.push({ x: roadCoord(k), y: 0.03, z: s, sx: 0.34, sy: 0.05, sz: 3.2, c: 0xffd98a });
+  }
+  for (let s = -HALF + 14; s < HALF; s += 28) for (const side of [-1, 1]) {
+    lampPoles.push({ x: s, y: 2.6, z: roadCoord(k) + side * 2.1, sx: .18, sy: 5.2, sz: .18, c: 0x2a2f45 });
+    lampGlobes.push({ x: s, y: 5.4, z: roadCoord(k) + side * 2.1, sx: .42, sy: .42, sz: .42, c: 0xffd98a });
+    if (k < 40) {
+      lampPoles.push({ x: roadCoord(k) + side * 2.1, y: 2.6, z: s, sx: .18, sy: 5.2, sz: .18, c: 0x2a2f45 });
+      lampGlobes.push({ x: roadCoord(k) + side * 2.1, y: 5.4, z: s, sx: .42, sy: .42, sz: .42, c: 0xffd98a });
+    }
+  }
+}
+instanced(BOX, new THREE.MeshLambertMaterial({ color: 0xffffff }), pads, { receive: true });
+instanced(BOX, glowMat, dashes);
+instanced(BOX, std(0xffffff, 0.8), lampPoles);
+const lampGlobeMesh = instanced(new THREE.SphereGeometry(1, 6, 5),
+  new THREE.MeshBasicMaterial({ toneMapped: false }), lampGlobes);
+
+/* ================= buildings + procedural lit windows =================
+   One InstancedMesh for every building in the city. A shader patch
+   paints a window grid per face (cell size in world units, hash per
+   building/floor/column) and lights a random subset at night via
+   the uNight uniform — zero extra geometry for thousands of windows. */
+const nightUniform = { value: 1 };
+const buildingMat = new THREE.MeshLambertMaterial({ color: 0xffffff }); // cheap BRDF: 4.5k buildings fill the screen
+buildingMat.onBeforeCompile = sh => {
+  sh.uniforms.uNight = nightUniform;
+  sh.vertexShader = 'varying vec3 vLocal; varying vec3 vScale; varying vec3 vNormO; varying float vId;\n'
+    + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vLocal = position; vNormO = normal; vId = float(gl_InstanceID);
+      vScale = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz),
+                    length(instanceMatrix[2].xyz));`);
+  sh.fragmentShader = `varying vec3 vLocal; varying vec3 vScale; varying vec3 vNormO;
+    varying float vId; uniform float uNight;
+    float gWin; float gLit; vec3 gWinCol; float gFade;
+    float whash(vec4 p){ return fract(sin(dot(p, vec4(127.1,311.7,74.7,269.5))) * 43758.5453); }\n`
+    + sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        gWin = 0.0; gLit = 0.0; gWinCol = vec3(1.0, 0.66, 0.32);
+        gFade = smoothstep(580.0, 240.0, length(vViewPosition));
+        if (abs(vNormO.y) > 0.5) {
+          diffuseColor.rgb *= 0.8; // roof slightly darker
+        } else {
+          float u = abs(vNormO.x) > 0.5 ? vLocal.z * vScale.z : vLocal.x * vScale.x;
+          float v = (vLocal.y + 0.5) * vScale.y;
+          vec2 cell = vec2(floor(u / 1.7), floor(v / 2.5));
+          vec2 f = vec2(fract(u / 1.7), fract(v / 2.5));
+          float face = abs(vNormO.x) > 0.5 ? (vNormO.x > 0.0 ? 1.0 : 2.0)
+                                            : (vNormO.z > 0.0 ? 3.0 : 4.0);
+          float h = whash(vec4(vId, cell.x, cell.y, face));
+          float inWin = step(0.24, f.x) * step(f.x, 0.76) * step(0.3, f.y) * step(f.y, 0.84);
+          float storefront = step(v, 3.2) * step(h, 0.8); // ground floor glows more
+          gWin = inWin;
+          gLit = max(step(h, 0.38) * (0.45 + 0.55 * fract(h * 7.31)), storefront * 0.85);
+          gWinCol = mix(vec3(1.0, 0.55, 0.2), vec3(1.0, 0.8, 0.45), fract(h * 3.7));
+          if (h > 0.97) gWinCol = vec3(0.62, 0.84, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb,
+            diffuseColor.rgb * 0.45 + vec3(0.05, 0.07, 0.11), inWin * (1.0 - uNight * 0.4) * mix(0.35, 1.0, gFade));
+        }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += gWinCol * (gWin * gLit * uNight * 1.05 * mix(0.3, 1.0, gFade));`);
+};
+
+const buildings = [], roofs = [], roofProps = [], waterTowers = [], spires = [];
+const trunks = [], foliage = [], counters = [], awnings = [], containers = [], lanterns = [];
+const clothes = [], buoys = [];
+const LANTERN_COLORS = [0xff4d2e, 0xff7a2e, 0xffb02e, 0xff5a7a, 0xffd23e];
+const CONT_COLORS = [0xc93a2e, 0x2e7ac9, 0x2ea86a, 0xe08a2e, 0x7a4ac9, 0xc9c2b4];
+const TREE_COLORS = [0x2a7a54, 0x33855c, 0x256b4a, 0x3f9a5e, 0x7ab84a];
+const CLOTH_COLORS = [0xff6b8a, 0x4ac9e0, 0xffd23e, 0xf2f2f2, 0x57e6a9, 0xff8a4a, 0x8d7fd6];
+
+function addBuilding(x, z, w, d, h, color, { roof = 0, props = 0 } = {}) {
+  buildings.push({ x, y: h / 2 + 0.18, z, sx: w, sy: h, sz: d, c: color });
+  if (roof && rand() < roof) {
+    const r = Math.max(w, d) * 0.76;
+    roofs.push({ x, y: h + 0.18 + r * 0.3, z, ry: Math.PI / 4, sx: r, sy: r * 0.6, sz: r,
+      c: pick([0x7a3b2e, 0x8a4630, 0x5a4a6e, 0x2e5a52]) });
+  } else if (props && rand() < props) { // Taiwan rooftops: AC boxes + water towers
+    const n = 1 + Math.floor(rand() * 3);
+    for (let k = 0; k < n; k++)
+      roofProps.push({ x: x + rr(-w / 3, w / 3), y: h + 0.75, z: z + rr(-d / 3, d / 3),
+        sx: rr(0.9, 1.7), sy: rr(0.7, 1.2), sz: rr(0.9, 1.7), c: pick([0xb8bcc4, 0x9aa0aa, 0xcac2ae]) });
+    if (rand() < 0.4)
+      waterTowers.push({ x: x + rr(-w / 4, w / 4), y: h + 1.15, z: z + rr(-d / 4, d / 4),
+        sx: rr(0.8, 1.1), sy: rr(1.5, 2), sz: rr(0.8, 1.1), c: pick([0xc8ccd4, 0xaeb6c2, 0xd8cdb2]) });
+  }
+}
+function addTree(x, z, s = 1) {
+  trunks.push({ x, y: 1.1 * s, z, sx: 0.36 * s, sy: 2.2 * s, sz: 0.36 * s, c: 0x4a3220 });
+  const pink = rand() < 0.1, autumn = !pink && rand() < 0.1;
+  foliage.push({ x, y: rr(3.2, 4.2) * s, z, ry: rand() * 3,
+    sx: rr(1.7, 2.5) * s, sy: rr(2.2, 3.2) * s, sz: rr(1.7, 2.5) * s,
+    c: pink ? 0xf2a8c4 : autumn ? 0xe08a3a : pick(TREE_COLORS) });
+}
+function addStall(x, z, ry, awningColor) {
+  counters.push({ x, y: 0.95, z, ry, sx: 3.6, sy: 1.6, sz: 1.8, c: 0x6e4a30 });
+  const c = Math.cos(ry), s = Math.sin(ry);
+  awnings.push({ x: x - s * 0.2, y: 3, z: z - c * 0.2, ry, rx: 0.2, sx: 4.1, sy: 0.16, sz: 2.7, c: awningColor });
+  lanterns.push({ x: x + s * 1.1, y: 2.55, z: z + c * 1.1, sx: .3, sy: .38, sz: .3, c: pick(LANTERN_COLORS) });
+}
+function lanternString(x0, z0, x1, z1, h = 6.4) {
+  const len = Math.hypot(x1 - x0, z1 - z0), steps = Math.max(2, Math.floor(len / 1.7));
+  for (let k = 1; k < steps; k++) {
+    const t = k / steps;
+    lanterns.push({ x: lerp(x0, x1, t), y: h - Math.sin(t * Math.PI) * 1.25, z: lerp(z0, z1, t),
+      sx: .4, sy: .5, sz: .4, c: pick(LANTERN_COLORS) });
+  }
+}
+
+for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+  const d = districtAt(i, j), cx = cellX(i), cz = cellZ(j);
+  if (d === 'water') { if (rand() < 0.3) buoys.push({ x: cx + rr(-4, 4), y: 0.4, z: cz + rr(-4, 4),
+    sx: .5, sy: .5, sz: .5, c: pick(LANTERN_COLORS) }); continue; }
+  if (reserved(i, j)) continue;
+  const pal = DIST[d].pal;
+  if (d === 'park') {
+    const n = 8 + Math.floor(rand() * 5);
+    for (let k = 0; k < n; k++) addTree(cx + rr(-4.4, 4.4), cz + rr(-4.4, 4.4), rr(0.9, 1.5));
+  } else if (d === 'vault') {
+    if (rand() < 0.92) {
+      const h = rr(42, 96);
+      addBuilding(cx + rr(-0.6, 0.6), cz + rr(-0.6, 0.6), rr(8, 10.4), rr(8, 10.4), h, pick(pal), { props: 0.7 });
+      if (h > 78 && rand() < 0.6)
+        spires.push({ x: cx, y: h + 4.4, z: cz, sx: 1.1, sy: 8.8, sz: 1.1, c: 0xffd23e });
+    }
+  } else if (d === 'port') {
+    if (rand() < 0.38) { // container yard
+      const n = 7 + Math.floor(rand() * 9);
+      for (let k = 0; k < n; k++)
+        containers.push({ x: cx + rr(-3.6, 3.6), y: 1.05 + Math.floor(rand() * 3) * 2.1,
+          z: cz + rr(-3.6, 3.6), ry: rand() < 0.5 ? 0 : Math.PI / 2,
+          sx: 5.6, sy: 2.1, sz: 2.2, c: pick(CONT_COLORS) });
+    } else addBuilding(cx, cz, rr(9, 10.4), rr(6.5, 8.5), rr(7, 13), pick(pal), { props: 0.5 });
+  } else { // home / station / nest / market / night: 2×2 lots per block
+    for (const ox of [-2.75, 2.75]) for (const oz of [-2.75, 2.75]) {
+      const x = cx + ox + rr(-0.3, 0.3), z = cz + oz + rr(-0.3, 0.3);
+      if (d === 'home') {
+        if (rand() > 0.94) { addTree(x, z, 1.1); continue; }
+        const tower = rand() < 0.58;
+        addBuilding(x, z, rr(4.3, 5.1), rr(4.3, 5.1),
+          tower ? rr(16, 34) : rr(7, 14), pick(pal), { roof: tower ? 0 : 0.55, props: 0.8 });
+        // laundry lines on some balconies/roofs — the 住宅晾衣 signature
+        if (rand() < 0.07) for (let k = 0; k < 5; k++)
+          clothes.push({ x: x - 1.8 + k * 0.9, y: rr(4, 7), z: z + 2.62, sx: 0.72, sy: 0.95, sz: 0.06,
+            c: pick(CLOTH_COLORS) });
+      } else if (d === 'station') {
+        if (rand() > 0.9) continue;
+        addBuilding(x, z, rr(4.4, 5.1), rr(4.4, 5.1), rr(12, 30), pick(pal), { props: 0.7 });
+      } else if (d === 'nest') {
+        if (rand() > 0.86) { addTree(x, z, 1); continue; }
+        addBuilding(x, z, rr(4.2, 5), rr(4.2, 5), rr(5, 11), pick(pal), { roof: 0.85, props: 0.3 });
+      } else if (d === 'market') {
+        if (rand() > 0.8) continue;
+        addBuilding(x, z, rr(4.3, 5), rr(4.3, 5), rr(5, 10), pick(pal), { roof: 0.4, props: 0.4 });
+      } else if (d === 'night') {
+        if (rand() > 0.82) continue;
+        addBuilding(x, z, rr(4.3, 5), rr(4.3, 5), rr(5, 10.5), pick(pal), { roof: 0.45, props: 0.4 });
+      }
+    }
+    if (d === 'market' && rand() < 0.85) {
+      addStall(cx + rr(-3, 3), cz - 4.6, 0, pick([0x2ec4a6, 0x1f9a8a, 0x57c98a, 0xe8e0c8]));
+      addStall(cx + rr(-3, 3), cz + 4.6, Math.PI, pick([0x2ec4a6, 0x1f9a8a, 0x57c98a, 0xe8e0c8]));
+    }
+    if (d === 'night' && rand() < 0.9) {
+      addStall(cx + rr(-3, 3), cz - 4.6, 0, pick([0xc93a2e, 0xe05a2e, 0xd98a2e, 0xb82e4a]));
+      addStall(cx + rr(-3, 3), cz + 4.6, Math.PI, pick([0xc93a2e, 0xe05a2e, 0xd98a2e, 0xb82e4a]));
+    }
+  }
+}
+// lantern strings over every night-market street + the hero 燈籠街
+for (let j = 31; j <= 42; j++) for (let i = 14; i < 26; i += 2)
+  lanternString(cellX(i) - 5, roadCoord(j), cellX(i + 1) + 5, roadCoord(j), 6.6);
+for (let i = 15; i <= 24; i++) { // hero street stalls facing the lanterns
+  addStall(cellX(i), cellZ(36) - 4.4, 0, pick([0xc93a2e, 0xe05a2e, 0xd98a2e]));
+  addStall(cellX(i), cellZ(36) + 4.4, Math.PI, pick([0xc93a2e, 0xe05a2e, 0xd98a2e]));
+}
+// avenue street trees
+for (let k = 0; k <= N; k += 8) for (let s = -HALF + 21; s < HALF - 10; s += 28) {
+  if (k < 40) addTree(roadCoord(k) + 2.2, s + rr(-3, 3), 0.95);
+  addTree(s + rr(-3, 3), roadCoord(k) - 2.2, 0.95);
+}
+
+instanced(BOX, buildingMat, buildings, { shadow: true, receive: true });
+instanced(new THREE.ConeGeometry(1, 1, 4), std(0xffffff, 0.95), roofs, { shadow: true });
+instanced(BOX, std(0xffffff, 0.9), roofProps);
+instanced(new THREE.CylinderGeometry(0.55, 0.55, 1, 10), std(0xffffff, 0.7, 0.35), waterTowers);
+instanced(new THREE.ConeGeometry(1, 1, 6), glowMat, spires);
+const trunkMesh = instanced(new THREE.CylinderGeometry(0.5, 0.65, 1, 6), std(0xffffff, 0.95), trunks);
+const foliageMesh = instanced(new THREE.IcosahedronGeometry(1, 0),
+  new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }),
+  foliage);
+const counterMesh = instanced(BOX, std(0xffffff, 0.9), counters);
+const awningMesh = instanced(BOX, std(0xffffff, 0.85), awnings);
+instanced(BOX, std(0xffffff, 0.75, 0.15), containers, { receive: true });
+const lanternMesh = instanced(new THREE.SphereGeometry(1, 6, 5),
+  new THREE.MeshBasicMaterial({ toneMapped: false }), lanterns);
+const clothesMesh = instanced(BOX, new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide }), clothes);
+instanced(new THREE.SphereGeometry(1, 6, 5), glowMat, buoys);
+
+/* ================= landmarks =================
+   Most landmark geometry is boxes collected into ONE instanced mesh
+   (`parts`); only domes / arches / clock / pond / ears are real meshes. */
+const parts = [];
+const part = (x, y, z, sx, sy, sz, c, ry = 0, rz = 0, rx = 0) =>
+  parts.push({ x, y, z, sx, sy, sz, c, ry, rz, rx });
+const glowParts = []; // emissive-look boxes (signs, clock rim glow, door light)
+const gpart = (x, y, z, sx, sy, sz, c, ry = 0) => glowParts.push({ x, y, z, sx, sy, sz, c, ry });
+const C = (i, j) => [cellX(i), cellZ(j)];
+
+/* --- 金庫圓頂 vault dome --- */
+{
+  const [x, z] = C(32, 6);
+  part(x, 1.2, z, 34, 2.4, 34, 0x8a7434);                       // podium
+  part(x, 17, z, 24, 30, 24, 0x2e4a6e);                        // tower body
+  for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; // gold columns
+    part(x + Math.cos(a) * 13.4, 15, z + Math.sin(a) * 13.4, 1.6, 30, 1.6, 0xd8a83a); }
+  part(x, 33.4, z, 27, 2.6, 27, 0xd8a83a);                     // cornice
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(13.5, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+    std(0xf2b83a, 0.32, 0.75));
+  dome.position.set(x, 34.6, z); dome.castShadow = true; scene.add(dome);
+  part(x, 51, z, 1.4, 7, 1.4, 0xffd23e);                       // spire
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(2.1, 14, 10),
+    new THREE.MeshBasicMaterial({ color: 0xffe28a, toneMapped: false }));
+  orb.position.set(x, 56.4, z); scene.add(orb);
+  gpart(x, 6, z + 12.3, 10, 7, 0.5, 0xffd98a);                 // glowing vault door
+  warmLight(x, 14, z + 20, 2600, 95);
+}
+/* --- 車站時鐘塔 station + clock tower + rail --- */
+const clockCv = document.createElement('canvas'); clockCv.width = clockCv.height = 256;
+const clockTex = new THREE.CanvasTexture(clockCv); clockTex.colorSpace = THREE.SRGBColorSpace;
+function drawClock(hourFloat) {
+  const c = clockCv.getContext('2d');
+  c.fillStyle = '#f6ecd4'; c.beginPath(); c.arc(128, 128, 124, 0, 7); c.fill();
+  c.strokeStyle = '#2a2f45'; c.lineWidth = 10; c.stroke();
+  c.fillStyle = '#2a2f45';
+  for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2;
+    c.save(); c.translate(128 + Math.sin(a) * 102, 128 - Math.cos(a) * 102);
+    c.rotate(a); c.fillRect(-4, -13, 8, 26); c.restore(); }
+  const hA = (hourFloat % 12) / 12 * Math.PI * 2, mA = (hourFloat % 1) * Math.PI * 2;
+  c.strokeStyle = '#1c2036'; c.lineCap = 'round';
+  c.lineWidth = 15; c.beginPath(); c.moveTo(128, 128);
+  c.lineTo(128 + Math.sin(hA) * 62, 128 - Math.cos(hA) * 62); c.stroke();
+  c.lineWidth = 9; c.beginPath(); c.moveTo(128, 128);
+  c.lineTo(128 + Math.sin(mA) * 92, 128 - Math.cos(mA) * 92); c.stroke();
+  c.fillStyle = '#e05a2e'; c.beginPath(); c.arc(128, 128, 11, 0, 7); c.fill();
+  clockTex.needsUpdate = true;
+}
+{
+  const [x, z] = C(22, 4);
+  part(x, 6, z, 74, 12, 20, 0xa8b0c4);                         // station hall
+  const hallRoof = new THREE.Mesh(
+    new THREE.CylinderGeometry(11, 11, 76, 18, 1, false, 0, Math.PI), std(0x3a5a7a, 0.6, 0.2));
+  hallRoof.rotation.z = Math.PI / 2; hallRoof.rotation.y = Math.PI / 2;
+  hallRoof.position.set(x, 12, z); hallRoof.castShadow = true; scene.add(hallRoof);
+  for (let k = -3; k <= 3; k++) gpart(x + k * 10, 5.5, z + 10.2, 6.4, 7.5, 0.4, 0xffe2ae);
+  gpart(x, 14.6, z + 8.6, 30, 3, 0.5, 0xff9f2e);               // station sign glow
+  const [tx, tz] = C(25.6, 4);                                  // clock tower
+  part(tx, 21, tz, 9, 42, 9, 0xc4b294);
+  part(tx, 43.5, tz, 11, 3, 11, 0x7a3b2e);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(7.6, 9, 4), std(0x3a5a7a, 0.8));
+  cap.position.set(tx, 49.5, tz); cap.rotation.y = Math.PI / 4; cap.castShadow = true; scene.add(cap);
+  for (const [dx, dz, ry] of [[0, 4.62, 0], [0, -4.62, Math.PI], [4.62, 0, Math.PI / 2], [-4.62, 0, -Math.PI / 2]]) {
+    const face = new THREE.Mesh(new THREE.CircleGeometry(3.6, 28),
+      new THREE.MeshBasicMaterial({ map: clockTex, toneMapped: false }));
+    face.position.set(tx + dx, 36, tz + dz); face.rotation.y = ry; scene.add(face);
+  }
+  // rail strip north of the station, sleepers instanced via parts
+  const rz = cellZ(2);
+  part(0, 0.32, rz, 470, 0.3, 5.4, 0x3a3f4d);
+  part(0, 0.62, rz - 1.1, 470, 0.22, 0.3, 0xb8c0cc);
+  part(0, 0.62, rz + 1.1, 470, 0.22, 0.3, 0xb8c0cc);
+  for (let s = -232; s <= 232; s += 4) part(s, 0.5, rz, 1.1, 0.16, 3.6, 0x5a4630);
+}
+/* --- 市場拱門 market arch --- */
+{
+  const [x, z] = C(5.5, 23);
+  part(x - 11, 7, z, 3, 14, 3, 0x1f9a8a); part(x + 11, 7, z, 3, 14, 3, 0x1f9a8a);
+  part(x - 11, 15, z, 4.4, 2, 4.4, 0xe8e0c8); part(x + 11, 15, z, 4.4, 2, 4.4, 0xe8e0c8);
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(11, 1.5, 10, 28, Math.PI), std(0x2ec4a6, 0.7));
+  arch.position.set(x, 14, z); arch.castShadow = true; scene.add(arch);
+  gpart(x, 17.5, z, 15, 3.4, 0.8, 0xffd98a);                   // sign board
+  for (let k = -4; k <= 4; k++) lanterns.push({ x: x + k * 2.6, y: 13.4 - Math.abs(k) * -0.55,
+    z: z + 1.6, sx: .42, sy: .52, sz: .42, c: pick(LANTERN_COLORS) });
+  // plaza stalls around the arch
+  for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2;
+    addStall(x + Math.cos(a) * 20, z + Math.sin(a) * 17, -a + Math.PI / 2,
+      pick([0x2ec4a6, 0xe8e0c8, 0x57c98a])); }
+}
+/* --- 公園池塘 park pond + bridge + pavilion --- */
+{
+  const [x, z] = C(6, 36);
+  const pond = new THREE.Mesh(new THREE.CircleGeometry(26, 36),
+    new THREE.MeshStandardMaterial({ color: 0x2a7ab8, roughness: 0.18, metalness: 0.3,
+      emissive: 0x103a5e, emissiveIntensity: 0.55 }));
+  pond.rotation.x = -Math.PI / 2; pond.scale.set(1.25, 0.82, 1);
+  pond.position.set(x, 0.34, z); pond.receiveShadow = true; scene.add(pond);
+  for (let k = 0; k < 9; k++) { const t = k / 8;               // arched bridge
+    part(x - 24 + t * 48, 1 + Math.sin(t * Math.PI) * 3.4, z, 6.4, 0.7, 4.6, 0xb84a3a,
+      0, Math.cos(t * Math.PI) * 0.32); }
+  for (const s of [-1, 1]) for (let k = 0; k < 7; k++) { const t = k / 6;
+    part(x - 22 + t * 44, 2.2 + Math.sin(t * Math.PI) * 3.4, z + s * 2.1, 0.4, 2, 0.4, 0x8a3428); }
+  const [px, pz] = C(10.5, 33);                                 // pavilion
+  for (const [dx, dz] of [[-4, -4], [4, -4], [-4, 4], [4, 4]])
+    part(px + dx, 3.4, pz + dz, 0.8, 6.8, 0.8, 0xb84a3a);
+  const proof = new THREE.Mesh(new THREE.ConeGeometry(8.4, 4.6, 4), std(0x1f6e5a, 0.85));
+  proof.position.set(px, 9.4, pz); proof.rotation.y = Math.PI / 4; proof.castShadow = true; scene.add(proof);
+  gpart(px, 4.6, pz, 1.1, 1.1, 1.1, 0xffd98a);
+  for (let k = 0; k < 26; k++) { const a = k / 26 * Math.PI * 2; // pond ring trees
+    addTree(x + Math.cos(a) * rr(33, 38), z + Math.sin(a) * rr(24, 28), rr(1.1, 1.6)); }
+}
+/* --- 焗米窩貓耳屋 cat-ear house --- */
+{
+  const [x, z] = C(21.5, 21.5);
+  part(x, 0.5, z, 52, 1, 52, 0x6e4a30);                        // plaza deck
+  part(x, 8.5, z, 26, 16, 20, 0xf2c078);                       // body
+  const roof = new THREE.Mesh(
+    new THREE.CylinderGeometry(8.6, 8.6, 29, 3, 1, false, Math.PI / 2), std(0xd06a34, 0.9));
+  roof.rotation.z = Math.PI / 2; roof.scale.set(1, 1, 1.32);
+  roof.position.set(x, 19.4, z); roof.castShadow = true; scene.add(roof);
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(3.9, 9.5, 4), std(0xe8892e, 0.9));
+    ear.position.set(x + s * 10.2, 27.6, z); ear.rotation.y = Math.PI / 4; ear.rotation.z = -s * 0.15;
+    ear.castShadow = true; scene.add(ear);
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(2, 5.4, 4),
+      new THREE.MeshBasicMaterial({ color: 0xff9db0, toneMapped: false }));
+    inner.position.set(x + s * 9.9, 26.8, z + 1.9); inner.rotation.y = Math.PI / 4;
+    inner.rotation.z = -s * 0.15; scene.add(inner);
+  }
+  const win = new THREE.Mesh(new THREE.CircleGeometry(3.4, 28),
+    new THREE.MeshBasicMaterial({ color: 0xffd98a, toneMapped: false }));
+  win.position.set(x, 10.5, z + 10.15); scene.add(win);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.36, 8, 32), std(0x7a3b2e, 0.85));
+  ring.position.copy(win.position); scene.add(ring);
+  part(x - 7.5, 3.9, z + 10.1, 4.4, 7.8, 0.5, 0x6e3428);       // door
+  gpart(x + 7.5, 8.4, z + 10.15, 3, 3.6, 0.4, 0xffc46b);
+  gpart(x - 7.5, 8.4, z + 10.15, 3, 3.6, 0.4, 0xffc46b);
+  for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; // plaza trees + lamps
+    addTree(x + Math.cos(a) * 23, z + Math.sin(a) * 23, 1.05);
+    lanterns.push({ x: x + Math.cos(a + 0.22) * 19, y: 4.6, z: z + Math.sin(a + 0.22) * 19,
+      sx: .45, sy: .55, sz: .45, c: pick(LANTERN_COLORS) }); }
+  warmLight(x, 13, z + 22, 2800, 100);
+}
+/* --- 住宅晾衣巷 hero clotheslines between two housing blocks --- */
+{
+  const [x, z] = C(8, 7);
+  for (let row = 0; row < 4; row++) for (let k = 0; k < 11; k++)
+    clothes.push({ x: x - 15 + k * 3, y: 9.5 - Math.sin(k / 10 * Math.PI) * 1.6 + row * 3.4,
+      z: z - 9 + row * 6, sx: 1.7, sy: 2.2, sz: 0.08, c: pick(CLOTH_COLORS) });
+  part(x - 17, 8, z, 1, 16, 1, 0x6e5a4a); part(x + 17, 8, z, 1, 16, 1, 0x6e5a4a);
+}
+/* --- 港邊吊車 port cranes + pier --- */
+const craneHooks = [];
+for (const j of [8, 21, 34]) {
+  const x = cellX(40), z = cellZ(j);
+  part(x, 1, z, 12, 2, 34, 0x5a4630);                          // pier deck
+  for (const [dx, dz] of [[-4, -7], [4, -7], [-4, 7], [4, 7]])
+    part(x + dx, 13, z + dz, 1.3, 26, 1.3, 0xe08a2e);
+  part(x, 26.6, z, 11, 1.8, 17, 0xc9731e);                     // gantry top
+  part(x + 13, 27.6, z, 30, 1.5, 2.2, 0xe08a2e);               // boom over water
+  part(x - 7, 27.6, z, 10, 1.5, 2.2, 0xc9731e);
+  part(x, 30.5, z, 1.2, 7, 1.2, 0x8a5a1e);
+  gpart(x + 2, 24.6, z, 3.4, 2.6, 3.4, 0xffe2ae);              // operator cab glow
+  craneHooks.push({ x: x + rr(10, 22), z, phase: rand() * 6.28 }); // hanging container (animated)
+}
+warmLight(cellX(19.5), 11, cellZ(36), 2600, 95);               // lantern street
+
+instanced(BOX, std(0xffffff, 0.88), parts, { shadow: true, receive: true });
+instanced(BOX, glowMat, glowParts);
+// lanterns added by landmarks after the first lantern instancing: add the extras
+// (landmark code pushed into `lanterns`/`clothes` after their meshes were built,
+//  so rebuild those two meshes from the full arrays and drop the early ones)
+for (const m of [lanternMesh, trunkMesh, foliageMesh, counterMesh, awningMesh, clothesMesh])
+  scene.remove(m);
+const lanternMesh2 = instanced(new THREE.SphereGeometry(1, 6, 5),
+  new THREE.MeshBasicMaterial({ toneMapped: false }), lanterns);
+instanced(new THREE.CylinderGeometry(0.5, 0.65, 1, 6), std(0xffffff, 0.95), trunks);
+instanced(new THREE.IcosahedronGeometry(1, 0),
+  new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }),
+  foliage);
+instanced(BOX, std(0xffffff, 0.9), counters);
+instanced(BOX, std(0xffffff, 0.85), awnings);
+instanced(BOX, new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide }), clothes);
+
+/* --- ships (animated groups) --- */
+const ships = [];
+function ship(x, z, ry, scale, cargo) {
+  const g = new THREE.Group();
+  const hull = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 1.2, 26, 6), std(0x8a3a2e, 0.8));
+  hull.rotation.z = Math.PI / 2; hull.scale.set(1, 1, 0.55); hull.position.y = 1.6;
+  hull.castShadow = true; g.add(hull);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(23, 0.8, 6), std(0x5a4630, 0.9));
+  deck.position.y = 3.6; g.add(deck);
+  if (cargo) {
+    for (let k = 0; k < 12; k++) {
+      const ctn = new THREE.Mesh(BOX, std(pick(CONT_COLORS), 0.8));
+      ctn.scale.set(5.4, 2.1, 2.2);
+      ctn.position.set(-8 + (k % 4) * 5.8, 5 + Math.floor(k / 4) * 2.15, (k % 2 ? 1.3 : -1.3));
+      g.add(ctn);
+    }
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(4, 6.5, 5.4), std(0xe8e2d2, 0.9));
+    bridge.position.set(-10.5, 7, 0); bridge.castShadow = true; g.add(bridge);
+  } else {
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 15, 6), std(0x5a3a22, 0.9));
+    mast.position.set(2, 10.5, 0); g.add(mast);
+    const sailGeo = new THREE.BufferGeometry();
+    sailGeo.setAttribute('position', new THREE.Float32BufferAttribute(
+      [2.3, 17.4, 0, 2.3, 4.6, 0, 10.5, 5.2, 0], 3));
+    sailGeo.setIndex([0, 1, 2]); sailGeo.computeVertexNormals();
+    g.add(new THREE.Mesh(sailGeo, new THREE.MeshStandardMaterial({ color: 0xf2e6cc,
+      roughness: 0.9, side: THREE.DoubleSide, emissive: 0x8a6a34, emissiveIntensity: 0.4 })));
+  }
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffb02e, toneMapped: false }));
+  lamp.position.set(cargo ? -10.5 : 2, cargo ? 10.8 : 18.4, 0); g.add(lamp);
+  g.position.set(x, 0.2, z); g.rotation.y = ry; g.scale.setScalar(scale);
+  scene.add(g); ships.push({ g, baseY: 0.2, phase: rand() * 6.28 });
+  return g;
+}
+ship(cellX(42.6), cellZ(12), 0.12, 1.25, true);
+ship(cellX(42.2), cellZ(30), -0.08, 1.05, true);
+ship(cellX(41.6), cellZ(21), 0.5, 0.8, false);
+
+/* --- district labels (canvas sprites) --- */
+function labelSprite(title, sub, color) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 144;
+  const c = cv.getContext('2d');
+  c.fillStyle = 'rgba(8,12,30,0.72)';
+  c.beginPath(); c.roundRect(56, 14, 400, 116, 34); c.fill();
+  c.strokeStyle = color; c.lineWidth = 5; c.stroke();
+  c.fillStyle = color; c.beginPath(); c.arc(112, 72, 17, 0, 7); c.fill();
+  c.textAlign = 'center'; c.fillStyle = '#fff7e8';
+  c.font = '900 52px "PingFang TC","Microsoft JhengHei",sans-serif';
+  c.fillText(title, 272, 72);
+  c.font = '700 34px "PingFang TC","Microsoft JhengHei",sans-serif';
+  c.fillStyle = '#ffe9c4'; c.fillText(sub, 272, 114);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true,
+    depthWrite: false }));
+  sp.scale.set(58, 16.3, 1); sp.renderOrder = 5;
+  return sp;
+}
+const LABEL_H = { home: 46, vault: 74, station: 66, nest: 48, market: 36, night: 34, park: 40, port: 48 };
+const labelSprites = [];
+for (const key of Object.keys(CENTERS)) {
+  const [ci, cj] = CENTERS[key];
+  const sp = labelSprite(DIST[key].name, DIST[key].sub, DIST[key].chip);
+  sp.position.set(cellX(ci), LABEL_H[key], cellZ(cj));
+  scene.add(sp); labelSprites.push(sp);
+}
+
+/* ================= sky + Taipei day/night ================= */
+const starGeo = new THREE.BufferGeometry();
+{ const n = 900, pos = new Float32Array(n * 3);
+  for (let k = 0; k < n; k++) { const a = rand() * Math.PI * 2, e = rr(0.12, 1.4), r = 1050;
+    pos.set([Math.cos(a) * Math.cos(e) * r, Math.sin(e) * r, Math.sin(a) * Math.cos(e) * r], k * 3); }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); }
+const starMat = new THREE.PointsMaterial({ color: 0xdde6ff, size: 2.2, sizeAttenuation: false,
+  fog: false, transparent: true, opacity: 1 });
+scene.add(new THREE.Points(starGeo, starMat));
+const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(46, 32),
+  new THREE.MeshBasicMaterial({ color: 0xffe9a8, toneMapped: false, fog: false, transparent: true }));
+const moonDisc = new THREE.Mesh(new THREE.CircleGeometry(34, 32),
+  new THREE.MeshBasicMaterial({ color: 0xf4ecd2, toneMapped: false, fog: false, transparent: true }));
+scene.add(sunDisc, moonDisc);
+
+// ?hour=17.5 overrides Taipei time (for QA / golden-hour screenshots)
+const hourParam = new URLSearchParams(location.search).get('hour');
+const bootMs = Date.now();
+function taipeiHour() {
+  if (hourParam !== null && hourParam !== '')
+    return (parseFloat(hourParam) + (Date.now() - bootMs) / 3600000) % 24;
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+    .formatToParts(new Date());
+  const get = t => +p.find(x => x.type === t).value;
+  return (get('hour') % 24) + get('minute') / 60 + get('second') / 3600;
+}
+// palette keyframes: [hour, sky, fog, hemi, sunI, sunColor, night, exposure]
+const SKY_KEYS = [
+  [0,    0x0b1026, 0x0b1026, 0.8, 1.0, 0xb9c8ff, 1,    1.22],
+  [4.8,  0x0d1230, 0x0d1230, 0.8, 1.0, 0xb9c8ff, 1,    1.22],
+  [6.2,  0x5a4a72, 0x6e5570, 0.85, 1.5,  0xffb27a, 0.55, 1.18],
+  [7.6,  0x8fc3e8, 0xa8c8e0, 1.15, 2.7,  0xffe4b8, 0.08, 1.08],
+  [12,   0x7ab8ec, 0x9cc8e8, 1.25, 3.1,  0xfff4dc, 0,    1.05],
+  [16.4, 0x84b4e4, 0xa4c2dc, 1.15, 2.7,  0xffe8c0, 0.05, 1.08],
+  [17.9, 0xe88a5e, 0xd88a6e, 0.9,  1.9,  0xffa05e, 0.45, 1.16],
+  [19.2, 0x2a2a52, 0x2e2c50, 0.68, 1.0,  0xc4b4e8, 0.9,  1.2],
+  [20.4, 0x0b1026, 0x0b1026, 0.8, 1.0, 0xb9c8ff, 1,    1.22],
+  [24,   0x0b1026, 0x0b1026, 0.8, 1.0, 0xb9c8ff, 1,    1.22],
+];
+const _c1 = new THREE.Color(), _c2 = new THREE.Color();
+let nightF = 1, curHour = 20;
+function applyDayNight(hour) {
+  curHour = hour;
+  let a = SKY_KEYS[0], b = SKY_KEYS[SKY_KEYS.length - 1];
+  for (let k = 0; k < SKY_KEYS.length - 1; k++)
+    if (hour >= SKY_KEYS[k][0] && hour <= SKY_KEYS[k + 1][0]) { a = SKY_KEYS[k]; b = SKY_KEYS[k + 1]; break; }
+  const t = clamp((hour - a[0]) / Math.max(b[0] - a[0], 0.001), 0, 1);
+  scene.background.copy(_c1.set(a[1])).lerp(_c2.set(b[1]), t);
+  scene.fog.color.copy(_c1.set(a[2])).lerp(_c2.set(b[2]), t);
+  groundMat.color.copy(scene.fog.color).multiplyScalar(0.82);
+  hemi.intensity = lerp(a[3], b[3], t);
+  hemi.color.copy(_c1.set(0x8fb4ff)).lerp(_c2.set(0x46589e), lerp(a[6], b[6], t));
+  sun.intensity = lerp(a[4], b[4], t);
+  sun.color.copy(_c1.set(a[5])).lerp(_c2.set(b[5]), t);
+  nightF = lerp(a[6], b[6], t);
+  nightUniform.value = nightF;
+  renderer.toneMappingExposure = lerp(a[7], b[7], t);
+  starMat.opacity = nightF;
+  // sun path: rises east (+x), noon south (+z, Taipei), sets west
+  const ang = (hour - 6) / 12 * Math.PI;
+  const sunPos = new THREE.Vector3(Math.cos(ang) * 620, Math.sin(ang) * 560 + 30, 330);
+  const moonPos = new THREE.Vector3(-380, 520, -420);
+  const lightPos = nightF > 0.62 ? moonPos : sunPos;
+  sun.userData.dir = lightPos.clone().normalize();
+  sunDisc.position.copy(sunPos).multiplyScalar(1.55);
+  sunDisc.material.opacity = clamp(Math.sin(ang) * 3 + 0.25, 0, 1);
+  sunDisc.lookAt(camera.position);
+  moonDisc.position.copy(moonPos).multiplyScalar(1.7);
+  moonDisc.material.opacity = nightF;
+  moonDisc.lookAt(camera.position);
+  // lamps & lanterns: dim glass by day, hot glow by night
+  const glow = 0.32 + nightF * 1.35;
+  lampGlobeMesh.material.color.setRGB(glow, glow * 0.84, glow * 0.52);
+  lanternMesh2.material.color.setScalar(0.42 + nightF * 1.15);
+  waterMat.emissiveIntensity = 0.12 + nightF * 0.5;
+  for (const l of warmLights) l.intensity = l.userData.base * (0.12 + nightF);
+  const hh = Math.floor(hour), mm = Math.floor((hour % 1) * 60);
+  const phase = nightF > 0.7 ? '🌙 夜晚' : hour < 8 ? '🌅 清晨' : hour < 16.5 ? '☀️ 白天' : '🌇 黃昏';
+  document.getElementById('clock').textContent =
+    `台北 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${phase}`;
+  drawClock(hour);
+}
+for (const l of warmLights) l.userData.base = l.intensity;
+
+/* ================= living city: citizens, trucks, cats, train =================
+   Agents travel the road grid: state = axis + road line + position along
+   it; at intersections they may turn. All rendered as instanced meshes. */
+function makeAgent(speedMin, speedMax) {
+  const axis = rand() < 0.5 ? 'x' : 'z';
+  return { axis, line: Math.floor(rr(2, 40)), s: rr(-HALF + 20, HALF - 20),
+    dir: rand() < 0.5 ? 1 : -1, speed: rr(speedMin, speedMax), flee: 0, fx: 0, fz: 0,
+    phase: rand() * 6.28, turnCd: 0 };
+}
+function agentPos(a, lane) {
+  // lane: lateral offset; citizens use sidewalks (±), trucks right-hand lane
+  const off = lane * (a.axis === 'x' ? a.dir : -a.dir);
+  return a.axis === 'x'
+    ? { x: a.s, z: roadCoord(a.line) + off }
+    : { x: roadCoord(a.line) + off, z: a.s };
+}
+function stepAgent(a, dt, turnChance) {
+  a.s += a.dir * a.speed * dt * (a.flee > 0 ? 2.6 : 1);
+  a.turnCd -= dt;
+  if (a.s > HALF - 12) { a.s = HALF - 12; a.dir = -1; }
+  if (a.s < -HALF + 12) { a.s = -HALF + 12; a.dir = 1; }
+  // crossing an intersection? road coords along travel axis are roadCoord(k)
+  const k = Math.round(a.s / P + N / 2);
+  if (a.turnCd <= 0 && k >= 1 && k <= N - 1 && Math.abs(a.s - roadCoord(k)) < a.speed * dt + 0.01
+      && rand() < turnChance) {
+    const newLine = k, newS = roadCoord(a.line);
+    a.axis = a.axis === 'x' ? 'z' : 'x';
+    a.line = clamp(newLine, 1, 40); a.s = newS;
+    a.dir = rand() < 0.5 ? 1 : -1; a.turnCd = 1.2;
+  }
+}
+const CIT_N = 260;
+const citizens = Array.from({ length: CIT_N }, () => {
+  const a = makeAgent(2.6, 4.6);
+  a.side = rand() < 0.5 ? 1 : -1; // sidewalk side (citizens walk both sides)
+  a.color = pick([0xff6b8a, 0x4ac9e0, 0xffd23e, 0x57e6a9, 0xff8a4a, 0x8d7fd6, 0xf2f2f2, 0x3d8bfd]);
+  a.skin = pick([0xf2c49b, 0xe0a878, 0xc98a5e, 0xf6d4b0]);
+  a.scale = rr(0.85, 1.1);
+  return a;
+});
+const citBody = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.44, 0.8, 3, 8),
+  std(0xffffff, 0.9), CIT_N);
+const citHead = new THREE.InstancedMesh(new THREE.SphereGeometry(0.36, 10, 8),
+  std(0xffffff, 0.85), CIT_N);
+citBody.frustumCulled = citHead.frustumCulled = false;
+
+citizens.forEach((a, i) => { citBody.setColorAt(i, tmpColor.set(a.color));
+  citHead.setColorAt(i, tmpColor.set(a.skin)); });
+scene.add(citBody, citHead);
+
+const TRUCK_N = 42;
+const trucks = Array.from({ length: TRUCK_N }, () => {
+  const a = makeAgent(9, 15);
+  a.color = pick([0xf2f2f2, 0xffd23e, 0x4ac9e0, 0xff8a4a, 0x57e6a9, 0xe8e0c8]);
+  return a;
+});
+const truckBox = new THREE.InstancedMesh(BOX, std(0xffffff, 0.8), TRUCK_N);
+const truckCab = new THREE.InstancedMesh(BOX, std(0xffffff, 0.7), TRUCK_N);
+const truckLamp = new THREE.InstancedMesh(new THREE.SphereGeometry(0.3, 8, 6),
+  new THREE.MeshBasicMaterial({ toneMapped: false }), TRUCK_N * 2);
+for (const m of [truckBox, truckCab, truckLamp]) { m.frustumCulled = false; scene.add(m); }
+
+trucks.forEach((a, i) => { truckBox.setColorAt(i, tmpColor.set(a.color));
+  truckCab.setColorAt(i, tmpColor.set(0x2e3a52)); });
+
+// cats wandering the nest plaza + park (body + 2 ears, instanced)
+const CAT_N = 18;
+const cats = Array.from({ length: CAT_N }, (_, i) => {
+  const home = i < 12 ? [cellX(21.5), cellZ(21.5)] : [cellX(6), cellZ(33)];
+  return { x: home[0] + rr(-20, 20), z: home[1] + rr(-20, 20), hx: home[0], hz: home[1],
+    a: rand() * 6.28, speed: rr(1.6, 3), phase: rand() * 6.28, wait: 0,
+    color: pick([0xf2994a, 0xf2f2f2, 0x3a3a44, 0xd8b088, 0xf2c078]) };
+});
+const catBody = new THREE.InstancedMesh(new THREE.SphereGeometry(0.62, 10, 8), std(0xffffff, 0.95), CAT_N);
+const catEar = new THREE.InstancedMesh(new THREE.ConeGeometry(0.26, 0.55, 4), std(0xffffff, 0.95), CAT_N * 2);
+catBody.frustumCulled = catEar.frustumCulled = false;
+cats.forEach((c, i) => { catBody.setColorAt(i, tmpColor.set(c.color));
+  catEar.setColorAt(i * 2, tmpColor.set(c.color)); catEar.setColorAt(i * 2 + 1, tmpColor.set(c.color)); });
+scene.add(catBody, catEar);
+
+// train on the station rail
+const train = new THREE.Group();
+for (let k = 0; k < 6; k++) {
+  const car = new THREE.Mesh(BOX, std(k === 0 ? 0xff9f2e : 0xdfe6f2, 0.55, 0.25));
+  car.scale.set(17, 3.6, 3.4); car.position.set(-k * 18.4, 2.6, 0); car.castShadow = true;
+  train.add(car);
+  const stripe = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: 0xffd98a, toneMapped: false }));
+  stripe.scale.set(16.4, 0.9, 3.5); stripe.position.set(-k * 18.4, 3.3, 0);
+  train.add(stripe);
+}
+train.position.set(-260, 0.7, cellZ(2));
+scene.add(train);
+let trainDir = 1;
+
+// crane hanging containers (animated instanced boxes + cables as thin boxes)
+const hookBox = new THREE.InstancedMesh(BOX, std(0xffffff, 0.8), craneHooks.length);
+const hookCable = new THREE.InstancedMesh(BOX, std(0x22242e, 0.9), craneHooks.length);
+hookBox.frustumCulled = hookCable.frustumCulled = false;
+hookBox.castShadow = true;
+craneHooks.forEach((h, i) => hookBox.setColorAt(i, tmpColor.set(pick(CONT_COLORS))));
+scene.add(hookBox, hookCable);
+
+function updateAgents(dt, t) {
+  citizens.forEach((a, i) => {
+    if (a.flee > 0) a.flee -= dt;
+    stepAgent(a, dt, 0.4);
+    const p = agentPos(a, a.side * 1.95);
+    const bob = Math.abs(Math.sin(t * 7 + a.phase)) * 0.14;
+    const ry = a.axis === 'x' ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2)
+                              : (a.dir > 0 ? 0 : Math.PI);
+    dummy.rotation.set(0, ry, Math.sin(t * 7 + a.phase) * 0.07);
+    dummy.position.set(p.x, 1.05 * a.scale + bob, p.z);
+    dummy.scale.setScalar(a.scale); dummy.updateMatrix();
+    citBody.setMatrixAt(i, dummy.matrix);
+    dummy.position.y = 2.05 * a.scale + bob; dummy.updateMatrix();
+    citHead.setMatrixAt(i, dummy.matrix);
+    a.x = p.x; a.z = p.z;
+  });
+  citBody.instanceMatrix.needsUpdate = true;
+  citHead.instanceMatrix.needsUpdate = true;
+
+  trucks.forEach((a, i) => {
+    stepAgent(a, dt, 0.3);
+    const p = agentPos(a, 0.95); // right-hand lane
+    const ry = a.axis === 'x' ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2)
+                              : (a.dir > 0 ? 0 : Math.PI);
+    const fx = Math.sin(ry), fz = Math.cos(ry); // forward
+    dummy.rotation.set(0, ry, 0);
+    dummy.position.set(p.x - fx * 0.9, 2.15, p.z - fz * 0.9);
+    dummy.scale.set(2.3, 3.1, 5.6); dummy.updateMatrix();
+    truckBox.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(p.x + fx * 2.9, 1.55, p.z + fz * 2.9);
+    dummy.scale.set(2.2, 2.3, 2); dummy.updateMatrix();
+    truckCab.setMatrixAt(i, dummy.matrix);
+    for (const s of [-1, 1]) {
+      dummy.position.set(p.x + fx * 3.95 + fz * s * 0.75, 1.25, p.z + fz * 3.95 - fx * s * 0.75);
+      dummy.scale.setScalar(1); dummy.updateMatrix();
+      truckLamp.setMatrixAt(i * 2 + (s + 1) / 2, dummy.matrix);
+    }
+    a.x = p.x; a.z = p.z;
+  });
+  truckBox.instanceMatrix.needsUpdate = true;
+  truckCab.instanceMatrix.needsUpdate = true;
+  truckLamp.instanceMatrix.needsUpdate = true;
+  const tl = 0.25 + nightF * 1.7;
+  truckLamp.material.color.setRGB(tl, tl * 0.88, tl * 0.55);
+
+  cats.forEach((c, i) => {
+    c.wait -= dt;
+    if (c.wait <= 0) {
+      c.x += Math.cos(c.a) * c.speed * dt; c.z += Math.sin(c.a) * c.speed * dt;
+      if (Math.hypot(c.x - c.hx, c.z - c.hz) > 26 || rand() < 0.004) {
+        c.a = Math.atan2(c.hz - c.z, c.hx - c.x) + rr(-0.8, 0.8);
+        if (rand() < 0.3) c.wait = rr(1, 3.5); // sit and stare, as cats do
+      }
+    }
+    const bob = c.wait > 0 ? 0 : Math.abs(Math.sin(t * 9 + c.phase)) * 0.09;
+    dummy.rotation.set(0, -c.a + Math.PI / 2, 0);
+    dummy.position.set(c.x, 0.72 + bob, c.z);
+    dummy.scale.set(0.85, 0.78, 1.35); dummy.updateMatrix();
+    catBody.setMatrixAt(i, dummy.matrix);
+    const fx = Math.cos(c.a), fz = Math.sin(c.a);
+    for (const s of [-1, 1]) {
+      dummy.position.set(c.x + fx * 0.62 - fz * s * 0.3, 1.42 + bob, c.z + fz * 0.62 + fx * s * 0.3);
+      dummy.scale.setScalar(1); dummy.updateMatrix();
+      catEar.setMatrixAt(i * 2 + (s + 1) / 2, dummy.matrix);
+    }
+  });
+  catBody.instanceMatrix.needsUpdate = true;
+  catEar.instanceMatrix.needsUpdate = true;
+
+  train.position.x += trainDir * 34 * dt;
+  if (train.position.x > 300) trainDir = -1;
+  if (train.position.x < -300) trainDir = 1;
+  train.rotation.y = trainDir > 0 ? 0 : Math.PI;
+
+  craneHooks.forEach((h, i) => {
+    const sway = Math.sin(t * 0.5 + h.phase) * 2.4;
+    const lift = 13 + Math.sin(t * 0.23 + h.phase * 2) * 5;
+    dummy.rotation.set(0, 0, Math.sin(t * 0.5 + h.phase) * 0.05);
+    dummy.position.set(h.x + sway, lift, h.z);
+    dummy.scale.set(5.6, 2.1, 2.2); dummy.updateMatrix();
+    hookBox.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(h.x + sway / 2, (27.6 + lift) / 2, h.z);
+    dummy.scale.set(0.14, 27.6 - lift, 0.14); dummy.updateMatrix();
+    hookCable.setMatrixAt(i, dummy.matrix);
+  });
+  hookBox.instanceMatrix.needsUpdate = true;
+  hookCable.instanceMatrix.needsUpdate = true;
+
+  for (const s of ships) {
+    s.g.position.y = s.baseY + Math.sin(t * 0.9 + s.phase) * 0.28;
+    s.g.rotation.z = Math.sin(t * 0.7 + s.phase) * 0.022;
+  }
+  waterTex.offset.y = (t * 0.014) % 1;
+  waterTex.offset.x = (t * 0.004) % 1;
+}
+
+/* ================= camera controls =================
+   Drag = orbit · pinch/wheel = zoom · two-finger drag / right-drag /
+   WASD = pan (fly) · press-and-hold still = charge blast, release =
+   detonate · quick tap = small blast. Movement cancels the charge. */
+const portrait0 = window.innerWidth < window.innerHeight;
+const orbit = { az: 0.42, pol: portrait0 ? 1.1 : 0.96,
+  dist: portrait0 ? 415 : 545, target: new THREE.Vector3(2, 4, portrait0 ? 44 : 16) };
+let camTween = null, interacted = false, lastTouch = -10;
+const perfNow = () => performance.now() / 1000;
+function applyCamera() {
+  const sp = Math.sin(orbit.pol);
+  camera.position.set(
+    orbit.target.x + orbit.dist * sp * Math.sin(orbit.az),
+    orbit.target.y + orbit.dist * Math.cos(orbit.pol),
+    orbit.target.z + orbit.dist * sp * Math.cos(orbit.az));
+  camera.lookAt(orbit.target);
+}
+function panBy(dx, dy) { // screen-space pan, scaled by distance
+  const s = orbit.dist * 0.0016;
+  const fwd = new THREE.Vector3(-Math.sin(orbit.az), 0, -Math.cos(orbit.az));
+  const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+  orbit.target.addScaledVector(right, -dx * s).addScaledVector(fwd, dy * s);
+  orbit.target.x = clamp(orbit.target.x, -HALF - 40, HALF + 60);
+  orbit.target.z = clamp(orbit.target.z, -HALF - 40, HALF + 40);
+  orbit.target.y = clamp(orbit.target.y, 2, 60);
+}
+function jumpTo(x, z, dist) {
+  camTween = { t: 0, fromT: orbit.target.clone(), toT: new THREE.Vector3(x, 4, z),
+    fromD: orbit.dist, toD: dist };
+  interacted = true;
+}
+// district chips
+const chipsEl = document.getElementById('chips');
+for (const key of Object.keys(CENTERS)) {
+  const b = document.createElement('button');
+  b.className = 'chip';
+  b.innerHTML = `<span class="dot" style="background:${DIST[key].chip}"></span>${DIST[key].name}`;
+  b.onclick = () => { const [ci, cj] = CENTERS[key]; jumpTo(cellX(ci), cellZ(cj), 190); };
+  chipsEl.appendChild(b);
+}
+const allBtn = document.createElement('button');
+allBtn.className = 'chip'; allBtn.textContent = '🏙️ 全城';
+allBtn.onclick = () => jumpTo(6, 10, portrait0 ? 560 : 620);
+chipsEl.appendChild(allBtn);
+
+const el = renderer.domElement;
+const pointers = new Map();
+let pinchDist = 0, pinchMid = null;
+let press = null; // {x,y,t0,charging,point}
+const keys = new Set();
+window.addEventListener('keydown', e => keys.add(e.key.toLowerCase()));
+window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+el.addEventListener('contextmenu', e => e.preventDefault());
+
+function groundPoint(clientX, clientY) {
+  const nx = (clientX / window.innerWidth) * 2 - 1;
+  const ny = -(clientY / window.innerHeight) * 2 + 1;
+  const v = new THREE.Vector3(nx, ny, 0.5).unproject(camera);
+  const dir = v.sub(camera.position).normalize();
+  if (dir.y > -0.02) return null;
+  const t = -camera.position.y / dir.y;
+  const p = camera.position.clone().addScaledVector(dir, t);
+  p.x = clamp(p.x, -HALF - 30, HALF + 90); p.z = clamp(p.z, -HALF - 30, HALF + 30);
+  return p;
+}
+el.addEventListener('pointerdown', e => {
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button });
+  el.setPointerCapture(e.pointerId);
+  interacted = true; lastTouch = perfNow(); camTween = null;
+  if (pointers.size === 1 && e.button === 0 && !e.shiftKey)
+    press = { x: e.clientX, y: e.clientY, t0: perfNow(), charging: false, moved: 0 };
+  else { press = null; cancelCharge(); }
+});
+el.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId)) return;
+  const prev = pointers.get(e.pointerId);
+  const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: prev.btn });
+  lastTouch = perfNow();
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    if (pinchDist > 0) orbit.dist = clamp(orbit.dist * pinchDist / d, 30, 820);
+    if (pinchMid) panBy(mid.x - pinchMid.x, mid.y - pinchMid.y);
+    pinchDist = d; pinchMid = mid;
+    return;
+  }
+  if (press) {
+    press.moved = Math.max(press.moved, Math.hypot(e.clientX - press.x, e.clientY - press.y));
+    if (press.moved > (press.charging ? 34 : 11)) { press = null; cancelCharge(); }
+    else if (press.charging) { const p = groundPoint(e.clientX, e.clientY); if (p) charge.point = p; return; }
+    else return; // still deciding: don't orbit yet, might become a charge
+  }
+  if (prev.btn === 2 || prev.btn === 1 || e.shiftKey) panBy(dx, dy);
+  else {
+    orbit.az -= dx * 0.005;
+    orbit.pol = clamp(orbit.pol - dy * 0.004, 0.18, 1.42);
+  }
+});
+function endPointer(e) {
+  const wasPress = press && pointers.size === 1;
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) { pinchDist = 0; pinchMid = null; }
+  lastTouch = perfNow();
+  if (wasPress) {
+    const held = perfNow() - press.t0;
+    if (press.charging && charge.active) detonate();
+    else if (held < 0.22 && press.moved < 11) { // quick tap = small blast
+      const p = groundPoint(e.clientX, e.clientY);
+      if (p) blastAt(p.x, p.z, 10);
+    }
+    press = null;
+  }
+}
+el.addEventListener('pointerup', endPointer);
+el.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); press = null; cancelCharge(); });
+el.addEventListener('wheel', e => {
+  e.preventDefault(); interacted = true; lastTouch = perfNow(); camTween = null;
+  orbit.dist = clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.09), 30, 820);
+}, { passive: false });
+
+/* ================= crisis & blast gameplay ================= */
+const game = { score: 0, hearts: 5, combo: 0, best: 0, killed: 0, landed: 0,
+  over: false, elapsed: 0, spawnT: 3.5 };
+const crises = [];
+const CRISIS_TYPES = [
+  { name: '火球', color: 0xff5a2e }, { name: '隕石', color: 0xb84ae0 },
+  { name: '冰雹王', color: 0x4ac9e0 }, { name: '酸雨團', color: 0x7ae05a },
+];
+const crisisGeo = new THREE.IcosahedronGeometry(3.4, 0);
+const ringGeo = new THREE.RingGeometry(0.86, 1, 40);
+function spawnCrisis(forceX, forceZ) {
+  const type = pick(CRISIS_TYPES);
+  let x, z, di = 'home';
+  if (forceX !== undefined) { x = forceX; z = forceZ; }
+  else {
+    const keys8 = Object.keys(CENTERS);
+    di = pick(keys8);
+    const [ci, cj] = CENTERS[di];
+    x = clamp(cellX(ci) + rr(-46, 46), -HALF + 16, HALF - 8);
+    z = clamp(cellZ(cj) + rr(-46, 46), -HALF + 16, HALF - 16);
+  }
+  const core = new THREE.Mesh(crisisGeo, new THREE.MeshBasicMaterial({
+    color: type.color, toneMapped: false, flatShading: true }));
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(), color: type.color, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending }));
+  glow.scale.setScalar(30);
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xff3b2e,
+    transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.55, z); ring.scale.setScalar(11);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 1, 6, 1, true),
+    new THREE.MeshBasicMaterial({ color: type.color, transparent: true, opacity: 0.35,
+      depthWrite: false, blending: THREE.AdditiveBlending }));
+  beam.position.set(x, 80, z); beam.scale.y = 160;
+  scene.add(core, glow, ring, beam);
+  const big = game.elapsed > 75 && rand() < 0.3;
+  const c = { x, z, alt: 165, vy: rr(13, 17) + Math.min(game.elapsed / 28, 9),
+    type, di, hp: big ? 2 : 1, big, core, glow, ring, beam, spin: rr(1.5, 3) };
+  core.scale.setScalar(big ? 1.7 : 1);
+  crises.push(c);
+  toast(`⚠️ ${DIST[di] ? DIST[di].name : ''}有${type.name}掉下來！`);
+  return c;
+}
+let _glowTex = null;
+function glowTexture() {
+  if (_glowTex) return _glowTex;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(64, 64, 2, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(0.35, 'rgba(255,255,255,.35)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 128, 128);
+  _glowTex = new THREE.CanvasTexture(cv);
+  return _glowTex;
+}
+function removeCrisis(c) {
+  scene.remove(c.core, c.glow, c.ring, c.beam);
+  crises.splice(crises.indexOf(c), 1);
+}
+
+// particles (one Points pool)
+const P_N = 900;
+const pPos = new Float32Array(P_N * 3), pCol = new Float32Array(P_N * 3);
+const pVel = new Float32Array(P_N * 3), pLife = new Float32Array(P_N);
+pPos.fill(-9999);
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+const points = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 2.1,
+  vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false,
+  blending: THREE.AdditiveBlending }));
+points.frustumCulled = false;
+scene.add(points);
+let pCursor = 0;
+function burst(x, y, z, colorHex, n, speed) {
+  tmpColor.set(colorHex);
+  for (let k = 0; k < n; k++) {
+    const i = pCursor; pCursor = (pCursor + 1) % P_N;
+    pPos.set([x, y, z], i * 3);
+    const a = rand() * Math.PI * 2, e = rr(-0.25, 1.15), sp = speed * rr(0.35, 1.15);
+    pVel.set([Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + speed * 0.35,
+              Math.sin(a) * Math.cos(e) * sp], i * 3);
+    pCol.set([tmpColor.r * rr(0.7, 1.5), tmpColor.g * rr(0.7, 1.3), tmpColor.b * rr(0.7, 1.3)], i * 3);
+    pLife[i] = rr(0.55, 1.25);
+  }
+}
+function updateParticles(dt) {
+  for (let i = 0; i < P_N; i++) {
+    if (pLife[i] <= 0) continue;
+    pLife[i] -= dt;
+    if (pLife[i] <= 0) { pPos[i * 3 + 1] = -9999; continue; }
+    pVel[i * 3 + 1] -= 34 * dt;
+    pPos[i * 3] += pVel[i * 3] * dt;
+    pPos[i * 3 + 1] = Math.max(pPos[i * 3 + 1] + pVel[i * 3 + 1] * dt, 0.4);
+    pPos[i * 3 + 2] += pVel[i * 3 + 2] * dt;
+  }
+  pGeo.attributes.position.needsUpdate = true;
+  pGeo.attributes.color.needsUpdate = true;
+}
+// expanding blast rings + flash + scorch pool
+const fxRings = [], scorches = [];
+for (let k = 0; k < 6; k++) {
+  const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffd98a,
+    transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.8; m.visible = false; scene.add(m);
+  fxRings.push({ m, t: 1, r: 10 });
+  const s = new THREE.Mesh(new THREE.CircleGeometry(1, 26),
+    new THREE.MeshBasicMaterial({ color: 0x14100c, transparent: true, opacity: 0, depthWrite: false }));
+  s.rotation.x = -Math.PI / 2; s.position.y = 0.42; s.visible = false; scene.add(s);
+  scorches.push({ m: s, t: 1 });
+}
+let shake = 0;
+function blastFX(x, z, radius, color = 0xffd98a) {
+  const fx = fxRings.find(f => f.t >= 1) || fxRings[0];
+  fx.t = 0; fx.r = radius; fx.m.visible = true;
+  fx.m.position.x = x; fx.m.position.z = z; fx.m.material.color.set(color);
+  burst(x, 2.5, z, color, Math.round(radius * 3.2), radius * 1.5);
+  shake = Math.min(shake + radius * 0.012, 0.55);
+}
+function scorch(x, z, r) {
+  const s = scorches.find(f => f.t >= 1) || scorches[0];
+  s.t = 0; s.m.visible = true; s.m.position.x = x; s.m.position.z = z; s.m.scale.setScalar(r);
+}
+
+const charge = { active: false, point: null, power: 0 };
+const chargeRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x57e6a9,
+  transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false }));
+chargeRing.rotation.x = -Math.PI / 2; chargeRing.position.y = 0.7; chargeRing.visible = false;
+scene.add(chargeRing);
+const chargeEl = document.getElementById('charge');
+const chargeFill = document.getElementById('chargeFill');
+function startCharge(p) {
+  charge.active = true; charge.point = p; charge.power = 0;
+  chargeRing.visible = true; chargeEl.style.opacity = 1;
+}
+function cancelCharge() {
+  charge.active = false; charge.power = 0;
+  chargeRing.visible = false; chargeEl.style.opacity = 0;
+}
+function detonate() {
+  const r = 9 + charge.power * 23;
+  blastAt(charge.point.x, charge.point.z, r);
+  cancelCharge();
+}
+function blastAt(x, z, radius) {
+  if (game.over) return;
+  blastFX(x, z, radius);
+  let hitCitizens = 0, hitTrucks = 0;
+  for (const c of [...crises]) {
+    if (Math.hypot(c.x - x, c.z - z) <= radius + 4) {
+      c.hp -= radius > 19 ? 2 : 1;
+      if (c.hp <= 0) {
+        burst(c.x, Math.max(c.alt, 4), c.z, c.type.color, 70, 30);
+        removeCrisis(c);
+        game.killed++; game.combo++; game.best = Math.max(game.best, game.combo);
+        const gain = 100 + (game.combo - 1) * 25;
+        game.score += gain;
+        toast(`💥 炸掉${c.type.name} +${gain}！`);
+      } else toast(`💢 ${c.type.name}裂開了，再炸一次！`);
+    }
+  }
+  for (const a of citizens) if (a.x !== undefined && Math.hypot(a.x - x, a.z - z) <= radius) {
+    hitCitizens++; a.flee = 2.2;
+  }
+  for (const a of trucks) if (a.x !== undefined && Math.hypot(a.x - x, a.z - z) <= radius) hitTrucks++;
+  if (hitCitizens || hitTrucks) {
+    const penalty = hitCitizens * 40 + hitTrucks * 25;
+    game.score = Math.max(0, game.score - penalty);
+    game.combo = 0;
+    toast(`😱 炸到${hitCitizens ? ` ${hitCitizens} 位市民` : ''}${hitTrucks ? ` ${hitTrucks} 台貨車` : ''} −${penalty}！`);
+  }
+  updateHUD();
+}
+function crisisLands(c) {
+  blastFX(c.x, c.z, 17, 0xff5a2e);
+  burst(c.x, 3, c.z, 0xff7a2e, 90, 34);
+  scorch(c.x, c.z, 13);
+  for (const a of citizens)
+    if (a.x !== undefined && Math.hypot(a.x - c.x, a.z - c.z) < 42) a.flee = 3;
+  removeCrisis(c);
+  game.landed++; game.combo = 0; game.hearts--;
+  toast(`🔥 ${c.type.name}砸中${DIST[c.di] ? DIST[c.di].name : '城市'}！愛心 −1`);
+  updateHUD();
+  if (game.hearts <= 0) {
+    game.over = true;
+    document.getElementById('overText').textContent =
+      `分數 ${game.score} · 炸掉 ${game.killed} 個危機 · 最高連擊 ×${game.best}`;
+    document.getElementById('over').style.display = 'flex';
+  }
+}
+document.getElementById('again').onclick = () => {
+  Object.assign(game, { score: 0, hearts: 5, combo: 0, best: 0, killed: 0,
+    landed: 0, over: false, elapsed: 0, spawnT: 3 });
+  for (const c of [...crises]) removeCrisis(c);
+  document.getElementById('over').style.display = 'none';
+  updateHUD();
+};
+const toastEl = document.getElementById('toast');
+let toastT = 0;
+function toast(msg) { toastEl.textContent = msg; toastEl.style.opacity = 1; toastT = 2.6; }
+function updateHUD() {
+  document.getElementById('scoreNum').textContent = game.score;
+  document.getElementById('hearts').textContent =
+    '❤️'.repeat(Math.max(game.hearts, 0)) + '🖤'.repeat(Math.max(5 - game.hearts, 0));
+  document.getElementById('combo').textContent = `連擊 ×${game.combo} · 炸掉 ${game.killed}`;
+}
+updateHUD();
+
+/* minimap: district colours + crisis dots + camera target */
+const miniCv = document.getElementById('miniCv');
+const miniBase = document.createElement('canvas'); miniBase.width = miniBase.height = 104;
+{ const c = miniBase.getContext('2d');
+  const cell = 104 / N;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const d = districtAt(i, j);
+    c.fillStyle = d === 'water' ? '#1a4a86' : DIST[d].chip;
+    c.globalAlpha = d === 'water' ? 0.9 : 0.55;
+    c.fillRect(i * cell, j * cell, cell + 0.5, cell + 0.5);
+  }
+  c.globalAlpha = 1; }
+function drawMinimap(t) {
+  const c = miniCv.getContext('2d');
+  c.drawImage(miniBase, 0, 0);
+  const px = x => (x + HALF) / (2 * HALF) * 104, pz = z => (z + HALF) / (2 * HALF) * 104;
+  c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 1.4;
+  c.strokeRect(px(orbit.target.x) - 7, pz(orbit.target.z) - 7, 14, 14);
+  for (const cr of crises) {
+    c.fillStyle = Math.sin(t * 8) > 0 ? '#ff3b2e' : '#ffd23e';
+    c.beginPath(); c.arc(px(cr.x), pz(cr.z), 3.4, 0, 7); c.fill();
+  }
+  c.fillStyle = '#ff9f2e';
+  c.beginPath(); c.arc(px(cellX(21.5)), pz(cellZ(21.5)), 2.6, 0, 7); c.fill();
+}
+miniCv.addEventListener('pointerdown', e => {
+  const r = miniCv.getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width) * 2 * HALF - HALF;
+  const z = ((e.clientY - r.top) / r.height) * 2 * HALF - HALF;
+  jumpTo(clamp(x, -HALF, HALF), clamp(z, -HALF, HALF), Math.min(orbit.dist, 260));
+});
+
+/* ================= resize ================= */
+function onResize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.fov = camera.aspect < 0.75 ? 58 : camera.aspect < 1.1 ? 52 : 47;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelCap));
+  renderer.setSize(w, h);
+}
+window.addEventListener('resize', onResize);
+onResize();
+
+/* ================= main loop ================= */
+const statsEl = document.getElementById('fps');
+const arrowEl = document.getElementById('arrow');
+let prevT = perfNow(), frames = 0, fpsT = 0, fpsNow = 0, logged = false;
+let dayT = 99, miniT = 0, adaptT = 0, adaptStep = 0;
+const _v = new THREE.Vector3();
+
+function animate() {
+  const now = perfNow();
+  const rawDt = now - prevT;
+  const dt = Math.min(rawDt, 0.05);
+  prevT = now;
+  const t = now;
+
+  // day/night from real Taipei time (refresh ~2×/s, clock hands included)
+  dayT += dt;
+  if (dayT > 0.5) { dayT = 0; applyDayNight(taipeiHour()); }
+
+  // camera: tween / keys / idle auto-orbit before first touch
+  if (camTween) {
+    camTween.t += dt / 1.15;
+    const k = camTween.t >= 1 ? 1 : 1 - Math.pow(1 - camTween.t, 3);
+    orbit.target.lerpVectors(camTween.fromT, camTween.toT, k);
+    orbit.dist = lerp(camTween.fromD, camTween.toD, k);
+    if (camTween.t >= 1) camTween = null;
+  }
+  const fly = orbit.dist * 0.55 * dt;
+  if (keys.has('w') || keys.has('arrowup')) panBy(0, fly / (orbit.dist * 0.0016));
+  if (keys.has('s') || keys.has('arrowdown')) panBy(0, -fly / (orbit.dist * 0.0016));
+  if (keys.has('a') || keys.has('arrowleft')) panBy(fly / (orbit.dist * 0.0016), 0);
+  if (keys.has('d') || keys.has('arrowright')) panBy(-fly / (orbit.dist * 0.0016), 0);
+  if (keys.has('q')) orbit.dist = clamp(orbit.dist * (1 - dt * 0.9), 30, 820);
+  if (keys.has('e')) orbit.dist = clamp(orbit.dist * (1 + dt * 0.9), 30, 820);
+  if (!interacted) orbit.az += dt * 0.03;
+  const labelW = clamp(orbit.dist * 0.15, 30, 98);
+  for (const sp of labelSprites) sp.scale.set(labelW, labelW * 0.281, 1);
+  applyCamera();
+  if (shake > 0.003) {
+    camera.position.x += rr(-shake, shake); camera.position.y += rr(-shake, shake) * 0.6;
+    shake *= Math.pow(0.02, dt);
+  }
+  // shadow frustum follows the view target so the huge city keeps shadows
+  if (sun.userData.dir) {
+    const R = clamp(orbit.dist * 0.62, 110, 300);
+    const sc = sun.shadow.camera;
+    if (Math.abs(sc.right - R) > 4) {
+      sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 10; sc.far = 1100;
+      sc.updateProjectionMatrix();
+    }
+    sun.position.copy(orbit.target).addScaledVector(sun.userData.dir, 520);
+    sun.target.position.copy(orbit.target);
+  }
+
+  updateAgents(dt, t);
+  updateParticles(dt);
+  for (const fx of fxRings) if (fx.t < 1) {
+    fx.t = Math.min(fx.t + dt * 2.4, 1);
+    const r = fx.r * (0.25 + fx.t * 0.95);
+    fx.m.scale.setScalar(r);
+    fx.m.material.opacity = (1 - fx.t) * 0.95;
+    fx.m.visible = fx.t < 1;
+  }
+  for (const s of scorches) if (s.t < 1) {
+    s.t = Math.min(s.t + dt / 22, 1);
+    s.m.material.opacity = (1 - s.t) * 0.72;
+    s.m.visible = s.t < 1;
+  }
+
+  // charging: press held still for 160ms starts the charge
+  if (press && !press.charging && now - press.t0 > 0.16) {
+    const p = groundPoint(press.x, press.y);
+    if (p) { press.charging = true; startCharge(p); }
+  }
+  if (charge.active) {
+    charge.power = clamp(charge.power + dt / 1.15, 0, 1);
+    const r = 9 + charge.power * 23;
+    chargeRing.position.x = charge.point.x; chargeRing.position.z = charge.point.z;
+    chargeRing.scale.setScalar(r * (1 + Math.sin(t * 10) * 0.03));
+    chargeRing.material.color.setHSL(0.36 - charge.power * 0.36, 0.95, 0.6);
+    chargeFill.style.width = `${Math.round(charge.power * 100)}%`;
+  }
+
+  // crisis spawning & falling
+  if (!game.over) {
+    game.elapsed += dt;
+    game.spawnT -= dt;
+    if (game.spawnT <= 0 && crises.length < 6) {
+      spawnCrisis();
+      game.spawnT = Math.max(2.4, 6.5 - game.elapsed / 40) * rr(0.75, 1.25);
+    }
+  }
+  for (const c of [...crises]) {
+    c.alt -= c.vy * dt;
+    c.core.position.set(c.x, c.alt, c.z);
+    c.core.rotation.x += dt * c.spin; c.core.rotation.y += dt * c.spin * 0.7;
+    const pulse = 1 + Math.sin(t * 9) * 0.12;
+    c.core.scale.setScalar((c.big ? 1.7 : 1) * pulse);
+    c.glow.position.copy(c.core.position);
+    c.beam.scale.y = Math.max(c.alt, 1);
+    c.beam.position.y = c.alt / 2;
+    c.ring.scale.setScalar(11 * (1 + Math.sin(t * 6) * 0.1));
+    c.ring.material.opacity = 0.55 + Math.sin(t * 6) * 0.35;
+    if (rand() < 0.55) burst(c.x + rr(-2, 2), c.alt + 3, c.z + rr(-2, 2), c.type.color, 1, 3);
+    if (c.alt <= 3.4) crisisLands(c);
+  }
+  // off-screen crisis arrow (nearest one)
+  let arrowShown = false;
+  if (crises.length) {
+    const c = crises.reduce((a, b) => a.alt < b.alt ? a : b);
+    _v.set(c.x, Math.max(c.alt, 8), c.z).project(camera);
+    const behind = _v.z > 1;
+    if (behind || Math.abs(_v.x) > 0.92 || Math.abs(_v.y) > 0.88) {
+      let nx = clamp(_v.x, -0.92, 0.92), ny = clamp(_v.y, -0.85, 0.85);
+      if (behind) { nx = -nx; ny = -0.85; }
+      arrowEl.style.display = 'flex';
+      arrowEl.style.left = `${(nx * 0.5 + 0.5) * window.innerWidth}px`;
+      arrowEl.style.top = `${(-ny * 0.5 + 0.5) * window.innerHeight}px`;
+      arrowShown = true;
+    }
+  }
+  if (!arrowShown) arrowEl.style.display = 'none';
+
+  if (toastT > 0) { toastT -= dt; if (toastT <= 0) toastEl.style.opacity = 0; }
+  miniT += dt;
+  if (miniT > 0.12) { miniT = 0; drawMinimap(t); }
+
+  renderer.render(scene, camera);
+
+  // fps + adaptive quality (protect old phones: pixel ratio, then shadows)
+  frames++; fpsT += rawDt;
+  if (fpsT >= 0.5) {
+    fpsNow = Math.round(frames / fpsT);
+    const info = renderer.info.render;
+    statsEl.textContent = `${fpsNow} fps · ${info.calls} calls · ${(info.triangles / 1000).toFixed(0)}k tris`;
+    if (!logged) { logged = true;
+      console.log(`[city3d] buildings=${buildings.length} blocks=${N * N} trees=${foliage.length} ` +
+        `lanterns=${lanterns.length} citizens=${CIT_N} trucks=${TRUCK_N} ` +
+        `drawCalls=${info.calls} triangles=${info.triangles}`); }
+    frames = 0; fpsT = 0;
+  }
+  adaptT += dt;
+  if (adaptT > 4 && fpsNow > 0) {
+    adaptT = 0;
+    if (fpsNow < 26 && adaptStep === 0) { adaptStep = 1; pixelCap = 1.15; onResize(); }
+    else if (fpsNow < 22 && adaptStep === 1) { adaptStep = 2; pixelCap = 1; onResize(); }
+    else if (fpsNow < 18 && adaptStep === 2) {
+      adaptStep = 3; renderer.shadowMap.enabled = false;
+      scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
+    }
+  }
+}
+applyDayNight(taipeiHour());
+applyCamera();
+renderer.setAnimationLoop(animate);
+
+// QA / debug hook for headless verification
+window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
+  spawnCrisis, blastAt, jumpTo, applyDayNight,
+  stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
+    trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
+    stalls: counters.length, containers: containers.length, clothes: clothes.length,
+    drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
+    fps: fpsNow, hour: curHour, night: nightF, score: game.score, hearts: game.hearts,
+    killed: game.killed, crisisCount: crises.length }) };
+</script>
+</body>
+</html>

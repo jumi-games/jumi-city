@@ -129,7 +129,7 @@ assert.ok(sim.chainSkill.feesTotal>0,'M9 operating fees must bite: '+sim.chainSk
 assert.ok(sim.chainSkill.capsEnd<=150,'M9 caps must not hoard unbounded: '+sim.chainSkill.capsEnd);
 // M9 審者回歸閘門(探針實測抓到,修了不准退回)
 assert.ok(!html.includes('不算逃c.dead=true'),'plane escape dead/leaks must not be swallowed by line comment (happy drained per frame)');
-assert.ok(html.includes('c.dead=true;G.stats.leaks++;G.stats.leakTypes.plane='),'plane escape must leak exactly once + count type (M10審修)');
+assert.ok(html.includes('else{c.dead=true;G.stats.leaks++;if(!c.seen)G.stats.unseenLeaks++;')&&html.includes('G.stats.leakTypes.plane='),'plane escape must leak exactly once + count type (M10審修+大改冤死歸零:沒看見先折返)');
 assert.ok(html.includes('!c.gone&&!c.leaving'),'leaving citizens must not count as population');
 assert.ok(html.includes("dc.type==='wall'&&!dc.cracked"),'cracked wall must be tap-harvestable like armor');
 // M9.1 閘門:評級實機校準(par表同步/SS逐局不氾濫/後段S可達/審者小項回歸)
@@ -172,7 +172,7 @@ assert.ok(sim.econ.hoard.winRate<sim.econ.manager.winRate&&sim.econ.splurge.winR
 // M10獨立審回歸閘門(上線版連打8局:囤積費扣款被註解吞/飛機漏不計/教學截斷)
 assert.ok(html.includes('G.caps-=fee;G.stats.fees+=fee; // M10囤積稅'),'hoard fee deduction must not be swallowed by line comment');
 assert.ok(!/\/\/[^\n]*G\.[a-zA-Z]+(\.[a-zA-Z]+)?\s*[-+*/]?=(?!=)/.test(html)&&!/\/\/[^\n]*G\.[a-zA-Z]+(\.[a-zA-Z]+)?\+\+/.test(html),'no state mutation inside line comments (M9 plane/M10 hoard/M12 ult class)');
-assert.ok(html.includes('G.leakTimes.push(G.t);G.chain=0; // M10審修'),'plane leak must count in leakTimes (nuke trigger)');
+assert.ok(html.includes('G.stats.leakTypes.plane=(G.stats.leakTypes.plane||0)+1;G.leakTimes.push(G.t);G.chain=0;'),'plane leak must count in leakTimes (nuke trigger)');
 for(const teach of ['裝甲:冷甲輕點拆,燒紅改用爆!','霧:實心爆打散,半透明輕點收!','護殼:甩尾敲裂,殼片蓄力爆連鎖收!','氣球:紅圈俯衝輕點煞車,落地+4!'])
   assert.ok(html.includes(teach),'M10 teach must fit 390px msg row: '+teach);
 console.log('M10 gates: reader',vg.skill.winRate,'lookup',vg.lookup.winRate,'nukeAbuse',vg.nukeAbuse.winRate,
@@ -226,6 +226,7 @@ assert.ok(html.includes('(pr-1.45)*0.15')&&fs.readFileSync(new URL('./sim-blast.
 assert.ok(sim.shardAB.m12.shardLeak<sim.shardAB.legacy.shardLeak,
   'M12 shard chain+slow must cut shard leaks: '+sim.shardAB.m12.shardLeak+' vs legacy '+sim.shardAB.legacy.shardLeak);
 assert.ok(sim.shardAB.m12.ssRate<=0.12,'M12 shard chain must not flood SS: '+sim.shardAB.m12.ssRate);
+console.log('shard verb leaks noBlast',vg.noBlast.leakTypes.shard,'reader',vg.skill.leakTypes.shard);
 assert.ok((vg.noBlast.leakTypes.shard||0)>(vg.skill.leakTypes.shard||0)*2.5,
   'M12 shard verb: noBlast must leak far more shards than reader');
 assert.ok(sim.chainSkill.leftPerGame>=0.3&&sim.chainSkill.returnsPerGame>=0.12,
@@ -269,5 +270,20 @@ console.log('M12 gates: shardLeak',sim.shardAB.m12.shardLeak,'vs legacy',sim.sha
   console.log('space gates: districts',distCount,'buildings',buildingCount,'world 2400x1600 VIEW_W1020 scrolling minimap+arrows+occlusion ok',
     'citHit reader',sim.skill.citHit,'chain/g',sim.chainSkill.citHitPerGame,'verbGate',vg.skill.citHit);
 }
-console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9+M10+M11+M12+SPACE systems, emoji retired, no secret, sim+text thresholds)');
+// 大改閘門(2026-12-22 使用者問不是要大改嗎):生產-消費迴圈/冤死歸零/建築立體環境判準/市民證整合
+for (const marker of ['updateEcon','PROD_MUL','stockFactor','drawCartW','drawStockCrates','加速生產','出口盈餘',
+  'c.seenT','c.held','heldUnseen','懸停!','紙飛機折返',
+  '排水管','冷氣室外機','污漬有故事','燈光引導','環境敘事','側面窗',
+  'citAvatarHtml','openCitizen','renderCitizens','citBtn2','citBtn3','活名冊','p.carry','stockPill',
+  'genSector','exploreUnknown','resolveExplore','drawUnknownGates','UNKNOWN_GATES','未知街區','city_explore','city3dBtn'])
+  assert.ok(html.includes(marker),'overhaul system missing: '+marker);
+assert.ok(!html.includes('citBuilt'),'citizen cards must be live roster, not build-once dead catalog');
+if (sim.skill.unseenLeaks !== undefined)
+  assert.ok(sim.skill.unseenLeaks === 0 && sim.idle.unseenLeaks === 0,
+    'unseen leaks must be 0 in sim: skill ' + sim.skill.unseenLeaks + ' idle ' + sim.idle.unseenLeaks);
+if (sim.skill.produced !== undefined)
+  assert.ok(sim.skill.produced > 20 && sim.skill.consumed > 20,
+    'production loop must actually run in sim: produced ' + sim.skill.produced + ' consumed ' + sim.skill.consumed);
+console.log('overhaul gates: econ loop + unseen-held + env-art + live citizen roster markers ok');
+console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9+M10+M11+M12+SPACE+OVERHAUL systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

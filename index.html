@@ -7,8 +7,9 @@
 body{user-select:none;-webkit-user-select:none;margin:0;background:#14101f;color:#fff;font-family:system-ui,"Noto Sans TC",sans-serif;overflow-x:hidden}
 #wrap{max-width:480px;margin:0 auto;height:100dvh;display:flex;flex-direction:column}
 #hud{display:flex;gap:6px;padding:7px 8px 1px;font-size:13px;font-weight:800;align-items:center}
-#hud2{display:flex;gap:3px;padding:2px 6px 0;font-size:11px;font-weight:700;align-items:center;color:#cfc2f5}
-#hud2 .pill{background:#221a3a;padding:2px 5px;white-space:nowrap}
+#hud2{display:flex;gap:2px;padding:2px 5px 0;font-size:10.5px;font-weight:700;align-items:center;color:#cfc2f5}
+#hud2 .pill{background:#221a3a;padding:2px 4px;white-space:nowrap}
+#citBtn2{flex:none;background:#453372;color:#fff;border-radius:99px;padding:6px 10px;font-size:12.5px;box-shadow:0 3px 10px rgba(0,0,0,.4)}
 #hud2>*{flex:none}#hud2 #heatBar{flex:1}
 #mute{white-space:nowrap}
 #questBar{margin:3px 8px 0;background:#2e2448;border-left:4px solid #ffcf3f;border-radius:8px;
@@ -117,6 +118,13 @@ body.postcard #citBtn{background:transparent;color:#cfc2f5;font-size:13px;paddin
 @keyframes citExpr{from{background-position:0 0}to{background-position:-700% 0}}
 .citCard b{display:block;font-size:15px;margin-top:4px}
 .citCard span{display:block;font-size:11px;color:#cfc2f5;line-height:1.35}
+.citCard.gone{filter:grayscale(.9);opacity:.55}
+.citCard.leaving{outline:2px solid #ff3b30}
+.citCard.quest{outline:2px solid #ffcf3f}
+.citCard.hl{outline:3px solid #ff8fab}
+.citAva{width:38px;height:38px;border-radius:50%;object-fit:cover;vertical-align:-12px;margin-right:7px;border:2px solid #453372}
+.qchip .citAva{width:20px;height:20px;vertical-align:-5px;margin-right:3px;border-width:1px}
+.qchip{cursor:pointer}
 </style><link rel="stylesheet" href="https://jumi-games.pages.dev/assets/mobile.css">
 </head><body class="postcard">
 <div id="wrap">
@@ -129,12 +137,13 @@ body.postcard #citBtn{background:transparent;color:#cfc2f5;font-size:13px;paddin
   <span class="pill">連鎖<span id="chain">0</span></span>
   <span class="pill" id="chaosPill">混亂 0</span>
   <span class="pill" id="pricePill">物價 x1.00</span>
+  <span class="pill" id="stockPill">庫存55</span>
   <span class="pill" id="popPill">人口14</span>
   <span class="pill" id="wavePill"></span><span>過熱</span><div id="heatBar"><div id="heatFill"></div></div>
   <button id="mute">音開</button>
  </div>
  <div id="questBar"></div>
- <div id="msgRow"><div id="msg">按住蓄力，放開引爆！炸危機，別炸市民！</div><button id="buildBtn">蓋設施</button></div>
+ <div id="msgRow"><div id="msg">按住蓄力，放開引爆！炸危機，別炸市民！</div><button id="citBtn2">市民</button><button id="buildBtn">蓋設施</button></div>
  <canvas id="cv"></canvas>
  <button id="ultBtn">焗米大招!</button>
 </div>
@@ -169,6 +178,7 @@ body.postcard #citBtn{background:transparent;color:#cfc2f5;font-size:13px;paddin
  <button id="startBtn" style="font-size:19px;padding:15px 26px">去炸!</button>
  <button id="bookBtn" style="background:#453372;color:#fff;margin-left:6px">市長手冊</button>
  <button id="citBtn" style="background:#453372;color:#fff;margin-left:6px">市民證</button>
+ <button id="city3dBtn" style="background:#2e6b8a;color:#fff;margin-left:6px">3D大城</button>
  <p style="font-size:12px" id="bestLine"></p>
  <details><summary>怎麼玩(玩過再看)</summary>
  <p style="font-size:12.5px" id="bookLine"></p>
@@ -198,6 +208,8 @@ body.postcard #citBtn{background:transparent;color:#cfc2f5;font-size:13px;paddin
  <div id="questLegend"></div>
  <h1 style="font-size:19px;margin-top:16px">長期目標</h1>
  <div id="goalList"></div>
+ <h1 style="font-size:19px;margin-top:16px">未知街區圖鑑</h1>
+ <div id="exploreList"></div>
  <button id="bookClose" style="margin-top:12px">關閉</button>
 </div></div>
 <div class="overlay" id="citOv" style="display:none"><div class="card">
@@ -205,6 +217,11 @@ body.postcard #citBtn{background:transparent;color:#cfc2f5;font-size:13px;paddin
  <p style="font-size:13px;color:#cfc2f5">14 位市民的臉是 GNM 3D 模型生成的,點卡片看他們變臉。別炸他們,他們記仇。</p>
  <div class="citGrid" id="citGrid"></div>
  <button id="citClose" style="margin-top:12px">關閉</button>
+</div></div>
+<div class="overlay" id="exploreOv" style="display:none"><div class="card">
+ <h1 id="exploreTitle">未知街區</h1>
+ <p id="exploreBody"></p>
+ <div class="choices" id="exploreChoices"></div>
 </div></div>
 <div class="overlay" id="buildOv" style="display:none"><div class="card">
  <h1>蓋設施</h1>
@@ -221,7 +238,8 @@ body.postcard #citBtn{background:transparent;color:#cfc2f5;font-size:13px;paddin
  <div id="endPreview"></div>
  <button id="againBtn">復仇再戰</button>
  <div class="endRow"><button id="shareBtn" style="background:#ff5d8f;color:#fff">下戰書</button>
- <button id="endBookBtn" style="background:#453372;color:#fff">市長手冊</button></div>
+ <button id="endBookBtn" style="background:#453372;color:#fff">市長手冊</button>
+ <button id="citBtn3" style="background:#453372;color:#fff">市民證</button></div>
  <details id="endDetails"><summary>戰報詳情</summary>
  <div class="hookList" id="nextHooks"></div>
  <p id="endStats"></p>
@@ -512,10 +530,14 @@ function updateQuestBar(){ // M6 委託列:圖示+進度點,長文字收手冊�
  const bar=$('questBar');if(!G||!G.quests){bar.innerHTML='';return;}
  const active=G.quests.filter(q=>G.t>=q.at),next=G.quests.find(q=>G.t<q.at);
  bar.innerHTML=active.map(q=>{const d=questDef(q);
-  return '<span class="qchip'+(q.done?' done':q.failed?' failed':'')+'" title="'+d.label(q.citizen)+'">'
+  return '<span class="qchip'+(q.done?' done':q.failed?' failed':'')+'" data-citizen="'+q.citizen+'" title="'+d.label(q.citizen)+'（點了跳到他身邊）">'
+   +citAvatarHtml(q.citizen)
    +iconSvg(q.done?'check':d.icon,q.done?'#9dffb0':q.failed?'#ff8fab':'#ffcf3f')
    +q.citizen+questDots(q)+'</span>';}).join('')
   +(next?'<span class="qchip" style="opacity:.6">'+iconSvg('star','#cfc2f5')+next.at+'秒</span>':'');
+ bar.querySelectorAll('[data-citizen]').forEach(ch=>{ch.onclick=()=>{
+  const p=G.citizens.find(x=>x.name===ch.dataset.citizen);
+  if(p&&!p.gone){camJump(p.wx,p.wy);say('鏡頭跳到'+p.name+'身邊');}};});
 }
 function checkQuests(final){
  if(!G||!G.quests)return;
@@ -645,7 +667,7 @@ function loadFacilities(){try{const f=JSON.parse(localStorage.getItem('city_faci
 function saveFacilities(){localStorage.setItem('city_facilities',JSON.stringify(G.facilities));}
 function newGame(){
  const citizens=CITIZEN_DEFS.map((d,i)=>{const R=DIST_RECT[d[1]];
-  return{name:d[0],home:d[1],job:d[2],cloth:d[3],hair:d[4],skin:d[5],
+  return{idx:i,name:d[0],home:d[1],job:d[2],cloth:d[3],hair:d[4],skin:d[5],
   wx:R.x+90+Math.random()*420,wy:R.y+430+Math.random()*300,x:0,y:0,s:1,lane:Math.random(),vx:0,dir:1,walkPh:Math.random()*6,moving:false,
   state:'work',mood:0,heart:+(localStorage.getItem('heart_'+d[0])||0),
   hurt:0,saved:0,injured:0,gone:false,leaving:false,returning:false,
@@ -664,7 +686,9 @@ function newGame(){
   parts:[],floats:[],rings:[],spawnT:.4,charging:null,over:false,settleAt:[Math.round(dur/3),Math.round(dur*2/3)],settleIdx:0, // M6審修:小結算跟短局等比(60秒局20/40,不在終點彈)
   radiusMul:1,heatMul:1,arc:0,citMul:1,slowMo:false,perfectHeal:0,double:false,scoreMul:1,
   chaos:0,cops:[],ult:0,caps:+(localStorage.getItem('city_caps')||0),facilities:loadFacilities(),
-  stats:{kills:0,citHit:0,unseenLeaks:0,camJumps:0,firesLit:0,firesOut:0,knocked:0,intercepted:0,leaks:0,overheat:0,perfect:0,blasts:0,balloonSaved:0,balloonHit:0,balloonPush:0,balloonCrash:0,diveSave:0,crashWindows:0,dispersed:0,returns:0,left:0,tax:0,builds:0,bossKill:0,swipes:0,swipeKills:0,comboTail:0,taps:0,defuse:0,ultScore:0,cracked:0,fees:0,leakTypes:{}},taught:{},emptyT:0,popWarned:0,projectsActive:null,migCd:0,retCd:0,windDir:1,windT:6,
+  stats:{kills:0,citHit:0,unseenLeaks:0,heldUnseen:0,camJumps:0,firesLit:0,firesOut:0,knocked:0,intercepted:0,leaks:0,overheat:0,perfect:0,blasts:0,balloonSaved:0,balloonHit:0,balloonPush:0,balloonCrash:0,diveSave:0,crashWindows:0,dispersed:0,returns:0,left:0,tax:0,builds:0,bossKill:0,swipes:0,swipeKills:0,comboTail:0,taps:0,defuse:0,ultScore:0,cracked:0,fees:0,produced:0,consumed:0,delivered:0,exported:0,shortages:0,boosts:0,cartsLost:0,explored:0,secretsFound:0,leakTypes:{}},taught:{},emptyT:0,popWarned:0,projectsActive:null,migCd:0,retCd:0,windDir:1,windT:6,
+  econ:{stock:55,cap:120,prod:0,cons:0,carts:[],cartT:2.5,boostT:0,boostDi:-1,exportT:0,shortWarned:0}, // 生產-消費迴圈:市民上班生產->庫存->全城消費/貨車配送/盈餘出口換罐蓋;缺貨物價漲幸福掉
+  exploreCd:0,secret:null, // 無盡未知:城外程序生成街區/事件/秘密,探索永遠有下一區
   boss:null,bossSpawned:false,fires:[],priceShown:1,priceFlip:0,districtHp:[...carry.hp],prosperity:[...carry.pros],
   repairing:carry.hp.map(h=>h<70),grudgeQueue:[...carry.grudge],
   revenge:carry.grudge.length?{name:carry.grudge[0],at:14+Math.random()*8,state:'wait',t:0}:null,
@@ -681,7 +705,8 @@ function newGame(){
   chaosAts:sn>=3?[dur*0.34,dur*0.66]:[dur*(0.42+Math.random()*0.14)],chaosDone:[],banner:null};
 }
 const hourOf=()=> (START_HOUR+G.t/15)%24;
-const priceOf=()=>1+(100-G.districtHp[2])*0.018*(G.priceMul||1)*(1-0.05*((G.prosperity&&G.prosperity[2])||0))*((G.repairing&&G.repairing[2]&&G.districtHp[2]<70)?0.55:1); // 修復中臨時攤位壓物價,防死亡螺旋
+const stockFactor=()=>G&&G.econ?clamp(1+(45-G.econ.stock)*0.0045,0.90,1.22):1; // 庫存45中性;缺貨漲價、盈餘降價(生產迴圈進物價,不是裝飾數字)
+const priceOf=()=>(1+(100-G.districtHp[2])*0.018*(G.priceMul||1)*(1-0.05*((G.prosperity&&G.prosperity[2])||0))*((G.repairing&&G.repairing[2]&&G.districtHp[2]<70)?0.55:1))*stockFactor(); // 修復中臨時攤位壓物價,防死亡螺旋
 const popCount=()=>G.citizens.filter(c=>!c.gone&&!c.leaving).length; // M9審修:拖行李離城中不算人口(與sim instant-gone對齊,空城判定不灌水)
 // M9 生存判定:空城不是守住。幸福上限跟人口+存活街區連動(人走/區夷平,上限就降)
 const aliveDistricts=()=>G.districtHp.filter(h=>h>0).length;
@@ -743,7 +768,7 @@ function spawnCrisis(){
  else if(G.sessionN>=2&&fr>0.18&&roll<.32)type='armor';   // 第2局裝甲
  else if(G.sessionN>=5&&fr>0.2&&roll<.38)type='wall';     // M9第5局護殼:只能甩尾敲殼
  else if(G.sessionN>=5&&fr>0.16&&roll<.43){ // M9紙飛機群:橫排飛來,只能甩尾掃(爆/點只吹偏)
-  const dir=Math.random()<.5?1:-1,wy0=200+Math.random()*1100;
+  const dir=Math.random()<.5?1:-1,wy0=clamp(CAM.wy-320+Math.random()*640,160,1440); // 紙飛機從鏡頭帶進場,不從看不見的排飛走
   for(let i=0;i<3;i++){const c={wx:dir>0?-160-i*330:WORLD_W+160+i*330,wy:wy0+((i%2)?90:-60),
    alt:300+Math.random()*120,x:0,y:0,s:1,type:'plane',
    vy:16+Math.random()*8,vx:dir*(48+Math.random()*16),hp:1,r:15,age:0,dead:false,baseVy:20};
@@ -755,7 +780,7 @@ function spawnCrisis(){
   else if(fr>0.28&&kind<.48)type='tank';else if(fr>0.4&&kind<.58)type='split';}
  // M7 繁榮吸引危機:繁榮>=4的街區更容易被盯上(繁榮是風險不是純獎勵)
  let di=pickSpawnDistrict(); // 空間重建:危機來自街區(加權)
- const rich=G.prosperity.map((v,i)=>v>=4?i:-1).filter(i=>i>=0);
+ const rich=G.prosperity.map((v,i)=>v>=4&&inView(distCenter(i).x,distCenter(i).y,240)?i:-1).filter(i=>i>=0); // 繁榮吸引只准近區(遠區富區偷襲=冤死來源,大改堵掉)
  if(rich.length&&Math.random()<0.16*rich.length)di=rich[Math.floor(Math.random()*rich.length)];
  {const dc=distCenter(di);if(!inView(dc.x,dc.y,240)&&['fast','meteor','ghost'].includes(type))type='fire';} // 遠方只放慢速型(外審:快速型遠方=數學冤死)
  const base={x:0,y:-24,type,age:0,dead:false};
@@ -821,8 +846,8 @@ function blast(x,y,r,opts={}){
   if(c.type==='tank')dmg=Math.max(dmg,2); // 蓄滿大爆對坦克2傷,兩爆裂坦克
   c.hp-=dmg;
   if(c.hp<=0&&!c.dead){c.dead=true;kills++;G.stats.kills++;
-   if(c.type==='shard'){let chained=0; // M12連鎖殼片:爆收一顆連鎖60px內殼片(外審A,半徑收窄防SS氾濫;後段量大收得完)
-    for(const o of G.crises)if(!o.dead&&o!==c&&o.type==='shard'&&Math.hypot(o.x-c.x,o.y-c.y)<60){
+   if(c.type==='shard'){let chained=0; // M12連鎖殼片:爆收一顆連鎖95px內殼片(外審A,半徑收窄防SS氾濫;後段量大收得完)
+    for(const o of G.crises)if(!o.dead&&o!==c&&o.type==='shard'&&Math.hypot(o.x-c.x,o.y-c.y)<95){
      o.dead=true;chained++;kills++;G.stats.kills++;burst(o.x,o.y,11,'#aef3ff',180,'spark');}
     if(chained>0){G.stats.shardChain=(G.stats.shardChain||0)+chained;
      float(c.x,c.y-34,'連鎖殼片x'+(chained+1)+'!','#aef3ff',15);beep(1318,.16,'triangle',.18);}}
@@ -853,6 +878,12 @@ function blast(x,y,r,opts={}){
     const range=G.blackoutT>0?0:weather.id==='storm'?260:weather.id==='rain'?220:160;
     for(const c of G.crises)if(!c.dead&&c.type!=='balloon'&&Math.hypot(c.x-p.x,c.y-p.y)<range)damage(c,1);}
   }}
+ // 貨車:爆風掃到配送貨車=貨物損失(護路抉擇:大道上別亂蓄滿)
+ if(G.econ)for(const cart of G.econ.carts){if(cart.lost||cart.done)continue;
+  if(Math.hypot(cart.x-x,cart.y-14-y)<r*0.72){cart.lost=true;G.stats.cartsLost++;
+   burst(cart.x,cart.y-16,18,'#c97a3c',170,'debris');
+   float(cart.x,cart.y-46,'貨車被炸!貨沒了','#ff8fab',14);
+   hurtHappy(2,'貨物損失',cart.x,cart.y-30);}}
  // 市民:記仇/感恩跨局,受傷去醫院或回家
  for(const p of G.citizens){if(p.gone)continue;
   const py=citY(p);
@@ -1008,6 +1039,147 @@ function updateRevenge(dt){
    p.heart=-1;localStorage.setItem('heart_'+p.name,-1);
    bubble(p,'哼!扯平了!');
    say(rv.name+'砸了市場!物價x'+priceOf().toFixed(2)+',他氣消了');}}}
+// ---- 無盡未知探索(大改):貓城外永遠有下一區。程序生成未知街區(名字/地標/事件/秘密),
+// 每日種子+序號決定性生成(同日同序號同街區,可分享),序號無上限=探索無盡。
+// 入口:城四邊霧門輕點(花12罐蓋,冷卻18秒)。事件三抉擇有代價,秘密藏在本城某街區等玩家去點。
+const EXPLORE_PRE=['霧','鹹','月','鐵','紙','湯','影','鹽','風','夢','鏽','蜜','夜','潮','灰','金'];
+const EXPLORE_MID=['港','巷','丘','市','橋','塔','窟','原','島','街','谷','埠','林','井','場','門'];
+const EXPLORE_LAND=['倒著走的鐘樓','會呼嚕的倉庫','只在雨天出現的攤','貓形狀的山','沉在霧裡的車站','開滿罐頭花的坡','沒有門的金庫','倒映另一座城的池塘','會自己搬家的夜市','長滿魚乾的樹'];
+const EXPLORE_EVENTS=[
+ {id:'vault',t:'古罐頭窖',d:'地窖裡堆著前任市長藏的罐頭,門口有機關。'},
+ {id:'strays',t:'流浪貓群',d:'一群沒看過的貓盯著你,尾巴全豎起來。'},
+ {id:'market',t:'霧中市集',d:'攤販不收錢,只收故事和罐蓋。'},
+ {id:'storm',t:'危機巢穴',d:'危機在這裡築巢,巢裡好像有好東西。'},
+ {id:'spring',t:'呼嚕泉',d:'泉水冒泡的聲音像貓在呼嚕,市民想搬來住。'},
+ {id:'ruin',t:'舊城遺跡',d:'牆上刻著和貓城一模一樣的街道圖,只是多了一區。'}];
+function exploreRng(n){let s=(daySeed*100003+n*7919)>>>0;for(let i=0;i<5;i++){s=(s+0x6D2B79F5)>>>0;s=Math.imul(s^(s>>>15),1|s);}
+ return()=>{s=(s+0x6D2B79F5)>>>0;let t=Math.imul(s^(s>>>15),1|s);
+  t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};}
+function genSector(n){const R=exploreRng(n);
+ const name=EXPLORE_PRE[Math.floor(R()*EXPLORE_PRE.length)]
+  +EXPLORE_MID[Math.floor(R()*EXPLORE_MID.length)]
+  +(R()<0.4?EXPLORE_MID[Math.floor(R()*EXPLORE_MID.length)]:'')+'區';
+ return{n,name,landmark:EXPLORE_LAND[Math.floor(R()*EXPLORE_LAND.length)],
+  event:EXPLORE_EVENTS[Math.floor(R()*EXPLORE_EVENTS.length)],
+  secretDi:Math.floor(R()*8),rich:0.6+R()*1.1,danger:R()};}
+const exploreSave=()=>store.get('city_explore',{n:0,log:[],secrets:0});
+let pendingSector=null,explorePrevPaused=false;
+function exploreUnknown(){
+ if(!G||G.over)return;
+ if(G.exploreCd>0){say('探索隊還在路上…'+Math.ceil(G.exploreCd)+'秒後再出發');return;}
+ if(G.caps<12){say('探索要12罐蓋乾糧,目前'+G.caps+'…先守城賺罐');return;}
+ G.caps-=12;localStorage.setItem('city_caps',G.caps);
+ const save=exploreSave(),sec=genSector(save.n+1);pendingSector=sec;
+ explorePrevPaused=paused;paused=true;G.charging=null;
+ $('exploreTitle').textContent='未知街區 No.'+sec.n+' '+sec.name;
+ $('exploreBody').innerHTML='霧散開一角:<b>'+sec.landmark+'</b>。<br><b>'+sec.event.t+'</b>——'+sec.event.d
+  +'<br><span style="color:#cfc2f5">秘密線索:回城後輕點「'+DISTRICTS[sec.secretDi].n+'」的主建築找找。</span>';
+ const box=$('exploreChoices');box.innerHTML='';
+ [['深入探索','賭一把:好東西或危機巢,看命'],['謹慎交易','花罐蓋換庫存與好感,穩穩的'],['先撤退','退回6罐蓋,這區記在圖鑑,下次是新的一區']]
+ .forEach(([t,d],i)=>{const b=document.createElement('button');b.className='choice';
+  b.innerHTML='<b>'+t+'</b><span>'+d+'</span>';
+  b.onclick=()=>resolveExplore(i);box.appendChild(b);});
+ $('exploreOv').style.display='flex';beep(523,.2,'triangle',.16);}
+function resolveExplore(choice){
+ const sec=pendingSector;if(!sec)return;pendingSector=null;
+ $('exploreOv').style.display='none';paused=explorePrevPaused;last=performance.now();
+ G.exploreCd=18;G.stats.explored++;
+ const save=exploreSave();save.n=sec.n;
+ save.log=[...(save.log||[]),{n:sec.n,name:sec.name,event:sec.event.t}].slice(-60);
+ store.set('city_explore',save);
+ G.secret={di:sec.secretDi,from:sec.name,found:false};
+ const R=exploreRng(sec.n*31+choice),scale=Math.sqrt(sec.n);
+ if(choice===2){addCaps(6);say('撤退:'+sec.name+'記進圖鑑了,霧外永遠還有下一區');return;}
+ if(choice===1){const cost=Math.min(G.caps,8);
+  G.caps-=cost;localStorage.setItem('city_caps',G.caps);
+  G.econ.stock=clamp(G.econ.stock+18*sec.rich,0,G.econ.cap);
+  G.happy=Math.min(happyCap(),G.happy+4);
+  say(sec.name+'交易成功:庫存+'+Math.round(18*sec.rich)+',市民開心');sfxThank();return;}
+ // 深入:事件結算,富饒與危險同源
+ const roll=R();
+ if(roll<0.42){const gain=Math.round((16+18*sec.rich)*Math.min(2.2,scale));
+  addCaps(gain);G.econ.stock=clamp(G.econ.stock+10,0,G.econ.cap);
+  say('深入'+sec.name+'挖到寶!罐蓋+'+gain);sfxPerfect();}
+ else if(roll<0.72){const di=Math.floor(R()*8);
+  G.prosperity[di]=Math.min(5,(G.prosperity[di]||0)+1);
+  G.happy=Math.min(happyCap(),G.happy+6);
+  const p=G.citizens[Math.floor(R()*G.citizens.length)];
+  if(p){p.heart=clamp(p.heart+1,-3,5);localStorage.setItem('heart_'+p.name,p.heart);
+   bubble(p,sec.name+'好棒!');}
+  say(sec.name+'的新朋友來了:'+DISTRICTS[di].n+'繁榮+1');sfxThank();}
+ else{for(let i=0;i<3;i++)spawnCrisis();
+  hurtHappy(5,'探索驚動危機');
+  say(sec.name+'是危機巢!牠們跟著探索隊回城了!');sfxAlarm();}
+}
+const UNKNOWN_GATES=[{wx:120,wy:800},{wx:2280,wy:800},{wx:1200,wy:90},{wx:1200,wy:1510}];
+function drawUnknownGates(light){ // 城四邊霧門:未知在那裡,輕點出發
+ if(!G||isPostcard())return;
+ for(const g of UNKNOWN_GATES){const q=proj(g.wx,g.wy);
+  if(q.x<-70||q.x>W+70||q.y<-70||q.y>H+70)continue;
+  const pu=1+Math.sin(performance.now()/420+g.wx)*0.08;
+  const gr=ctx.createRadialGradient(q.x,q.y-26*q.s,4,q.x,q.y-26*q.s,54*q.s*pu);
+  gr.addColorStop(0,'rgba(190,220,255,.55)');gr.addColorStop(1,'rgba(190,220,255,0)');
+  ctx.fillStyle=gr;ctx.beginPath();ctx.arc(q.x,q.y-26*q.s,54*q.s*pu,0,6.28);ctx.fill();
+  ctx.fillStyle='rgba(230,242,255,.92)';ctx.font='900 '+Math.round(30*q.s)+'px system-ui';
+  ctx.textAlign='center';ctx.fillText('?',q.x,q.y-16*q.s);
+  ctx.fillStyle='rgba(16,10,30,.8)';rr(q.x-34,q.y+4,68,16,8);ctx.fill();
+  ctx.fillStyle='#bfe0ff';ctx.font='900 10.5px system-ui';
+  ctx.fillText(G.exploreCd>0?'探索中…':'未知街區',q.x,q.y+15.5);}}
+// ---- 生產-消費迴圈(大改):市民在工作街區生產->庫存->全城消費+貨車沿路配送+盈餘出口換罐蓋。
+// 玩家抉擇:保工人/保市場港邊(生產地) vs 追危機;輕點生產建築花8罐蓋加速12秒;爆到貨車貨物損失。
+// 缺貨:物價漲(stockFactor)+幸福掉+市民喊餓;盈餘:物價降+出口罐蓋。拿掉市民/街區,迴圈就停——不是自動數字。
+const PROD_MUL=[0.7,0.7,1.5,1.1,1.4,0.9,0.6,0.5]; // 市場/港邊是生產心臟
+function updateEcon(dt,hour){
+ const E=G.econ;if(!E)return;
+ if(E.boostT>0)E.boostT-=dt;
+ let prod=0;
+ for(const p of G.citizens){p.carry=false;
+  if(p.gone||p.leaving||p.injured>0)continue;
+  const working=p.state==='work'||(p.state==='night'&&p.job===3)||(p.state==='shop'&&p.job===2);
+  if(!working)continue;
+  const di=p.job,hp=G.districtHp[di];if(hp<=0)continue;
+  prod+=0.19*PROD_MUL[di]*(0.25+0.75*hp/100)*(1+0.08*(G.prosperity[di]||0))
+   *(E.boostT>0&&E.boostDi===di?2.1:1)*(p.heart>=3?1.25:p.heart<=-2?0.6:1); // 感恩市民多做、記仇市民怠工
+  p.carry=p.moving&&((G.t*0.5+p.walkPh)%3<1.4);}
+ const pop=popCount();
+ const cons=pop*(hour>=22||hour<6?0.05:hour>=17?0.135:0.115); // 夜裡少吃、傍晚夜市大吃
+ E.prod=prod;E.cons=cons;
+ const before=E.stock;
+ E.stock=clamp(E.stock+(prod-cons)*dt,0,E.cap);
+ G.stats.produced+=prod*dt;G.stats.consumed+=Math.min(cons*dt,before+prod*dt);
+ if(E.stock<=8){G.happy-=dt*0.55; // 缺貨全城餓
+  if(!E.shortWarned){E.shortWarned=1;G.stats.shortages++;
+   say('庫存見底!市民沒飯吃——保市場港邊、點建築加速生產!');sfxGrumble();}}
+ else if(E.stock>20)E.shortWarned=0;
+ if(E.stock>=92&&G.districtHp[4]>0){E.exportT+=dt; // 盈餘經港邊出口換罐蓋(港邊夷平就出口不了)
+  if(E.exportT>=5){E.exportT=0;E.stock-=10;G.stats.exported+=10;
+   const q=proj(300,1420);addCaps(3,clamp(q.x,40,W-40),q.y-60);
+   float(clamp(q.x,40,W-40),q.y-84,'出口盈餘+3罐','#9dffb0',13);}}
+ else E.exportT=0;
+ // 貨車配送:庫存夠就從市場/港邊沿大道送去住宅/夜市/公園,送達幸福小漲;爆到貨車損失貨物
+ E.cartT-=dt;
+ if(E.cartT<=0){E.cartT=4.2;
+  if(E.stock>14&&E.carts.length<3){
+   const from=(G.districtHp[4]>0&&Math.random()<0.5)?4:2;
+   const to=hour>=17&&hour<23?3:hour>=7&&hour<17?0:6;
+   if(G.districtHp[from]>0&&G.districtHp[to]>0){
+    const a=distCenter(from),b=distCenter(to);
+    const aveY=from<4?800:1468,aveY2=to<4?800:1468;
+    E.carts.push({wx:a.x,wy:a.y+300,x:0,y:0,s:1,load:6,to,
+     path:[[a.x,aveY],[b.x,aveY],[b.x,aveY2],[b.x,b.y+300]],pi:0,dir:1});
+    E.stock-=6;}}}
+ for(const cart of E.carts){const tgt=cart.path[cart.pi];
+  if(!tgt){cart.done=true;continue;}
+  const dx=tgt[0]-cart.wx,dy=tgt[1]-cart.wy,d=Math.hypot(dx,dy),spd=330*dt;
+  if(d<spd+4){cart.wx=tgt[0];cart.wy=tgt[1];cart.pi++;
+   if(cart.pi>=cart.path.length&&!cart.done){cart.done=true;G.stats.delivered++;
+    G.happy=Math.min(happyCap(),G.happy+0.7);
+    const q=proj(cart.wx,cart.wy);
+    float(clamp(q.x,40,W-40),q.y-52,'貨送到了!','#9dffb0',12);beep(880,.1,'sine',.07);}}
+  else{cart.wx+=dx/d*spd;cart.wy+=dy/d*spd;cart.dir=dx>=0?1:-1;}
+  syncEnt(cart);}
+ E.carts=E.carts.filter(c=>!c.done&&!c.lost);
+}
 function update(dt){
  if(!G||G.over||paused)return;
  if(G.freeze>0){G.freeze-=dt;return;}
@@ -1043,6 +1215,8 @@ function update(dt){
  const popNow=popCount();
  if(popNow<=6)G.happy-=1.1*dt; // M9空城衰減:人走光幸福自己垮,氣球落地也救不回空城
  G.happy=Math.min(happyCap(),G.happy); // M9幸福上限跟人口/街區連動
+ updateEcon(dt,hour); // 生產-消費迴圈(市民上班/庫存/貨車/出口)
+ if(G.exploreCd>0)G.exploreCd-=dt;
  if(popNow<9&&G.popWarned<1){G.popWarned=1;say('人口剩 '+popNow+'/14!結算要守住至少 '+WIN_POP+' 人,空城=下台——保市場壓物價!');}
  if(popNow>=10)G.popWarned=0;
  if(aliveDistricts()<=WIN_DIST&&G.popWarned<2){G.popWarned=2;say('街區只剩 '+aliveDistricts()+'/8 存活!再夷平一區結算就輸了!');}
@@ -1079,17 +1253,23 @@ function update(dt){
   syncEnt(G.boss);
   if(G.boss.twin){G.boss2={wx:clamp(CAM.wx+320,200,WORLD_W-200),wy:clamp(CAM.wy+260,180,WORLD_H-200),alt:700,x:0,y:-90,vy:30,r:34,hp:5+(G.legend||0),dead:false};syncEnt(G.boss2);}
   say(G.boss.twin?'雙核心掉下來了!兩個都要炸,圈圈對準暴擊!':'金庫核心掉下來了!圈圈對準時炸是暴擊!');beep(196,.5,'sawtooth',.25);}
- if(G.boss&&!G.boss.dead){G.boss.alt-=G.boss.vy*dt;G.boss.wx+=Math.sin(G.t*1.3)*135*dt;syncEnt(G.boss);
+ if(G.boss&&!G.boss.dead){if(inView(G.boss.wx,G.boss.wy,30))G.boss.seenT=(G.boss.seenT||0)+dt;
+  G.boss.alt-=G.boss.vy*dt;if((G.boss.seenT||0)<0.8&&G.boss.alt<210)G.boss.alt=210; // 核心沒被看見也懸停,不冤落地
+  G.boss.wx+=Math.sin(G.t*1.3)*135*dt;syncEnt(G.boss);
   if(G.boss.alt<=46){G.boss.dead=true;const bdi=distOfWorld(G.boss.wx,G.boss.wy);G.districtHp[bdi]=Math.max(0,G.districtHp[bdi]-35);
    let panic=3;for(const p of G.citizens)if(panic>0&&!p.gone&&!p.leaving){p.patience=1;panic--;} // M10核心落地恐慌:耐心爆表但仍受遷移速率上限,不再3人同幀消失
    hurtHappy(30,'核心落地!',G.boss.x,G.boss.y);
    G.shake=18;burst(G.boss.x,G.boss.y+30,54,'#ff5d5d',290,'spark');}}
- if(G.boss2&&!G.boss2.dead){G.boss2.alt-=G.boss2.vy*dt;G.boss2.wx+=Math.sin(G.t*1.7+2)*160*dt;syncEnt(G.boss2);
+ if(G.boss2&&!G.boss2.dead){if(inView(G.boss2.wx,G.boss2.wy,30))G.boss2.seenT=(G.boss2.seenT||0)+dt;
+  G.boss2.alt-=G.boss2.vy*dt;if((G.boss2.seenT||0)<0.8&&G.boss2.alt<210)G.boss2.alt=210;
+  G.boss2.wx+=Math.sin(G.t*1.7+2)*160*dt;syncEnt(G.boss2);
   if(G.boss2.alt<=40){G.boss2.dead=true;const bdi2=distOfWorld(G.boss2.wx,G.boss2.wy);G.districtHp[bdi2]=Math.max(0,G.districtHp[bdi2]-28);
    hurtHappy(22,'副核心落地!',G.boss2.x,G.boss2.y);G.shake=16;}}
  G.windT-=dt;if(G.windT<=0){G.windT=6;G.windDir*=-1; // M10風向每6秒翻轉:霧隨風飄,預判提前量(畫面左上風向箭頭)
   float(G.windDir>0?54:W-54,44,G.windDir>0?'風向→':'←風向','#7bf1ff',13);}
  for(const c of G.crises){c.age+=dt;if(c.baseVy===undefined)c.baseVy=Math.max(30,c.vy);
+  if(inView(c.wx,c.wy,30))c.seenT=(c.seenT||0)+dt; // 冤死歸零:危機必須被玩家看見滿0.8秒才准落地/逃走
+  c.seen=(c.seenT||0)>=0.6;
   if(c.type==='ghost')c.vx+=(G.windDir*42-c.vx)*Math.min(1,dt*1.6); // M10霧隨風向移動,查表瞄原地會偏
   if(c.type==='balloon'&&!c.dive&&c.age>c.diveAt&&c.y>110){c.dive=true;c.baseVy=92; // M10氣球失控俯衝
    float(c.x,c.y-34,'氣球俯衝!推一把','#ff8fab',13);if(!G.taught.balloon){G.taught.balloon=1;
@@ -1098,10 +1278,21 @@ function update(dt){
   if(c.slowT>0)c.slowT-=dt; // M11爆打散緩速
   if(c.shieldT>0)c.shieldT-=dt; // M11審修氣球護盾冷卻
   c.wx+=(c.vx+weather.wind+(G.affixes&&G.affixes.includes('gale')?22:0)+(G.typhoonT>0?55*Math.sin(G.t*1.7):0))*6.15*dt;
-  c.alt-=c.vy*(c.slowT>0?0.5:1)*dt;syncEnt(c); // 空間重建:高度落向街區地面
-  if(c.type==='plane'){if((c.vx>0&&c.wx>WORLD_W+240)||(c.vx<0&&c.wx<-240)){ // 進場中的飛機在畫面外不算逃,飛出城只漏一次
-    c.dead=true;G.stats.leaks++;G.stats.leakTypes.plane=(G.stats.leakTypes.plane||0)+1;G.leakTimes.push(G.t);G.chain=0; // M10審修:飛機漏也要進leakTypes/leakTimes(結算漏最多+核彈漏8觸發不漏計)
-    hurtHappy(6,'飛機逃了',clamp(c.x,30,W-30),c.y);}} // M11紙飛機逃逸幸福-4 // 紙飛機飛出城=漏,甩尾掃才算守住
+  c.alt-=c.vy*(c.slowT>0?0.5:1)*dt;
+  // 冤死歸零硬規則:有害危機沒被看見滿0.8秒,降到190就懸停預警(箭頭+小地圖紅點),
+  // 玩家跳鏡頭看見它才繼續掉。畫面外漏怪在數學上不可能,不是量測口徑遊戲。
+  c.held=false;
+  if(!c.seen&&!['plane','balloon','fish','rat'].includes(c.type)&&c.alt<240){
+   c.alt=238;c.held=true;
+   if(!c.heldCounted){c.heldCounted=true;G.stats.heldUnseen++;
+    if(G.chainMsgCd<=0){G.chainMsgCd=4;say('畫面外有危機懸停!點紅箭頭跳過去看它!');sfxAlarm();}}}
+  syncEnt(c); // 空間重建:高度落向街區地面
+  if(c.type==='plane'){if((c.vx>0&&c.wx>WORLD_W+240)||(c.vx<0&&c.wx<-240)){
+    if(!c.seen&&(c.loops||0)<2){c.loops=(c.loops||0)+1;c.vx*=-1; // 沒被看見的飛機折返再飛一次,不冤逃
+     c.wx=clamp(c.wx,60,WORLD_W-60);say('紙飛機折返了!甩尾掃它!');}
+    else{c.dead=true;G.stats.leaks++;if(!c.seen)G.stats.unseenLeaks++;
+    G.stats.leakTypes.plane=(G.stats.leakTypes.plane||0)+1;G.leakTimes.push(G.t);G.chain=0;
+    hurtHappy(6,'飛機逃了',clamp(c.x,30,W-30),c.y);}}}
   else{if(c.wx<70){c.wx=70;c.vx=Math.abs(c.vx);}if(c.wx>WORLD_W-70){c.wx=WORLD_W-70;c.vx=-Math.abs(c.vx);}syncEnt(c);}
   if(c.alt<=0&&c.type!=='plane'&&!c.dead){c.dead=true;const gy2=proj(c.wx,c.wy).y;
    if(c.type==='fish'){G.happy=Math.min(100,G.happy+3);addCaps(3,c.x,gy2-48);setCatMood('sneak',1.8); // M12偷吃心虛:魚落地焗米左右張望
@@ -1113,7 +1304,7 @@ function update(dt){
     burst(c.x,gy2-8,16,'#ff8fab',170,'spark');beep(220,.25,'square',.16);}
    else if(c.type==='balloon'){G.stats.balloonSaved++;G.happy=Math.min(100,G.happy+4);addCaps(2,c.x,gy2-48);
     float(c.x,gy2-40,'平安落地+4','#9dffb0',13);beep(880,.15);}
-   else{G.stats.leaks++;if(!inView(c.wx,c.wy,40))G.stats.unseenLeaks++; // 冤死量測:畫面外漏怪
+   else{G.stats.leaks++;if(!c.seen)G.stats.unseenLeaks++; // 冤死歸零:seen<0.8秒的危機被懸停擋住,這行應永遠不觸發(check閘門盯)
     G.stats.leakTypes[c.type]=(G.stats.leakTypes[c.type]||0)+1;G.leakTimes.push(G.t);G.chain=0;const di=distOfWorld(c.wx,c.wy);
     const before=G.districtHp[di];
     const facGap=G.sessionN>=4?Math.max(0,3-G.facilities.filter(Boolean).length)*3:0; // M9不蓋設施後期吃虧:防災缺口漏怪更痛
@@ -1129,6 +1320,8 @@ function update(dt){
      say(DISTRICTS[di].n+'攤位起火了!市民提水,水道具/大爆吹熄!');beep(392,.2,'sawtooth',.15);}
     G.shake=Math.max(G.shake,7);burst(c.x,gy2,20,'#ff5d5d',210,'spark');
     burst(c.x,gy2,8,'#8a7a5c',160,'debris');beep(110,.3,'sawtooth',.22);}}}
+ {const heldN=G.crises.filter(c=>c.held&&!c.dead).length;
+  if(heldN)G.happy-=Math.min(2.2,heldN*0.85)*dt;} // 懸停不是免費:危機在霧外壓城,拖著不去看幸福一直掉
  G.crises=G.crises.filter(c=>!c.dead);
  // M5 突發混亂事件(外部審:規律掉落太死板,要不可預測撕裂感)
  if(G.chaosAts.some(at=>G.t>=at&&!(G._chaosFiredAt||[]).includes(at))){
@@ -1328,6 +1521,9 @@ function updateHud(hour,pr){
  if(Math.abs(pr-(G._prPrev??pr))>0.02||G._prPrev===undefined)G._prPrev=pr;
  $('pricePill').textContent='物價 x'+pr.toFixed(2)+prTrend; // M12物價趨勢箭頭
  $('pricePill').className='pill'+(pr>1.55?' hot':'');
+ if(G.econ){const st=Math.round(G.econ.stock),net=G.econ.prod-G.econ.cons;
+  $('stockPill').textContent='庫存'+st+(net>0.15?'↑':net<-0.15?'↓':'');
+  $('stockPill').className='pill'+(st<=8?' hot':'');}
  const popH=popCount();
  const leavingN=G.citizens.filter(c=>c.leaving).length,returningN=G.citizens.filter(c=>c.returning).length;
  $('popPill').textContent=(popH<WIN_POP+2&&!leavingN&&!returningN?'人口'+popH+'!需'+WIN_POP:'人口'+popH+'/14')
@@ -1363,7 +1559,8 @@ function showSettle(){
  if(newQ)$('settleStats').innerHTML+='<div style="margin-top:7px;font-weight:900;color:#ffe9a8">'
   +iconSvg(questDef(newQ).icon)+' '+newQ.citizen+'新委託</div>';
  const q1=citizenQuotes()[0];
- $('settleQuotes').innerHTML=q1?'<div class="quote"><b>'+q1[0]+':</b>「'+q1[1]+'」</div>':'';
+ $('settleQuotes').innerHTML=q1?'<div class="quote" data-citizen="'+q1[0]+'">'+citAvatarHtml(q1[0])+'<b>'+q1[0]+':</b>「'+q1[1]+'」</div>':'';
+ bindQuoteAvatars($('settleQuotes'));
  let pool=UPGRADES.filter(u=>!u.need||G.sessionN>=u.need).sort(()=>Math.random()-.5).slice(0,3);
  if(G.sessionN>=8&&G.settleIdx===1){ // M8詞綴構築:局中二選一換詞綴,不是純隨機
   const AN={gale:'狂風',harvest:'豐年稅收+',oilparty:'油桶狂歡',grumpy:'市民暴躁',balloonrush:'氣球潮',fogbank:'霧牆'};
@@ -1607,9 +1804,11 @@ function endGame(){
   (win?'守住:人口 '+popEnd+'/14｜街區 '+aliveEnd+'/8<br>':'死因:'+loseCause+'<br>')+
   '清除危機 '+s.kills+'｜完美連鎖 '+s.perfect+'｜最高連鎖 x'+G.bestChain+'<br>'+
   '炸傷市民 '+s.citHit+'｜離城 '+s.left+' 人｜回城 '+s.returns+' 人｜最終物價 x'+priceOf().toFixed(2)+'｜人口 '+popCount()+'/14<br>'+
-  '稅收總計 '+s.tax+'｜罐蓋剩 '+G.caps+(gratitude?'｜市民感謝金+'+gratitude:'')+'｜設施 '+G.facilities.filter(Boolean).length+'/8 座<br>'+leakLine+'｜氣球救回 '+s.diveSave+' 摔了 '+s.balloonCrash+(ssGap?'｜'+ssGap:'')+'<br>'+questLine+'<br>故事卡 '+meta.stories().length+'/14｜技能點 '+meta.points()+'(市長手冊點技能線)';
+  '稅收總計 '+s.tax+'｜罐蓋剩 '+G.caps+(gratitude?'｜市民感謝金+'+gratitude:'')+'｜設施 '+G.facilities.filter(Boolean).length+'/8 座<br>'+
+  '生產 '+Math.round(s.produced||0)+'｜消費 '+Math.round(s.consumed||0)+'｜貨車送達 '+(s.delivered||0)+'｜出口 '+(s.exported||0)+'｜庫存剩 '+Math.round(G.econ?G.econ.stock:0)+(s.cartsLost?'｜貨車被炸 '+s.cartsLost:'')+'｜探索未知 '+(s.explored||0)+' 區 秘密 '+(s.secretsFound||0)+'｜畫面外懸停 '+(s.heldUnseen||0)+' 冤死 '+(s.unseenLeaks||0)+'<br>'+leakLine+'｜氣球救回 '+s.diveSave+' 摔了 '+s.balloonCrash+(ssGap?'｜'+ssGap:'')+'<br>'+questLine+'<br>故事卡 '+meta.stories().length+'/14｜技能點 '+meta.points()+'(市長手冊點技能線)';
  $('endQuotes').innerHTML=citizenQuotes().map(q=>
-  '<div class="quote"><b>'+q[0]+':</b>「'+q[1]+'」</div>').join('');
+  '<div class="quote" data-citizen="'+q[0]+'">'+citAvatarHtml(q[0])+'<b>'+q[0]+':</b>「'+q[1]+'」</div>').join('');
+ bindQuoteAvatars($('endQuotes'));
  $('endLesson').textContent=lesson;
  $('warCard').innerHTML='<b>焗米戰書</b><br>我守城拿了 '+G.score+' 分('+rank+'級),人口剩 '+popCount()+'/14。<br>你敢來當市長嗎?炸傷市民他們會記仇,市場被砸物價漲到全城搬走。輸了請我吃罐頭,贏了傳給下一個!';
  $('endOv').style.display='flex';
@@ -1687,6 +1886,37 @@ function drawGround(light,hour){
   if(isPostcard()&&di!==postcardPlace().di){poly(c,shade('#2a2140',light*0.9+0.2));continue;} // 鄰區退成夜色,不搶地方
   poly(c,shade(GROUND_COL[di],light*0.92+0.18));
   poly(c,DISTRICT_TINT[di]);
+  // 燈光引導(判準2):有危機的街區地面轉紅,眼睛先去那裡;焗米窩恆暖光
+  if(G&&!isPostcard()){const danger=G.crises.some(cr=>!cr.dead&&cr.di===di&&cr.alt<330);
+   if(danger){ctx.save();ctx.globalAlpha=0.13+Math.sin(performance.now()/160)*0.05;
+    poly(c,'#ff3b30');ctx.restore();}}
+  if(di===7){const q=proj(R.x+300,R.y+560);const g=ctx.createRadialGradient(q.x,q.y,8,q.x,q.y,150*q.s);
+   g.addColorStop(0,'rgba(255,190,90,.30)');g.addColorStop(1,'rgba(255,190,90,0)');
+   ctx.fillStyle=g;ctx.beginPath();ctx.arc(q.x,q.y,150*q.s,0,6.28);ctx.fill();}
+  // 地面環境敘事:每區地面說自己的故事(判準1/4)
+  if(!isPostcard()){
+   if(di===5){for(const ty of[690,716]){const a=proj(R.x+30,R.y+ty),b2=proj(R.x+R.w-30,R.y+ty); // 車站鐵軌
+     ctx.strokeStyle=shade('#8a94a8',light);ctx.lineWidth=2.2;
+     ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b2.x,b2.y);ctx.stroke();}
+    for(let tx2=R.x+60;tx2<R.x+R.w-40;tx2+=54){const a=proj(tx2,R.y+684),b2=proj(tx2,R.y+722);
+     ctx.strokeStyle=shade('#5c4a34',light);ctx.lineWidth=3;
+     ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b2.x,b2.y);ctx.stroke();}}
+   if(di===6){ctx.strokeStyle=shade('#c9b088',light*0.9);ctx.lineWidth=13;ctx.lineCap='round'; // 公園散步道
+    const a=proj(R.x+60,R.y+760),m=proj(R.x+300,R.y+620),b2=proj(R.x+540,R.y+760);
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.quadraticCurveTo(m.x,m.y,b2.x,b2.y);ctx.stroke();}
+   if(di===2){ctx.fillStyle='rgba(30,20,14,.4)'; // 市場油漬群(攤位下,不是亂撒)
+    for(const[ox,oy]of[[150,640],[300,690],[450,640],[220,730],[390,730]]){
+     const q=proj(R.x+ox,R.y+oy);ctx.beginPath();
+     ctx.ellipse(q.x,q.y,26*q.s,7*q.s,0,0,6.28);ctx.fill();}}
+   if(di===3&&light<0.68){ctx.fillStyle='rgba(255,170,80,.14)'; // 夜市燈籠光暈落在地面
+    for(let i=0;i<5;i++){const q=proj(R.x+90+i*105,R.y+650);
+     ctx.beginPath();ctx.ellipse(q.x,q.y,42*q.s,13*q.s,0,0,6.28);ctx.fill();}}
+   if(di===4){ctx.fillStyle='rgba(20,44,54,.5)'; // 港邊潮濕水線帶
+    const a=proj(R.x,R.y+596),b2=proj(R.x+R.w,R.y+596),c2=proj(R.x+R.w,R.y+622),d2=proj(R.x,R.y+622);
+    poly([a,b2,c2,d2],'rgba(20,44,54,.5)');}
+   if(di===1){ctx.strokeStyle='rgba(255,207,63,.28)';ctx.lineWidth=2; // 金庫前警戒線
+    const a=proj(R.x+90,R.y+700),b2=proj(R.x+510,R.y+700);
+    ctx.setLineDash([10,7]);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b2.x,b2.y);ctx.stroke();ctx.setLineDash([]);}}
   if(!isPostcard()){ctx.strokeStyle='rgba(255,255,255,.055)';ctx.lineWidth=1; // 人行道鋪面格(明信片退場,不畫藍圖格)
   for(let gx=R.x+100;gx<R.x+R.w;gx+=100){const a=proj(gx,R.y),b2=proj(gx,R.y+R.h);
    ctx.beginPath();ctx.moveTo(a.x,a.y+lift);ctx.lineTo(b2.x,b2.y+lift);ctx.stroke();}
@@ -1767,10 +1997,45 @@ function drawBuildingW(b,light,hour){
   ctx.fillStyle=night&&lit?'#ffd76b':shade('#2c3a55',light+0.25);
   const ww=(fr.x-fl.x)/cols*0.42,wh=Math.min(11,bh*fl.s/rows*0.44);
   ctx.fillRect(fl.x+(wx+0.3)*(fr.x-fl.x)/cols,top(fl).y+8+wy*(bh*fl.s-14)/rows,ww,wh);}
- // 門
+ // 側面窗(側牆不再是空白面,體積成立)
+ for(let wy=0;wy<rows;wy++){const t0=wy/rows;
+  const sx=fr.x+(br.x-fr.x)*0.45,sy=top(fr).y+(top(br).y-top(fr).y)*0.45+8+t0*(bh*fl.s-16);
+  const lit=((di*11+wy*5+daySeed)%10)<(G?clamp(G.happy/11,1.5,9):7);
+  ctx.fillStyle=night&&lit?'rgba(255,215,107,.92)':shade('#24304a',light+0.2);
+  ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(sx+(br.x-fr.x)*0.34,sy+(top(br).y-top(fr).y)*0.34);
+  ctx.lineTo(sx+(br.x-fr.x)*0.34,sy+(top(br).y-top(fr).y)*0.34+8*fl.s);
+  ctx.lineTo(sx,sy+8*fl.s);ctx.closePath();ctx.fill();}
+ // 結構合理(場景美術判準):屋簷出挑+女兒牆+基座+排水管+冷氣室外機,平面貼圖感退
+ ctx.fillStyle=shade(d.roof,light*0.82);
+ ctx.beginPath();ctx.moveTo(top(fl).x-3,top(fl).y+2);ctx.lineTo(top(fr).x+3,top(fr).y+2);
+ ctx.lineTo(top(fr).x+3,top(fr).y+7*fl.s);ctx.lineTo(top(fl).x-3,top(fl).y+7*fl.s);ctx.closePath();ctx.fill(); // 屋簷
+ ctx.fillStyle=shade(d.wall,light*0.72);ctx.fillRect(fl.x,fl.y-7*fl.s,fr.x-fl.x,7*fl.s); // 基座
+ ctx.strokeStyle=shade('#4a4258',light);ctx.lineWidth=2.4*fl.s;ctx.beginPath(); // 排水管:屋頂水有路走
+ ctx.moveTo(fr.x-5*fl.s,top(fr).y+6);ctx.lineTo(fr.x-5*fl.s,fl.y-2);
+ ctx.lineTo(fr.x-1*fl.s,fl.y-2);ctx.stroke();
+ if(b.kind!=='stall'){ctx.fillStyle=shade('#9aa4b4',light); // 冷氣室外機(台灣建築的身分證)
+  const acx=fl.x+(fr.x-fl.x)*0.16,acy=top(fl).y+(bh*fl.s)*0.52;
+  ctx.fillRect(acx,acy,13*fl.s,10*fl.s);
+  ctx.strokeStyle=shade('#5a6474',light);ctx.lineWidth=1.2;
+  ctx.beginPath();ctx.arc(acx+6.5*fl.s,acy+5*fl.s,3.4*fl.s,0,6.28);ctx.stroke();}
+ // 污漬有故事(判準1):市場油漬在攤位下/港邊水線/車站月台磨損/住宅門口腳踏車痕/焗米窩抓痕
+ ctx.save();ctx.globalAlpha=0.34;
+ if(di===2){ctx.fillStyle='#2a1c14';ctx.beginPath();
+  ctx.ellipse((fl.x+fr.x)/2,fl.y+2,(fr.x-fl.x)*0.36,5*fl.s,0,0,6.28);ctx.fill();}
+ if(di===4){ctx.fillStyle='#1d3a44';ctx.fillRect(fl.x,fl.y-13*fl.s,fr.x-fl.x,5*fl.s);} // 水線
+ if(di===5){ctx.fillStyle='#3a3450';ctx.fillRect(fl.x-4,fl.y-3*fl.s,(fr.x-fl.x)+8,3*fl.s);} // 月台磨損邊
+ if(di===0){ctx.strokeStyle='#2e2438';ctx.lineWidth=1.6;ctx.beginPath();
+  ctx.arc(fl.x+16*fl.s,fl.y-6*fl.s,6*fl.s,0.2,2.6);ctx.stroke();} // 腳踏車輪痕
+ if(di===7){ctx.strokeStyle='#6b4420';ctx.lineWidth=1.8;for(let i=0;i<3;i++){ctx.beginPath();
+   ctx.moveTo(fl.x+12*fl.s+i*5*fl.s,fl.y-26*fl.s);ctx.lineTo(fl.x+9*fl.s+i*5*fl.s,fl.y-12*fl.s);ctx.stroke();}} // 焗米抓痕
+ ctx.restore();
+ // 門+門口物件暗示職業(環境敘事判準4,不用文字)
  ctx.fillStyle=shade('#3a2a44',light);
  const dw2=15*fl.s,dh2=23*fl.s;
  rr((fl.x+fr.x)/2-dw2/2,fl.y-dh2,dw2,dh2,6*fl.s);ctx.fill();
+ if(night&&hp>0){const g=ctx.createRadialGradient((fl.x+fr.x)/2,fl.y-dh2,2,(fl.x+fr.x)/2,fl.y-dh2,30*fl.s);
+  g.addColorStop(0,'rgba(255,205,110,.4)');g.addColorStop(1,'rgba(255,205,110,0)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc((fl.x+fr.x)/2,fl.y-dh2,30*fl.s,0,6.28);ctx.fill();} // 燈光引導:門口暖光是焦點
  drawLandmarkW(b,fl,fr,top(fl),top(fr),bh,light,hour,now);
  // 受損裂紋+冒煙+火光
  if(hp<62){ctx.strokeStyle='rgba(24,16,32,.75)';ctx.lineWidth=1.6;ctx.beginPath();
@@ -1894,6 +2159,34 @@ function drawLandmarkW(b,fl,fr,tfl,tfr,bh,light,hour,now){
    ctx.closePath();ctx.fill();}}
  ctx.restore();
 }
+function drawCartW(cart,light){ // 配送貨車:沿大道跑,載貨箱看得見,爆到就沒了
+ const q=proj(cart.wx,cart.wy),s=q.s*(isPostcard()?1.3:1);
+ shadow(q.x,q.y+3,20*s,.34);
+ ctx.save();ctx.translate(q.x,q.y);ctx.scale(cart.dir*s,s);
+ ctx.fillStyle=shade('#4da8c9',light);rr(-20,-24,30,19,3);ctx.fill(); // 貨斗
+ ctx.fillStyle=shade('#c97a3c',light);ctx.fillRect(-17,-33,13,10);ctx.fillRect(-3,-33,13,10); // 貨箱
+ ctx.strokeStyle=shade('#8a5a28',light);ctx.lineWidth=1.4;
+ ctx.strokeRect(-17,-33,13,10);ctx.strokeRect(-3,-33,13,10);
+ ctx.fillStyle=shade('#e85d75',light);rr(10,-21,13,16,4);ctx.fill(); // 車頭
+ ctx.fillStyle=shade('#bfe8f5',light);ctx.fillRect(14,-19,7,7);
+ ctx.fillStyle='#2a2038';
+ for(const wx of[-13,13]){ctx.beginPath();ctx.arc(wx,-3,5.4,0,6.28);ctx.fill();
+  ctx.fillStyle='#cfc2f5';ctx.beginPath();ctx.arc(wx,-3,2,0,6.28);ctx.fill();ctx.fillStyle='#2a2038';}
+ ctx.restore();}
+function drawStockCrates(light){ // 市場庫存箱堆:庫存多少一眼看懂(環境敘事,不靠HUD數字)
+ if(!G||!G.econ||isPostcard())return;
+ const R=DIST_RECT[2],q=proj(R.x+468,R.y+712),n=clamp(Math.round(G.econ.stock/12),0,9);
+ for(let i=0;i<n;i++){const cx=q.x+(i%3)*17*q.s,cy=q.y-Math.floor(i/3)*14*q.s;
+  ctx.fillStyle=shade(i%2?'#c97a3c':'#a86a34',light);
+  ctx.fillRect(cx,cy-13*q.s,15*q.s,13*q.s);
+  ctx.strokeStyle=shade('#6b4420',light);ctx.lineWidth=1.2;
+  ctx.strokeRect(cx,cy-13*q.s,15*q.s,13*q.s);
+  ctx.beginPath();ctx.moveTo(cx,cy-13*q.s);ctx.lineTo(cx+15*q.s,cy);ctx.stroke();}
+ if(G.econ.stock<=8){ctx.fillStyle='#ff3b30';ctx.font='900 12px system-ui';ctx.textAlign='center';
+  ctx.fillText('缺貨!',q.x+16,q.y-52*q.s);}
+ if(G.econ.boostT>0){const br=DIST_RECT[G.econ.boostDi],bq=proj(br.x+300,br.y+300);
+  ctx.fillStyle='#9dffb0';ctx.font='900 13px system-ui';ctx.textAlign='center';
+  ctx.fillText('加速生產 '+Math.ceil(G.econ.boostT)+'s',clamp(bq.x,60,W-60),Math.max(96,bq.y-70));}}
 function drawDistrictLabels(light){
  if(!G)return;
  for(let di=0;di<8;di++){const R=DIST_RECT[di],hp=G.districtHp[di];
@@ -1967,8 +2260,8 @@ function drawMinimap(){ // 活城市小地圖:8區血量+危機數+委託/離城
 function drawEdgeArrows(){ // 畫面外危機箭頭:方向+倒數秒+數量,點箭頭跳鏡頭(外審資訊層)
  ARROWS=[];if(!G||G.over)return;
  const far=G.crises.filter(c=>!c.dead&&c.type!=='plane'&&(c.x<-14||c.x>W+14||c.y<-30)&&c.alt>0)
-  .sort((a,b)=>a.alt/Math.max(20,a.vy)-b.alt/Math.max(20,b.vy));
- const shown=far.slice(0,2);
+  .sort((a,b)=>(b.held?1:0)-(a.held?1:0)||a.alt/Math.max(20,a.vy)-b.alt/Math.max(20,b.vy)); // 懸停的優先指路
+ const shown=far.slice(0,4); // 大改:箭頭全顯示(舊只顯示2,第3隻畫面外就是冤死資訊缺口)
  shown.forEach((c,i)=>{
   const ax=clamp(c.x,30,W-30),ay=c.x<-14||c.x>W+14?clamp(c.y,104,H-90):104; // 箭頭避開小地圖
   const sec=Math.max(0,c.alt/Math.max(20,c.vy));
@@ -1981,8 +2274,8 @@ function drawEdgeArrows(){ // 畫面外危機箭頭:方向+倒數秒+數量,點�
   ctx.rotate(ang);ctx.fillStyle='#fff';ctx.beginPath();
   ctx.moveTo(10,0);ctx.lineTo(-4,-6);ctx.lineTo(-4,6);ctx.closePath();ctx.fill();
   ctx.rotate(-ang);ctx.font='900 10px system-ui';ctx.textAlign='center';
-  ctx.fillText(sec.toFixed(0)+'s',0,26);
-  if(i===0&&far.length>2){ctx.fillStyle='#ffe9a8';ctx.fillText('+'+(far.length-2),0,-21);}
+  ctx.fillText(c.held?'懸停!':sec.toFixed(0)+'s',0,26);
+  if(i===0&&far.length>4){ctx.fillStyle='#ffe9a8';ctx.fillText('+'+(far.length-4),0,-21);}
   ctx.restore();
   ARROWS.push({x:ax,y:ay,wx:c.wx,wy:c.wy});});
 }
@@ -2056,7 +2349,10 @@ function drawCitizen(p,light){
  if(p.state==='shop'&&!p.leaving){ctx.fillStyle=shade('#c98a4d',light);
   ctx.beginPath();ctx.moveTo(5,-16);ctx.lineTo(15,-16);ctx.lineTo(13,-6);ctx.lineTo(7,-6);ctx.closePath();ctx.fill();
   ctx.fillStyle='#7ddb8a';ctx.beginPath();ctx.arc(10,-17,3.6,0,6.28);ctx.fill();}
- if(p.state==='work'&&per!=='foodie'){ctx.fillStyle=shade('#5c3a24',light);rr(5,-15,11,8,2);ctx.fill();}
+ if(p.carry){ctx.fillStyle=shade('#c97a3c',light);ctx.fillRect(4,-27,13,11); // 上班搬貨箱(生產看得見)
+  ctx.strokeStyle=shade('#6b4420',light);ctx.lineWidth=1.3;ctx.strokeRect(4,-27,13,11);
+  ctx.beginPath();ctx.moveTo(4,-27);ctx.lineTo(17,-16);ctx.stroke();}
+ else if(p.state==='work'&&per!=='foodie'){ctx.fillStyle=shade('#5c3a24',light);rr(5,-15,11,8,2);ctx.fill();}
  if(p.state==='night'){ctx.fillStyle='rgba(255,180,80,.4)';
   ctx.beginPath();ctx.arc(11,-19,9,0,6.28);ctx.fill();
   ctx.fillStyle='#f2b84d';ctx.beginPath();ctx.ellipse(11,-19,4,5.4,0,0,6.28);ctx.fill();}
@@ -2640,7 +2936,9 @@ function draw(){
    ctx.beginPath();ctx.moveTo(cx-12,gy-42);ctx.lineTo(cx-15,gy-57);ctx.lineTo(cx-4,gy-48);ctx.closePath();ctx.fill();
    ctx.beginPath();ctx.moveTo(cx+12,gy-42);ctx.lineTo(cx+15,gy-57);ctx.lineTo(cx+4,gy-48);ctx.closePath();ctx.fill();
    ctx.fillStyle='#ffcf3f';ctx.beginPath();ctx.arc(cx-4.6,gy-34,2.2,0,6.28);ctx.arc(cx+4.6,gy-34,2.2,0,6.28);ctx.fill();}});}
+ if(G.econ)for(const cart of G.econ.carts)drawables.push({wy:cart.wy,f:()=>drawCartW(cart,light)}); // 貨車同序遮擋
  drawables.sort((a,b)=>a.wy-b.wy).forEach(d=>{if(d.wy>CAM.wy-1050&&d.wy<CAM.wy+1050)d.f();}); // 活城市視野裁剪(效能)
+ drawStockCrates(light);drawUnknownGates(light);
  if(isPostcard())drawPostcardPlace(light,hour);
  for(const f of G.fires){const q=proj(f.wx,f.wy),now2=performance.now()/90; // 攤位火災看得見
   for(let i=0;i<f.stage+1;i++){const fx=q.x+(i-1)*13*q.s,fy=q.y;
@@ -2844,7 +3142,7 @@ function doSwipe(x1,y1,x2,y2){
    if(c.type==='wall'&&!c.cracked){c.cracked=true;c.hp=1;G.stats.cracked++;G.score+=8;
     c.vx+=ux*80;c.vy=Math.min(c.vy,20);float(c.x,c.y-30,'敲裂護殼!殼片蓄力爆收!','#9dffb0',14);
     if(!c.sharded){c.sharded=true;for(let i=0;i<2;i++){const nc={wx:clamp(c.wx+(i?285:-285),70,WORLD_W-70),wy:c.wy,
-     alt:(c.alt||140)+8,x:0,y:0,type:'shard',vy:38,vx:(i?1:-1)*26,hp:1,r:18,age:0,dead:false,baseVy:38};
+     alt:(c.alt||140)+8,x:0,y:0,type:'shard',vy:38,vx:(i?1:-1)*26,hp:1,r:18,age:0,dead:false,baseVy:38,seenT:99,seen:true};
      G.crises.push(syncEnt(nc));}} // M11護殼裂噴殼片+M12落速38/判定r18
     continue;} // M9護殼只能甩尾敲
    if(c.type==='armor'&&armorHot(c)){c.vx+=ux*90;c.vy=Math.min(c.vy,22);float(c.x,c.y-28,'甲過熱!改用爆','#ff7b3f',12);continue;} // M10過熱甩不動
@@ -2887,6 +3185,29 @@ function release(){if(!G||!G.charging)return;G.lastActionT=G.t;
   if(qp){const q=G.quests.find(q=>q.citizen===qp.name&&!q.done&&!q.failed&&G.t>=q.at&&!q.accepted);
    q.accepted=true;bubble(qp,questDef(q).label(qp.name).slice(0,16));
    say('接了'+qp.name+'的委託:'+questDef(q).short);beep(1174,.14);return;} // 走過去點市民接委託
+  const gate=UNKNOWN_GATES.find(g=>{const q=proj(g.wx,g.wy);
+   return Math.hypot(q.x-ch.x,q.y-26*q.s-ch.y)<52;});
+  if(gate&&!G.crises.some(c=>!c.dead&&Math.hypot(c.x-ch.x,c.y-ch.y)<64)){
+   G.heat=Math.max(0,G.heat-0.12);G.cool=0;exploreUnknown();return;} // 輕點霧門=探索無盡未知
+  if(G.secret&&!G.secret.found){const sb=BUILDINGS.find(b=>b.di===G.secret.di
+    &&['house','vault','market','night','harbor','station','park','nest'].includes(b.kind)
+    &&(()=>{const r=buildingScreenRect(b);return ch.x>r.x&&ch.x<r.x+r.w&&ch.y>r.y&&ch.y<r.y+r.h;})());
+   if(sb){G.secret.found=true;G.stats.secretsFound++;
+    const save=exploreSave();save.secrets=(save.secrets||0)+1;store.set('city_explore',save);
+    addCaps(15,ch.x,ch.y-40);G.happy=Math.min(happyCap(),G.happy+3);
+    float(ch.x,ch.y-58,'找到'+G.secret.from+'的秘密!','#ffcf3f',16);
+    say('秘密找到了!罐蓋+15——霧外還有更多');sfxPerfect();return;}}
+  const boostB=BUILDINGS.find(b=>[2,3,4].includes(b.di)&&['market','night','harbor'].includes(b.kind)
+   &&(()=>{const r=buildingScreenRect(b);return ch.x>r.x&&ch.x<r.x+r.w&&ch.y>r.y&&ch.y<r.y+r.h;})()
+   &&!G.crises.some(c=>!c.dead&&Math.hypot(c.x-ch.x,c.y-ch.y)<64)); // 輕點生產建築=加速生產(危機在旁邊時優先拆彈,不搶)
+  if(boostB){const E=G.econ;
+   if(E.boostT>0&&E.boostDi===boostB.di)say(DISTRICTS[boostB.di].n+'加速生產中!庫存'+Math.round(E.stock));
+   else if(G.caps>=8){G.caps-=8;localStorage.setItem('city_caps',G.caps);
+    E.boostT=12;E.boostDi=boostB.di;G.stats.boosts++;
+    float(ch.x,ch.y-36,DISTRICTS[boostB.di].n+'加速生產!','#9dffb0',15);
+    say('罐蓋-8:'+DISTRICTS[boostB.di].n+'工人拚了,12秒產量翻倍');beep(988,.14,'triangle',.16);}
+   else say('罐蓋不夠8,加速不了生產…庫存'+Math.round(E.stock));
+   return;}
   const diveB=G.crises.find(c=>!c.dead&&c.type==='balloon'&&c.dive&&Math.hypot(c.x-ch.x,c.y-ch.y)<56);
   if(diveB){diveB.dive=false;diveB.baseVy=30;diveB.vy=-24;G.stats.diveSave++;G.score+=10; // M10點中俯衝氣球優先煞車,不被旁邊危機吃掉
    float(diveB.x,diveB.y-34,'救回氣球!+10','#9dffb0',14);burst(diveB.x,diveB.y,12,'#9dffb0',140,'spark');return;}
@@ -2898,7 +3219,7 @@ function release(){if(!G||!G.charging)return;G.lastActionT=G.t;
    if(dc.type==='wall'&&!dc.cracked){float(dc.x,dc.y-30,'護殼點不動!甩尾敲','#ffd76b',13);return;} // M9審修:已敲裂的護殼輕點可收割(同裝甲),未裂才擋
    if(dc.type==='tank'){float(dc.x,dc.y-32,'太重拆不動!蓄滿爆','#ffd76b',13);return;}
    if(dc.type==='cluster'){dc.vy*=-0.4;float(dc.x,dc.y-26,'群聚!蓄力爆','#ffb84d',12);return;}
-   if(dc.type==='shard'){dc.vy*=-0.4;float(dc.x,dc.y-26,'殼片!蓄力爆收','#aef3ff',12);return;} // M11殼片輕點只推
+   if(dc.type==='shard'){dc.vy*=-0.12;float(dc.x,dc.y-26,'殼片!蓄力爆收','#aef3ff',12);return;} // M11殼片輕點只推
    if(dc.type==='plane'){dc.vx+=(dc.x<ch.x?-1:1)*110;float(dc.x,dc.y-26,'吹偏!甩尾掃','#9dffb0',12);return;}
    if(dc.type==='ghost'&&ghostSolid(dc)){G.heat+=0.12;G.cool+=0.4;float(dc.x,dc.y-30,'凝實!爆打散再點','#7bf1ff',13);return;} // M11凝實輕點穿過+反噬,先爆打散
    if(dc.type==='armor'&&armorHot(dc)){G.heat+=0.12;G.cool+=0.4;float(dc.x,dc.y-30,'燙手!甲過熱改用爆','#ff7b3f',13);return;} // M10燙手反噬 // M10過熱輕點無效
@@ -2913,6 +3234,11 @@ function release(){if(!G||!G.charging)return;G.lastActionT=G.t;
       float(o.x,o.y-30,'連鎖收霧+15','#7bf1ff',14);burst(o.x,o.y,12,'#7bf1ff',160,'drop');}}
    else float(dc.x,dc.y-30,'拆甲!','#7bf1ff',14);
    G.crises=G.crises.filter(c=>!c.dead);return;}
+  const tapCit=G.citizens.find(p=>!p.gone&&Math.hypot(p.x-ch.x,citY(p)-ch.y)<46)
+   &&!G.crises.some(c=>!c.dead&&Math.hypot(c.x-ch.x,c.y-ch.y)<76)
+   ?G.citizens.find(p=>!p.gone&&Math.hypot(p.x-ch.x,citY(p)-ch.y)<46):null; // 點街上市民看證(最低優先:危機在旁先拆彈)
+  if(tapCit){G.heat=Math.max(0,G.heat-0.12);G.cool=0; // 看證不罰熱
+   openCitizen(tapCit.idx);return;}
   const pushR=G.sessionN>=2?112:80;
   G.rings.push({x:ch.x,y:ch.y,r:6,max:pushR*0.8,life:1,color:'#9dffb0'});
   if(G.revenge&&G.revenge.state==='charge'){ // 輕點推開記仇市民=勸退
@@ -3035,32 +3361,66 @@ function renderBook(){
  $('storyList').innerHTML=CITIZEN_DEFS.map(d=>{
   const has=stories.includes(d[0]),ch=has?(chMap[d[0]]||1):0;
   const line=ch>=3?STORY_CH3[d[0]]:ch===2?STORY_CH2[d[0]]:STORIES[d[0]];
-  return '<div class="quote"><b>'+d[0]+'</b> <span class="qdots">'+'\u25cf'.repeat(ch)+'\u25cb'.repeat(3-ch)+'</span>:'+
+  return '<div class="quote" data-citizen="'+d[0]+'">'+citAvatarHtml(d[0])+'<b>'+d[0]+'</b> <span class="qdots">'+'\u25cf'.repeat(ch)+'\u25cb'.repeat(3-ch)+'</span>:'+
    (has?line:'完成他的市民委託解鎖第1章,重複完成推進章節。')+'</div>';}).join('');
+ bindQuoteAvatars($('storyList'));
  $('questLegend').innerHTML=QUEST_TYPES.map(t=>'<div class="quote">'
   +iconSvg(t.icon)+' <b>'+t.short+'</b>:'+t.label('市民')+'(獎勵'+t.reward+'罐)</div>').join('');
  $('goalList').innerHTML=GOALS.map(g=>{
   const[cur,max]=g.prog(),done=st.goalsClaimed.includes(g.id);
   return '<div class="quote"><b>'+(done?'[完成] ':'')+g.n+'</b> '+cur+'/'+max+'｜獎勵 '+g.reward+'</div>';}).join('');
+ {const ex=exploreSave(),next=genSector((ex.n||0)+1);
+  $('exploreList').innerHTML='<div class="quote">已探索 <b>'+(ex.n||0)+'</b> 區｜秘密找到 <b>'+(ex.secrets||0)
+   +'</b>｜下一區霧裡好像是「'+next.name+'」…輕點城邊霧門出發(12罐蓋),探索無上限。</div>'
+   +[...(ex.log||[])].reverse().slice(0,12).map(s=>
+    '<div class="quote">No.'+s.n+' <b>'+s.name+'</b> · '+s.event+'</div>').join('');}
 }
 $('bookBtn').onclick=()=>{renderBook();$('bookOv').style.display='flex';};
 $('endBookBtn').onclick=()=>{renderBook();$('bookOv').style.display='flex';};
 $('bookClose').onclick=()=>{$('bookOv').style.display='none';refreshBookLine();};
-// GNM 市民身分證 (2026-12-22): citizens/ 立繪+表情 strip, 點卡播 8 幀表情動畫
+// GNM 市民身分證 (2026-12-22 大改整合): 活名冊——心心/記仇/被炸/被救/搬走/委託/故事全上卡,
+// 結算引言與委託列帶真臉頭像,點街上市民看證。證上的臉=街上的人=罵你的人,三者對起來。
 const PERSONA_ZH={foodie:'吃貨',grumpy:'暴躁',dancer:'舞者',timid:'膽小',sleepy:'愛睏',showoff:'愛現'};
-let citBuilt=false;
-function renderCitizens(){if(citBuilt)return;citBuilt=true;
+function citIdxOf(name){return CITIZEN_DEFS.findIndex(d=>d[0]===name);}
+function citAvatarHtml(name){const i=citIdxOf(name);if(i<0)return'';
+ return '<img class="citAva" alt="'+name+'" src="citizens/portrait-'+String(i).padStart(2,'0')+'.jpg">';}
+function bindQuoteAvatars(root){if(!root)return;
+ root.querySelectorAll('[data-citizen]').forEach(el=>{el.onclick=()=>{
+  const i=citIdxOf(el.dataset.citizen);if(i>=0)openCitizen(i);};});}
+let citPrevPaused=false;
+function renderCitizens(){ // 每次開都重繪(活名冊,不是死圖鑑)
+ const chMap=store.get('city_story_ch',{}),stories=meta.stories();
  $('citGrid').innerHTML=CITIZEN_DEFS.map((d,i)=>{
   const n=String(i).padStart(2,'0');
-  return '<div class="citCard" data-i="'+i+'"><div class="citFace" style="background-image:url(citizens/portrait-'+n+'.jpg)"></div>'
-   +'<b>'+d[0]+'</b><span>家 '+DISTRICTS[d[1]].n+' · 工作 '+DISTRICTS[d[2]].n+'</span>'
-   +'<span>'+PERSONA_ZH[PERSONA_OF[i]]+' · No.'+String(i+1).padStart(2,'0')+'</span></div>';}).join('');
+  const p=G?G.citizens[i]:null;
+  const heart=p?p.heart:+(localStorage.getItem('heart_'+d[0])||0);
+  const quest=G&&G.quests&&G.quests.some(q=>q.citizen===d[0]&&!q.done&&!q.failed&&G.t>=q.at);
+  const cls='citCard'+(p&&p.gone?' gone':'')+(p&&p.leaving?' leaving':'')+(quest?' quest':'');
+  const hearts=heart>0?'心心x'+Math.min(5,heart):heart<0?'記仇'+(-heart):'';
+  const status=p?(p.gone?'已搬走':p.leaving?'拖行李離城中':p.injured>0?'受傷休養':quest?'有委託找你':'在城裡'):'';
+  const story=stories.includes(d[0])?'故事'+(chMap[d[0]]||1)+'章':'';
+  const record=p&&(p.hurt||p.saved)?'被炸'+p.hurt+' 救'+p.saved:'';
+  return '<div class="'+cls+'" data-i="'+i+'"><div class="citFace" style="background-image:url(citizens/id-'+n+'.jpg)"></div>'
+   +'<b>'+d[0]+(hearts?' <span style="color:#ff8fab">'+hearts+'</span>':'')+'</b>'
+   +'<span>家 '+DISTRICTS[d[1]].n+' · 工作 '+DISTRICTS[d[2]].n+'</span>'
+   +'<span>'+PERSONA_ZH[PERSONA_OF[i]]+' · No.'+String(i+1).padStart(2,'0')+'</span>'
+   +'<span>'+[status,story,record].filter(Boolean).join(' · ')+'</span></div>';}).join('');
  document.querySelectorAll('.citCard').forEach(card=>{card.onclick=()=>{
   const face=card.querySelector('.citFace'),n=String(card.dataset.i).padStart(2,'0');
   const on=face.classList.toggle('anim');
-  face.style.backgroundImage='url(citizens/'+(on?'expr-':'portrait-')+n+(on?'.png':'.jpg')+')';};});}
-$('citBtn').onclick=()=>{renderCitizens();$('citOv').style.display='flex';};
-$('citClose').onclick=()=>{$('citOv').style.display='none';};
+  face.style.backgroundImage='url(citizens/'+(on?'expr-':'id-')+n+(on?'.png':'.jpg')+')';};});}
+function openCitizens(hl){citPrevPaused=paused;
+ if(G&&!G.over&&!document.body.classList.contains('postcard'))paused=true;
+ renderCitizens();$('citOv').style.display='flex';
+ if(hl!==undefined&&hl>=0){const card=document.querySelector('.citCard[data-i="'+hl+'"]');
+  if(card){card.classList.add('hl');card.scrollIntoView({block:'center'});}}}
+function openCitizen(i){openCitizens(i);}
+$('citBtn').onclick=()=>openCitizens();
+$('city3dBtn').onclick=()=>{location.href='city3d/';}; // 超級大3D程序生成城市(同城8街區地標)
+$('citBtn2').onclick=()=>openCitizens();
+$('citBtn3').onclick=()=>openCitizens();
+$('citClose').onclick=()=>{$('citOv').style.display='none';
+ paused=citPrevPaused;last=performance.now();};
 
 $('respecBtn').onclick=()=>{const n=meta.skills().length;
  const caps=+(localStorage.getItem('city_caps')||0);

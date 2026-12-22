@@ -109,6 +109,14 @@ body.postcard #startOv p span{display:none}
 body.postcard #startBtn{font-size:23px;padding:16px 52px;border-radius:999px;box-shadow:0 10px 30px rgba(0,0,0,.55)}
 body.postcard #bookBtn{background:transparent;color:#cfc2f5;font-size:13px;padding:10px 8px;text-decoration:underline}
 #ultBtn{display:none;position:fixed;right:12px;bottom:154px;z-index:5;background:#ff5d8f;color:#fff;border-radius:99px;padding:12px 16px;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+body.postcard #citBtn{background:transparent;color:#cfc2f5;font-size:13px;padding:10px 8px;text-decoration:underline}
+.citGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-top:10px}
+.citCard{background:#241b3d;border-radius:12px;padding:6px;text-align:center;cursor:pointer}
+.citFace{width:100%;aspect-ratio:1;border-radius:9px;background-size:cover;background-position:center;background-color:#1a1e30}
+.citFace.anim{background-size:800% 100%;animation:citExpr 1.12s steps(8) infinite}
+@keyframes citExpr{from{background-position:0 0}to{background-position:-700% 0}}
+.citCard b{display:block;font-size:15px;margin-top:4px}
+.citCard span{display:block;font-size:11px;color:#cfc2f5;line-height:1.35}
 </style><link rel="stylesheet" href="https://jumi-games.pages.dev/assets/mobile.css">
 </head><body class="postcard">
 <div id="wrap">
@@ -160,6 +168,7 @@ body.postcard #bookBtn{background:transparent;color:#cfc2f5;font-size:13px;paddi
  <div class="hookList" id="startHooks" style="display:none"></div>
  <button id="startBtn" style="font-size:19px;padding:15px 26px">去炸!</button>
  <button id="bookBtn" style="background:#453372;color:#fff;margin-left:6px">市長手冊</button>
+ <button id="citBtn" style="background:#453372;color:#fff;margin-left:6px">市民證</button>
  <p style="font-size:12px" id="bestLine"></p>
  <details><summary>怎麼玩(玩過再看)</summary>
  <p style="font-size:12.5px" id="bookLine"></p>
@@ -190,6 +199,12 @@ body.postcard #bookBtn{background:transparent;color:#cfc2f5;font-size:13px;paddi
  <h1 style="font-size:19px;margin-top:16px">長期目標</h1>
  <div id="goalList"></div>
  <button id="bookClose" style="margin-top:12px">關閉</button>
+</div></div>
+<div class="overlay" id="citOv" style="display:none"><div class="card">
+ <h1>市民身分證</h1>
+ <p style="font-size:13px;color:#cfc2f5">14 位市民的臉是 GNM 3D 模型生成的,點卡片看他們變臉。別炸他們,他們記仇。</p>
+ <div class="citGrid" id="citGrid"></div>
+ <button id="citClose" style="margin-top:12px">關閉</button>
 </div></div>
 <div class="overlay" id="buildOv" style="display:none"><div class="card">
  <h1>蓋設施</h1>
@@ -3031,6 +3046,22 @@ function renderBook(){
 $('bookBtn').onclick=()=>{renderBook();$('bookOv').style.display='flex';};
 $('endBookBtn').onclick=()=>{renderBook();$('bookOv').style.display='flex';};
 $('bookClose').onclick=()=>{$('bookOv').style.display='none';refreshBookLine();};
+// GNM 市民身分證 (2026-12-22): citizens/ 立繪+表情 strip, 點卡播 8 幀表情動畫
+const PERSONA_ZH={foodie:'吃貨',grumpy:'暴躁',dancer:'舞者',timid:'膽小',sleepy:'愛睏',showoff:'愛現'};
+let citBuilt=false;
+function renderCitizens(){if(citBuilt)return;citBuilt=true;
+ $('citGrid').innerHTML=CITIZEN_DEFS.map((d,i)=>{
+  const n=String(i).padStart(2,'0');
+  return '<div class="citCard" data-i="'+i+'"><div class="citFace" style="background-image:url(citizens/portrait-'+n+'.jpg)"></div>'
+   +'<b>'+d[0]+'</b><span>家 '+DISTRICTS[d[1]].n+' · 工作 '+DISTRICTS[d[2]].n+'</span>'
+   +'<span>'+PERSONA_ZH[PERSONA_OF[i]]+' · No.'+String(i+1).padStart(2,'0')+'</span></div>';}).join('');
+ document.querySelectorAll('.citCard').forEach(card=>{card.onclick=()=>{
+  const face=card.querySelector('.citFace'),n=String(card.dataset.i).padStart(2,'0');
+  const on=face.classList.toggle('anim');
+  face.style.backgroundImage='url(citizens/'+(on?'expr-':'portrait-')+n+(on?'.png':'.jpg')+')';};});}
+$('citBtn').onclick=()=>{renderCitizens();$('citOv').style.display='flex';};
+$('citClose').onclick=()=>{$('citOv').style.display='none';};
+
 $('respecBtn').onclick=()=>{const n=meta.skills().length;
  const caps=+(localStorage.getItem('city_caps')||0);
  if(n===0||caps<10){$('bookInfo').innerHTML='<b style="color:#ff8fab">洗點要 10 罐蓋,目前 '+caps+(n===0?',而且你還沒學技能':'')+'</b>';return;}

@@ -1,0 +1,100 @@
+[
+  {
+    "idx": 0,
+    "name": "阿珍",
+    "persona": "foodie",
+    "home": "住宅區",
+    "job": "市場"
+  },
+  {
+    "idx": 1,
+    "name": "老王",
+    "persona": "grumpy",
+    "home": "住宅區",
+    "job": "金庫"
+  },
+  {
+    "idx": 2,
+    "name": "小芬",
+    "persona": "dancer",
+    "home": "車站",
+    "job": "夜市"
+  },
+  {
+    "idx": 3,
+    "name": "阿國",
+    "persona": "timid",
+    "home": "港邊",
+    "job": "港邊"
+  },
+  {
+    "idx": 4,
+    "name": "美玲",
+    "persona": "foodie",
+    "home": "住宅區",
+    "job": "市場"
+  },
+  {
+    "idx": 5,
+    "name": "志明",
+    "persona": "sleepy",
+    "home": "車站",
+    "job": "金庫"
+  },
+  {
+    "idx": 6,
+    "name": "春嬌",
+    "persona": "dancer",
+    "home": "夜市",
+    "job": "夜市"
+  },
+  {
+    "idx": 7,
+    "name": "阿炮",
+    "persona": "grumpy",
+    "home": "港邊",
+    "job": "夜市"
+  },
+  {
+    "idx": 8,
+    "name": "小玉",
+    "persona": "timid",
+    "home": "公園",
+    "job": "市場"
+  },
+  {
+    "idx": 9,
+    "name": "大雄",
+    "persona": "foodie",
+    "home": "港邊",
+    "job": "港邊"
+  },
+  {
+    "idx": 10,
+    "name": "阿珠",
+    "persona": "foodie",
+    "home": "夜市",
+    "job": "公園"
+  },
+  {
+    "idx": 11,
+    "name": "建國",
+    "persona": "grumpy",
+    "home": "住宅區",
+    "job": "車站"
+  },
+  {
+    "idx": 12,
+    "name": "淑芬",
+    "persona": "sleepy",
+    "home": "焗米窩",
+    "job": "夜市"
+  },
+  {
+    "idx": 13,
+    "name": "阿明",
+    "persona": "showoff",
+    "home": "港邊",
+    "job": "公園"
+  }
+]

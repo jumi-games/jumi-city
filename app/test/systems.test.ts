@@ -32,6 +32,9 @@ import {
   districtAt,
   reserved,
   CENTERS,
+  roadClass,
+  ROAD,
+  faceDist,
   type LandDistrictKey,
 } from '../src/world/world.js';
 
@@ -318,20 +321,40 @@ void test('challenge: seed/vs/dur parse, first shift 60s, share url carries all'
 
 void test('world: grid constants and coordinate boundaries (live parity)', () => {
   assert.equal(N, 44);
-  assert.equal(P, 14);
-  assert.equal(HALF, 308);
-  assert.equal(cellX(0), -301);
-  assert.equal(cellX(N - 1), 301);
+  assert.equal(P, 18);
+  assert.equal(HALF, 396);
+  assert.equal(cellX(0), -387);
+  assert.equal(cellX(N - 1), 387);
   assert.equal(cellX(21.5), 0);
-  assert.equal(cellZ(0), -301);
-  assert.equal(cellZ(N - 1), 301);
+  assert.equal(cellZ(0), -387);
+  assert.equal(cellZ(N - 1), 387);
   assert.equal(cellZ(21.5), 0);
-  assert.equal(roadCoord(0), -308);
-  assert.equal(roadCoord(N), 308);
+  assert.equal(roadCoord(0), -396);
+  assert.equal(roadCoord(N), 396);
   assert.equal(roadCoord(22), 0);
   // 相鄰格距恆為 pitch、道路線在格中心之間
   assert.equal(cellX(1) - cellX(0), P);
   assert.equal(roadCoord(1) - cellX(0), P / 2);
+});
+
+void test('world: road hierarchy widths (GTA 標準,馬路太小修復)', () => {
+  assert.equal(roadClass(0), 'avenue');
+  assert.equal(roadClass(8), 'avenue');
+  assert.equal(roadClass(40), 'avenue');
+  assert.equal(roadClass(4), 'secondary');
+  assert.equal(roadClass(36), 'secondary');
+  assert.equal(roadClass(1), 'alley');
+  assert.equal(roadClass(22), 'alley');
+  // 大道 2+2 車道+停車帶+人行道、次要 1+1+人行道、巷弄共享
+  assert.equal(ROAD.avenue.corridor, 19.2);
+  assert.equal(ROAD.secondary.corridor, 8.8);
+  assert.equal(ROAD.alley.corridor, 5.6);
+  // 貨車寬 2.3:大道外側車道會車淨距、次要路會車淨距都要 > 車寬
+  assert.ok(ROAD.avenue.truckLane * 2 - 2.3 > 2.3);
+  assert.ok(ROAD.secondary.truckLane * 2 > 2.3);
+  assert.equal(faceDist(8), 9.6);
+  assert.equal(faceDist(4), 4.4);
+  assert.equal(faceDist(1), 2.8);
 });
 
 void test('world: districtAt key cells for every district incl. water', () => {

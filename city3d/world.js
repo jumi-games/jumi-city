@@ -6,15 +6,21 @@
  * 以 `npm run build:live` 編譯出的 `city3d/world.js`（check 閘門驗證
  * 產物與本檔同步，漂移即紅）。本檔刻意零 import，才能單檔編譯給 live。
  *
- * 44×44 blocks, pitch 14 → city is 616×616 units. i: west→east,
+ * 44×44 blocks, pitch 18 → city is 792×792 units. i: west→east,
  * j: north→south. East strip is harbour + water.
+ *
+ * 道路分級（2026-12-23 使用者親玩「馬路太小」，GTA 標準）：
+ * 舊 pitch 14 時建築面間走廊只有約 3.8 單位、貨車寬 2.3，連一車道
+ * 都不到。現 pitch 18 + 大道側建築退縮清退，分三級（見 ROAD）：
+ * 大道 19.2（中央分隔+2+2 車道+停車帶+人行道）、次要路 8.8
+ * （1+1 車道+人行道）、巷弄 5.6（共享慢行）。
  *
  * 純資料/純函數層：不碰 DOM / three。渲染（pads、建築、地標）由
  * 呼叫端讀這裡的資料畫，狀態不住在 mesh 裡。
  */
 export const N = 44;
-export const P = 14;
-export const HALF = (N * P) / 2; // 308
+export const P = 18;
+export const HALF = (N * P) / 2; // 396
 export const cellX = (i) => (i - (N - 1) / 2) * P;
 export const cellZ = (j) => (j - (N - 1) / 2) * P;
 /** Road lines between blocks, k=0..44. */
@@ -128,3 +134,20 @@ export const CENTERS = {
     park: [6, 36],
     port: [38.5, 21],
 };
+export function roadClass(k) {
+    if (k % 8 === 0)
+        return 'avenue';
+    if (k % 4 === 0)
+        return 'secondary';
+    return 'alley';
+}
+export const ROAD = {
+    // 中央分隔 1.2 + 車道 4×2.8 + 停車帶 2×2.0 + 人行道 2×1.4 = 19.2
+    avenue: { corridor: 19.2, roadway: 16.4, sidewalk: 1.4, truckLane: 4.8, citizenLane: 8.9 },
+    // 車道 2×2.9 + 人行道 2×1.5 = 8.8
+    secondary: { corridor: 8.8, roadway: 5.8, sidewalk: 1.5, truckLane: 1.45, citizenLane: 3.65 },
+    // 共享慢行巷：貨車靠右 0.8、市民貼邊 2.35
+    alley: { corridor: 5.6, roadway: 5.6, sidewalk: 0, truckLane: 0.8, citizenLane: 2.35 },
+};
+/** 建築面距道路中心線的退縮距離（= corridor/2）。 */
+export const faceDist = (k) => ROAD[roadClass(k)].corridor / 2;

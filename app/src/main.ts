@@ -54,7 +54,7 @@ interface Block {
   h: number;
 }
 const N = 44;
-const P = 14;
+const P = 18;
 const blocks: Block[] = [];
 for (let i = 0; i < N; i++) {
   for (let j = 0; j < N; j++) {

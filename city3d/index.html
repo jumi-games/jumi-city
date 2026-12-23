@@ -306,7 +306,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createEconomy, resetEconomy, addCaps as addCapsPure, refreshDerived,
   crateCount, boostedDistricts, tryBoostDistrict, tickEconomy as tickEconomyPure }
   from './economy.js'; // 經濟系統唯一實作在 app/src/systems/economy.ts,此為編譯產物
-import { N, P, HALF, cellX, cellZ, roadCoord, DIST, hash2, districtAt, reserved, CENTERS }
+import { N, P, HALF, cellX, cellZ, roadCoord, DIST, hash2, districtAt, reserved, CENTERS,
+  roadClass, ROAD, faceDist }
   from './world.js'; // 世界地圖資料唯一實作在 app/src/world/world.ts,此為編譯產物
 import { loadProps, createPropsState } from './props.js'; // sculta 道具渲染唯一實作在 app/src/render/props.ts,此為編譯產物
 import { decideInteract, personaLine, relationOf, PARTICLE }
@@ -401,8 +402,10 @@ function instanced(geo, mat, items, { shadow = false, receive = false } = {}) {
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 
 /* ================= city grid & districts =================
-   44×44 blocks, pitch 14 → city is 616×616 units. i: west→east,
-   j: north→south. East strip is harbour + water.               */
+   44×44 blocks, pitch 18 → city is 792×792 units. i: west→east,
+   j: north→south. East strip is harbour + water.
+   道路分級見 world.ts ROAD:大道 19.2 / 次要路 8.8 / 巷弄 5.6
+   (舊 pitch14 走廊僅約 3.8,貨車寬 2.3,使用者親玩「馬路太小」)。 */
 /* N/P/HALF/cellX/cellZ/roadCoord/DIST/hash2/districtAt/reserved/CENTERS
    唯一實作在 app/src/world/world.ts（上方 import 編譯產物 ./world.js）;
    此處不再內嵌定義，改地圖去改 TS 再跑 npm run build:live。 */
@@ -434,33 +437,97 @@ scene.add(water);
 
 // district pads (one instanced draw) — colour-coding readable from the air
 const pads = [], dashes = [], lampPoles = [], lampGlobes = [];
+const roadStrips = [], sidewalkStrips = [], medians = [], crosswalks = [];
+const parkedCars = []; // 大道停車帶路邊停車(GTA 街景+碰撞,見 colliders 段)
 for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
   const d = districtAt(i, j);
   if (d === 'water') continue;
   const base = new THREE.Color(DIST[d].pad);
   base.offsetHSL(0, 0, rr(-0.015, 0.015) + 0.055); // pads readable in morning alleys, still night-city dark
-  pads.push({ x: cellX(i), y: 0.09, z: cellZ(j), sx: P - 3.4, sy: 0.18, sz: P - 3.4, c: base.getHex() });
+  pads.push({ x: cellX(i), y: 0.09, z: cellZ(j), sx: P - 5.6, sy: 0.18, sz: P - 5.6, c: base.getHex() });
 }
-// avenue dashes + lamps every 8 blocks
-for (let k = 0; k <= N; k += 8) {
-  for (let s = -HALF + 5; s < HALF; s += 9) {
-    dashes.push({ x: s, y: 0.03, z: roadCoord(k), sx: 3.2, sy: 0.05, sz: 0.34, c: 0xffd98a });
-    if (k < 40) dashes.push({ x: roadCoord(k), y: 0.03, z: s, sx: 0.34, sy: 0.05, sz: 3.2, c: 0xffd98a });
-  }
-  for (let s = -HALF + 14; s < HALF; s += 28) for (const side of [-1, 1]) {
-    lampPoles.push({ x: s, y: 2.6, z: roadCoord(k) + side * 2.1, sx: .18, sy: 5.2, sz: .18, c: 0x2a2f45 });
-    lampGlobes.push({ x: s, y: 5.4, z: roadCoord(k) + side * 2.1, sx: .42, sy: .42, sz: .42, c: 0xffd98a });
-    if (k < 40) {
-      lampPoles.push({ x: roadCoord(k) + side * 2.1, y: 2.6, z: s, sx: .18, sy: 5.2, sz: .18, c: 0x2a2f45 });
-      lampGlobes.push({ x: roadCoord(k) + side * 2.1, y: 5.4, z: s, sx: .42, sy: .42, sz: .42, c: 0xffd98a });
+/* 道路分級路面:大道(中央分隔+2+2車道+停車帶+人行道)/次要路(1+1+人行道)
+   真幾何條帶,建築退縮在 addBuilding 以 faceDist 強制,不是只改貼圖。 */
+const PARK_COLORS = [0xc93a2e, 0x2e7ac9, 0xe8e0c8, 0x3a3a44, 0x57a86a, 0xe08a2e, 0x8d7fd6];
+for (let k = 0; k <= N; k++) {
+  const cls = roadClass(k);
+  if (cls === 'alley') continue;
+  const spec = ROAD[cls], rc = roadCoord(k);
+  const horizLen = roadCoord(41) + HALF, horizCx = (roadCoord(41) - HALF) / 2;
+  // 車行道條帶(水平大道不進東側水域;垂直線 k<=40)
+  roadStrips.push({ x: horizCx, y: 0.16, z: rc, sx: horizLen, sy: 0.1, sz: spec.roadway, c: 0x3c414f });
+  if (k <= 40) roadStrips.push({ x: rc, y: 0.16, z: 0, sx: spec.roadway, sy: 0.1, sz: 2 * HALF, c: 0x3c414f });
+  // 人行道:逐街區段(路口留空給斑馬線/轉彎)
+  for (let i = 0; i < 40; i += 2) for (const side of [-1, 1])
+    sidewalkStrips.push({ x: cellX(i + 0.5), y: 0.24, z: rc + side * spec.citizenLane,
+      sx: 2 * P - 5.6, sy: 0.16, sz: spec.sidewalk + 0.5, c: 0x8a8fa3 });
+  if (k <= 40) for (let j = 0; j < N; j += 2) for (const side of [-1, 1])
+    sidewalkStrips.push({ x: rc + side * spec.citizenLane, y: 0.24, z: cellZ(j + 0.5),
+      sx: spec.sidewalk + 0.5, sy: 0.16, sz: 2 * P - 5.6, c: 0x8a8fa3 });
+  if (cls === 'avenue') {
+    // 中央分隔島(次要路口留缺口)+分隔島路燈
+    for (let i = 0; i < 40; i += 2)
+      medians.push({ x: cellX(i + 0.5), y: 0.32, z: rc, sx: 2 * P - 8.8, sy: 0.3, sz: 1.2, c: 0x4a7a52 });
+    if (k <= 40) for (let j = 0; j < N; j += 2)
+      medians.push({ x: rc, y: 0.32, z: cellZ(j + 0.5), sx: 1.2, sy: 0.3, sz: 2 * P - 8.8, c: 0x4a7a52 });
+    for (let s = -HALF + 18; s < roadCoord(41); s += 36) {
+      lampPoles.push({ x: s, y: 2.6, z: rc, sx: .18, sy: 5.2, sz: .18, c: 0x2a2f45 });
+      lampGlobes.push({ x: s, y: 5.4, z: rc, sx: .42, sy: .42, sz: .42, c: 0xffd98a });
+      if (k <= 40) {
+        lampPoles.push({ x: rc, y: 2.6, z: s, sx: .18, sy: 5.2, sz: .18, c: 0x2a2f45 });
+        lampGlobes.push({ x: rc, y: 5.4, z: s, sx: .42, sy: .42, sz: .42, c: 0xffd98a });
+      }
+    }
+    // 車道分隔虛線(±3.4)+停車帶邊線(±6.2)
+    for (let s = -HALF + 5; s < roadCoord(41); s += 18) for (const off of [-3.4, 3.4])
+      dashes.push({ x: s, y: 0.23, z: rc + off, sx: 3.2, sy: 0.05, sz: 0.3, c: 0xf2f2f2 });
+    if (k <= 40) for (let s = -HALF + 5; s < HALF; s += 18) for (const off of [-3.4, 3.4])
+      dashes.push({ x: rc + off, y: 0.23, z: s, sx: 0.3, sy: 0.05, sz: 3.2, c: 0xf2f2f2 });
+    // 路邊停車帶:逐街區隨機停一台(不擋路口)
+    for (let i = 0; i < 40; i++) for (const side of [-1, 1])
+      if (rand() < 0.22) parkedCars.push({ x: cellX(i) + rr(-3, 3), z: rc + side * 7.1,
+        ry: Math.PI / 2, c: pick(PARK_COLORS) });
+    if (k <= 40) for (let j = 0; j < N; j++) for (const side of [-1, 1])
+      if (rand() < 0.22) parkedCars.push({ x: rc + side * 7.1, z: cellZ(j) + rr(-3, 3),
+        ry: 0, c: pick(PARK_COLORS) });
+  } else { // secondary:中央虛線+人行道路燈
+    for (let s = -HALF + 5; s < roadCoord(41); s += 18)
+      dashes.push({ x: s, y: 0.23, z: rc, sx: 3.2, sy: 0.05, sz: 0.3, c: 0xffd98a });
+    if (k <= 40) for (let s = -HALF + 5; s < HALF; s += 18)
+      dashes.push({ x: rc, y: 0.23, z: s, sx: 0.3, sy: 0.05, sz: 3.2, c: 0xffd98a });
+    for (let s = -HALF + 27; s < roadCoord(41); s += 54) {
+      lampPoles.push({ x: s, y: 2.6, z: rc - spec.citizenLane, sx: .18, sy: 5.2, sz: .18, c: 0x2a2f45 });
+      lampGlobes.push({ x: s, y: 5.4, z: rc - spec.citizenLane, sx: .42, sy: .42, sz: .42, c: 0xffd98a });
     }
   }
 }
+// 斑馬線:大道×(次要路|大道)路口四側,市民過馬路走這裡
+for (let ki = 0; ki <= 40; ki += 4) for (let kj = 0; kj <= N; kj += 4) {
+  if (roadClass(ki) !== 'avenue' && roadClass(kj) !== 'avenue') continue;
+  const x = roadCoord(ki), z = roadCoord(kj);
+  const gapX = ROAD[roadClass(ki)].roadway / 2 + 1.3; // 垂直路車行道外緣
+  const gapZ = ROAD[roadClass(kj)].roadway / 2 + 1.3;
+  if (roadClass(kj) === 'avenue') // 橫越大道的斑馬線(東西兩側)
+    for (const side of [-1, 1]) for (let o = -7.4; o <= 7.4; o += 2.47)
+      crosswalks.push({ x: x + side * gapX, y: 0.24, z: z + o, sx: 2.2, sy: 0.05, sz: 1.1, c: 0xf2f2f2 });
+  if (roadClass(ki) === 'avenue') // 橫越垂直大道的斑馬線(南北兩側)
+    for (const side of [-1, 1]) for (let o = -7.4; o <= 7.4; o += 2.47)
+      crosswalks.push({ x: x + o, y: 0.24, z: z + side * gapZ, sx: 1.1, sy: 0.05, sz: 2.2, c: 0xf2f2f2 });
+}
 instanced(BOX, new THREE.MeshLambertMaterial({ color: 0xffffff }), pads, { receive: true });
+instanced(BOX, std(0xffffff, 0.95), roadStrips, { receive: true });
+instanced(BOX, std(0xffffff, 0.95), sidewalkStrips, { receive: true });
+instanced(BOX, std(0xffffff, 0.95), medians);
 instanced(BOX, glowMat, dashes);
+instanced(BOX, glowMat, crosswalks);
 instanced(BOX, std(0xffffff, 0.8), lampPoles);
 const lampGlobeMesh = instanced(new THREE.SphereGeometry(1, 6, 5),
   new THREE.MeshBasicMaterial({ toneMapped: false }), lampGlobes);
+// 路邊停車:車身+車頂兩 instanced mesh
+instanced(BOX, std(0xffffff, 0.6, 0.2), parkedCars.map(c => (
+  { x: c.x, y: 0.85, z: c.z, ry: c.ry, sx: 1.8, sy: 1.1, sz: 4.6, c: c.c })), { shadow: true });
+instanced(BOX, std(0x2e3a52, 0.5, 0.3), parkedCars.map(c => (
+  { x: c.x, y: 1.65, z: c.z, ry: c.ry, sx: 1.8, sy: 0.7, sz: 2.4, c: 0x2e3a52 })));
 
 /* ================= buildings + procedural lit windows =================
    One InstancedMesh for every building in the city. A shader patch
@@ -518,6 +585,15 @@ const CLOTH_COLORS = [0xff6b8a, 0x4ac9e0, 0xffd23e, 0xf2f2f2, 0x57e6a9, 0xff8a4a
 
 function addBuilding(x, z, w, d, h, color, { roof = 0, props = 0 } = {}) {
   const bi = Math.round(x / P + (N - 1) / 2), bj = Math.round(z / P + (N - 1) / 2);
+  // 道路退縮:建築面不得侵入 faceDist(大道9.6/次要4.4/巷2.8),超界就縮小+平移
+  {
+    const xLo = roadCoord(clamp(bi, 0, N)) + faceDist(clamp(bi, 0, N));
+    const xHi = roadCoord(clamp(bi + 1, 0, N)) - faceDist(clamp(bi + 1, 0, N));
+    const zLo = roadCoord(clamp(bj, 0, N)) + faceDist(clamp(bj, 0, N));
+    const zHi = roadCoord(clamp(bj + 1, 0, N)) - faceDist(clamp(bj + 1, 0, N));
+    w = Math.min(w, Math.max(1.6, xHi - xLo)); d = Math.min(d, Math.max(1.6, zHi - zLo));
+    x = clamp(x, xLo + w / 2, xHi - w / 2); z = clamp(z, zLo + d / 2, zHi - d / 2);
+  }
   const b = { x, y: h / 2 + 0.18, z, sx: w, sy: h, sz: d, c: color,
     district: districtAt(clamp(bi, 0, N - 1), clamp(bj, 0, N - 1)), roofIdx: -1 };
   buildings.push(b);
@@ -566,7 +642,7 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
   const pal = DIST[d].pal;
   if (d === 'park') {
     const n = 8 + Math.floor(rand() * 5);
-    for (let k = 0; k < n; k++) addTree(cx + rr(-4.4, 4.4), cz + rr(-4.4, 4.4), rr(0.9, 1.5));
+    for (let k = 0; k < n; k++) addTree(cx + rr(-6.4, 6.4), cz + rr(-6.4, 6.4), rr(0.9, 1.5));
   } else if (d === 'vault') {
     if (rand() < 0.92) {
       const h = rr(42, 96);
@@ -578,17 +654,21 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     if (rand() < 0.38) { // container yard
       const n = 7 + Math.floor(rand() * 9);
       for (let k = 0; k < n; k++)
-        containers.push({ x: cx + rr(-3.6, 3.6), y: 1.05 + Math.floor(rand() * 3) * 2.1,
-          z: cz + rr(-3.6, 3.6), ry: rand() < 0.5 ? 0 : Math.PI / 2,
+        containers.push({ x: cx + rr(-4.6, 4.6), y: 1.05 + Math.floor(rand() * 3) * 2.1,
+          z: cz + rr(-4.6, 4.6), ry: rand() < 0.5 ? 0 : Math.PI / 2,
           sx: 5.6, sy: 2.1, sz: 2.2, c: pick(CONT_COLORS) });
     } else addBuilding(cx, cz, rr(9, 10.4), rr(6.5, 8.5), rr(7, 13), pick(pal), { props: 0.5 });
   } else { // home / station / nest / market / night: 2×2 lots per block
-    for (const ox of [-2.75, 2.75]) for (const oz of [-2.75, 2.75]) {
+    for (const ox of [-3.3, 3.3]) for (const oz of [-3.3, 3.3]) {
+      // 大道側地塊清退:林蔭大道淨空 19.2 靠退縮,不靠貼圖
+      if ((ox < 0 && roadClass(i) === 'avenue') || (ox > 0 && roadClass(i + 1) === 'avenue')
+        || (oz < 0 && roadClass(j) === 'avenue') || (oz > 0 && roadClass(j + 1) === 'avenue'))
+        continue;
       const x = cx + ox + rr(-0.3, 0.3), z = cz + oz + rr(-0.3, 0.3);
       if (d === 'home') {
         if (rand() > 0.94) { addTree(x, z, 1.1); continue; }
         const tower = rand() < 0.58;
-        addBuilding(x, z, rr(4.3, 5.1), rr(4.3, 5.1),
+        addBuilding(x, z, rr(4.6, 5.4), rr(4.6, 5.4),
           tower ? rr(16, 34) : rr(7, 14), pick(pal), { roof: tower ? 0 : 0.55, props: 0.8 });
         // laundry lines on some balconies/roofs — the 住宅晾衣 signature
         if (rand() < 0.07) for (let k = 0; k < 5; k++)
@@ -596,25 +676,26 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
             c: pick(CLOTH_COLORS) });
       } else if (d === 'station') {
         if (rand() > 0.9) continue;
-        addBuilding(x, z, rr(4.4, 5.1), rr(4.4, 5.1), rr(12, 30), pick(pal), { props: 0.7 });
+        addBuilding(x, z, rr(4.7, 5.4), rr(4.7, 5.4), rr(12, 30), pick(pal), { props: 0.7 });
       } else if (d === 'nest') {
         if (rand() > 0.86) { addTree(x, z, 1); continue; }
-        addBuilding(x, z, rr(4.2, 5), rr(4.2, 5), rr(5, 11), pick(pal), { roof: 0.85, props: 0.3 });
+        addBuilding(x, z, rr(4.5, 5.3), rr(4.5, 5.3), rr(5, 11), pick(pal), { roof: 0.85, props: 0.3 });
       } else if (d === 'market') {
         if (rand() > 0.8) continue;
-        addBuilding(x, z, rr(4.3, 5), rr(4.3, 5), rr(5, 10), pick(pal), { roof: 0.4, props: 0.4 });
+        addBuilding(x, z, rr(4.6, 5.3), rr(4.6, 5.3), rr(5, 10), pick(pal), { roof: 0.4, props: 0.4 });
       } else if (d === 'night') {
         if (rand() > 0.82) continue;
-        addBuilding(x, z, rr(4.3, 5), rr(4.3, 5), rr(5, 10.5), pick(pal), { roof: 0.45, props: 0.4 });
+        addBuilding(x, z, rr(4.6, 5.3), rr(4.6, 5.3), rr(5, 10.5), pick(pal), { roof: 0.45, props: 0.4 });
       }
     }
-    if (d === 'market' && rand() < 0.85) {
-      addStall(cx + rr(-3, 3), cz - 4.6, 0, pick([0x2ec4a6, 0x1f9a8a, 0x57c98a, 0xe8e0c8]));
-      addStall(cx + rr(-3, 3), cz + 4.6, Math.PI, pick([0x2ec4a6, 0x1f9a8a, 0x57c98a, 0xe8e0c8]));
-    }
-    if (d === 'night' && rand() < 0.9) {
-      addStall(cx + rr(-3, 3), cz - 4.6, 0, pick([0xc93a2e, 0xe05a2e, 0xd98a2e, 0xb82e4a]));
-      addStall(cx + rr(-3, 3), cz + 4.6, Math.PI, pick([0xc93a2e, 0xe05a2e, 0xd98a2e, 0xb82e4a]));
+    if (d === 'market' || d === 'night') {
+      // 攤位貼建築面;面對大道時退到人行道外緣,不侵入車道
+      const pal2 = d === 'market' ? [0x2ec4a6, 0x1f9a8a, 0x57c98a, 0xe8e0c8]
+                                  : [0xc93a2e, 0xe05a2e, 0xd98a2e, 0xb82e4a];
+      if (rand() < 0.88) addStall(cx + rr(-3.6, 3.6),
+        roadClass(j) === 'avenue' ? roadCoord(j) + 8.9 : cz - 6.7, 0, pick(pal2));
+      if (rand() < 0.88) addStall(cx + rr(-3.6, 3.6),
+        roadClass(j + 1) === 'avenue' ? roadCoord(j + 1) - 8.9 : cz + 6.7, Math.PI, pick(pal2));
     }
   }
 }
@@ -622,13 +703,13 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
 for (let j = 31; j <= 42; j++) for (let i = 14; i < 26; i += 2)
   lanternString(cellX(i) - 5, roadCoord(j), cellX(i + 1) + 5, roadCoord(j), 6.6);
 for (let i = 15; i <= 24; i++) { // hero street stalls facing the lanterns (sculta 道具)
-  heroStalls.push({ x: cellX(i), z: cellZ(36) - 4.4, ry: 0 });
-  heroStalls.push({ x: cellX(i), z: cellZ(36) + 4.4, ry: Math.PI });
+  heroStalls.push({ x: cellX(i), z: cellZ(36) - 6.7, ry: 0 });
+  heroStalls.push({ x: cellX(i), z: cellZ(36) + 6.7, ry: Math.PI });
 }
 // avenue street trees
-for (let k = 0; k <= N; k += 8) for (let s = -HALF + 21; s < HALF - 10; s += 28) {
-  if (k < 40) addTree(roadCoord(k) + 2.2, s + rr(-3, 3), 0.95);
-  addTree(s + rr(-3, 3), roadCoord(k) - 2.2, 0.95);
+for (let k = 0; k <= N; k += 8) for (let s = -HALF + 27; s < HALF - 10; s += 36) {
+  if (k <= 40 && s < roadCoord(41)) addTree(roadCoord(k) + ROAD.avenue.citizenLane, s + rr(-3, 3), 0.95);
+  if (s < roadCoord(41)) addTree(s + rr(-3, 3), roadCoord(k) - ROAD.avenue.citizenLane, 0.95);
 }
 
 const buildingMesh = instanced(BOX, buildingMat, buildings, { shadow: true, receive: true });
@@ -991,9 +1072,11 @@ for (const l of warmLights) l.userData.base = l.intensity;
 /* ================= living city: citizens, trucks, cats, train =================
    Agents travel the road grid: state = axis + road line + position along
    it; at intersections they may turn. All rendered as instanced meshes. */
-function makeAgent(speedMin, speedMax) {
+function makeAgent(speedMin, speedMax, isTruck = false) {
   const axis = rand() < 0.5 ? 'x' : 'z';
-  return { axis, line: Math.floor(rr(2, 40)), s: rr(-HALF + 20, HALF - 20),
+  // 貨車只走大道/次要路(每4條線),不鑽巷弄;市民全路網走人行道
+  const line = isTruck ? 4 * Math.floor(rr(1, 10)) : Math.floor(rr(2, 40));
+  return { axis, line, isTruck, s: rr(-HALF + 20, HALF - 20),
     dir: rand() < 0.5 ? 1 : -1, speed: rr(speedMin, speedMax), flee: 0, fx: 0, fz: 0,
     phase: rand() * 6.28, turnCd: 0 };
 }
@@ -1011,8 +1094,8 @@ function stepAgent(a, dt, turnChance) {
   if (a.s < -HALF + 12) { a.s = -HALF + 12; a.dir = 1; }
   // crossing an intersection? road coords along travel axis are roadCoord(k)
   const k = Math.round(a.s / P + N / 2);
-  if (a.turnCd <= 0 && k >= 1 && k <= N - 1 && Math.abs(a.s - roadCoord(k)) < a.speed * dt + 0.01
-      && rand() < turnChance) {
+  if (a.turnCd <= 0 && k >= 1 && k <= 40 && Math.abs(a.s - roadCoord(k)) < a.speed * dt + 0.01
+      && (!a.isTruck || k % 4 === 0) && rand() < turnChance) {
     const newLine = k, newS = roadCoord(a.line);
     a.axis = a.axis === 'x' ? 'z' : 'x';
     a.line = clamp(newLine, 1, 40); a.s = newS;
@@ -1040,7 +1123,7 @@ scene.add(citBody, citHead);
 
 const TRUCK_N = 42;
 const trucks = Array.from({ length: TRUCK_N }, () => {
-  const a = makeAgent(9, 15);
+  const a = makeAgent(9, 15, true);
   a.color = pick([0xf2f2f2, 0xffd23e, 0x4ac9e0, 0xff8a4a, 0x57e6a9, 0xe8e0c8]);
   return a;
 });
@@ -1107,7 +1190,11 @@ function updateAgents(dt, t) {
       return;
     }
     stepAgent(a, dt, 0.4);
-    const p = agentPos(a, a.side * 1.95);
+    const p = agentPos(a, a.side * ROAD[roadClass(a.line)].citizenLane); // 人行道
+    // 轉彎換人行道側:平滑斜切路口(斑馬線區),不瞬移
+    if (a.vx === undefined || Math.hypot(p.x - a.vx, p.z - a.vz) < 2) { a.vx = p.x; a.vz = p.z; }
+    else { const k = Math.min(1, dt * 4); a.vx += (p.x - a.vx) * k; a.vz += (p.z - a.vz) * k;
+      p.x = a.vx; p.z = a.vz; }
     if (a.dodgeT > 0) { a.dodgeT -= dt; p.x += (a.dodgeX || 0) * a.dodgeT;
       p.z += (a.dodgeZ || 0) * a.dodgeT; }
     const bob = Math.abs(Math.sin(t * 7 + a.phase)) * 0.14;
@@ -1137,7 +1224,10 @@ function updateAgents(dt, t) {
       if (a.brakeT > 0) a.speed = sp0 * 0.3;
       stepAgent(a, dt, 0.3);
       a.speed = sp0;
-      p = agentPos(a, 0.95); // right-hand lane
+      p = agentPos(a, ROAD[roadClass(a.line)].truckLane); // 靠右車道(大道外側4.8/次要1.45)
+      if (a.vx === undefined || Math.hypot(p.x - a.vx, p.z - a.vz) < 2.5) { a.vx = p.x; a.vz = p.z; }
+      else { const k = Math.min(1, dt * 6); a.vx += (p.x - a.vx) * k; a.vz += (p.z - a.vz) * k;
+        p.x = a.vx; p.z = a.vz; }
       ry = a.axis === 'x' ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2)
                           : (a.dir > 0 ? 0 : Math.PI);
     }
@@ -1467,6 +1557,8 @@ for (const b of parts) { if (b.sy < 2.2 || Math.min(b.sx, b.sz) < 0.9) continue;
 for (const b of containers) colliders.push({ x: b.x, z: b.z,
   hw: (b.ry ? b.sz : b.sx) / 2, hd: (b.ry ? b.sx : b.sz) / 2, h: 3.2 });
 for (const b of counters) colliders.push({ x: b.x, z: b.z, hw: 1.9, hd: 1.1, h: 2 });
+for (const c of parkedCars) colliders.push({ x: c.x, z: c.z,
+  hw: c.ry ? 2.3 : 0.9, hd: c.ry ? 0.9 : 2.3, h: 2 }); // 停車帶路邊停車
 for (const t of trunks) trunkColliders.push({ x: t.x, z: t.z, r: 0.42 * (t.sy / 2.2) });
 const GRID = 28, colGrid = new Map(), trunkGrid = new Map();
 const gkey = (x, z) => Math.floor(x / GRID) + ',' + Math.floor(z / GRID);
@@ -1491,6 +1583,10 @@ const propSpots = []; // 可互動物件(拜廟/夾娃娃/販賣機/叼罐頭)�
   const prr = (a, b) => a + prand() * (b - a);
   const defs = new Map();
   const place = (name, x, z, ry, scale, col) => {
+    // 大道淨空守衛:道具不准擺進大道車行道(市場廣場攤位環曾侵入)
+    if (!['lantern-arch', 'streetlamp', 'bus-stop'].includes(name))
+      for (let k = 0; k <= 40; k += 8)
+        if (Math.abs(z - roadCoord(k)) < 8.2 || Math.abs(x - roadCoord(k)) < 8.2) return;
     if (['shrine', 'claw-machine', 'vending', 'can-tower'].includes(name))
       propSpots.push({ kind: name, x, z });
     if (!defs.has(name)) defs.set(name, []);
@@ -1558,7 +1654,7 @@ const propSpots = []; // 可互動物件(拜廟/夾娃娃/販賣機/叼罐頭)�
   { const [x, z] = C2('market'); scooterRow(x + 24, z - 16, Math.PI / 2, 6); }
   // 公車亭:大道交叉口
   for (const [ki, kj] of [[8, 16], [16, 8], [24, 16], [8, 32], [32, 24], [16, 40], [32, 8], [24, 32]])
-    place('bus-stop', roadCoord(ki) + 4.2, roadCoord(kj) + 4.2,
+    place('bus-stop', roadCoord(ki) + 8.9, roadCoord(kj) + 8.9,
       (ki + kj) % 16 === 0 ? Math.PI : 0, 1.3, [2.4, 0.8, 3.2]);
   // 長椅花台:池塘環+焗米窩廣場+車站前
   { const [x, z] = C2('park');
@@ -1577,14 +1673,14 @@ const propSpots = []; // 可互動物件(拜廟/夾娃娃/販賣機/叼罐頭)�
   for (let k = 0; k < 24; k++) {
     const ki = 4 + Math.floor(prand() * 5) * 8, kj = 4 + Math.floor(prand() * 5) * 8;
     if (ki >= 40) continue;
-    place('vending', roadCoord(ki) + 4.4, roadCoord(kj) - 4.4,
+    place('vending', roadCoord(ki) + 4.0, roadCoord(kj) - 4.0,
       Math.floor(prand() * 4) * Math.PI / 2, 1.3, [0.65, 0.45, 2.2]);
   }
   // 路燈:大道兩側與既有燈錯開
   for (let k = 0; k <= N; k += 8) {
     for (let s = -HALF + 56; s < HALF - 20; s += 84) {
-      place('streetlamp', s, roadCoord(k) - 3.4, 0, 1.35, null);
-      if (k < 40) place('streetlamp', roadCoord(k) - 3.4, s + 28, Math.PI / 2, 1.35, null);
+      place('streetlamp', s, roadCoord(k) - 8.9, 0, 1.35, null);
+      if (k <= 40) place('streetlamp', roadCoord(k) - 8.9, s + 28, Math.PI / 2, 1.35, null);
     }
   }
   // 貨箱堆:港邊碼頭+市場廣場+夜市巷口
@@ -1604,7 +1700,7 @@ const propSpots = []; // 可互動物件(拜廟/夾娃娃/販賣機/叼罐頭)�
     place('mailbox-cone', x - 22, z - 18, 2.6, 1.3, [0.5, 0.45, 1.6]); }
   for (let k = 0; k < 8; k++) {
     const ki = 4 + Math.floor(prand() * 4) * 8, kj = 4 + Math.floor(prand() * 4) * 8;
-    place('mailbox-cone', roadCoord(ki) - 4.4, roadCoord(kj) + 4.4,
+    place('mailbox-cone', roadCoord(ki) - 4.0, roadCoord(kj) + 4.0,
       prr(0, 3.14), 1.25, [0.5, 0.45, 1.6]);
   }
   loadProps(scene, [...defs.entries()].map(([name, placements]) =>
@@ -1657,6 +1753,23 @@ function moveSolid(obj, dx, dz, r) {
   }
   obj.x = clamp(obj.x, -HALF + 4, HALF - 30);
   obj.z = clamp(obj.z, -HALF + 4, HALF - 4);
+  return blocked;
+}
+// 載具膠囊碰撞:車頭/車尾雙圓(半寬1.35),不再用 r3.4 大圓把車道吃掉
+function moveVehicleSolid(v, dx, dz, isTruck) {
+  const r = isTruck ? 1.15 : 1.0, half = isTruck ? 2.4 : 0;
+  const fx = Math.sin(v.heading || 0), fz = Math.cos(v.heading || 0);
+  const hitAt = (x, z) => hitsSolid(x + fx * half, z + fz * half, r)
+    || hitsSolid(x - fx * half, z - fz * half, r);
+  let blocked = false;
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.45));
+  const sx = dx / steps, sz = dz / steps;
+  for (let i = 0; i < steps; i++) {
+    if (sx && !hitAt(v.x + sx, v.z)) v.x += sx; else if (sx) blocked = true;
+    if (sz && !hitAt(v.x, v.z + sz)) v.z += sz; else if (sz) blocked = true;
+  }
+  v.x = clamp(v.x, -HALF + 4, HALF - 30);
+  v.z = clamp(v.z, -HALF + 4, HALF - 4);
   return blocked;
 }
 // ray (cat head -> desired camera) vs AABB: nearest t in (0,1), 1 = clear
@@ -2752,7 +2865,13 @@ function hornSound() {
 
 /* ---- delivery trucks: first 10 run market -> night/port ---- */
 function routeWaypoints(from, to) {
-  return [{ x: to.x, z: from.z }, { x: to.x, z: to.z }];
+  // 配送走大道網+靠右車道:先上最近水平大道,再走垂直大道,最後進目的地
+  const av = c => roadCoord(clamp(Math.round(c / (8 * P)) * 8, 0, 40));
+  const zAv = av(from.z), xAv = av(to.x);
+  const laneZ = zAv + Math.sign(xAv - from.x || 1) * ROAD.avenue.truckLane;
+  const laneX = xAv - Math.sign(to.z - laneZ || 1) * ROAD.avenue.truckLane;
+  return [{ x: from.x, z: laneZ }, { x: laneX, z: laneZ },
+    { x: laneX, z: to.z }, { x: to.x, z: to.z }];
 }
 trucks.slice(0, 10).forEach((a, i) => {
   a.delivery = true; a.idx = i; a.cargo = false;
@@ -3587,8 +3706,8 @@ function updatePlayer(dt, t) {
     v.heading = (v.heading || 0) - steer * dt * Math.sign(v.speed || 1);
     v.lean = clamp(-joyS * Math.abs(v.speed) * 0.006, -0.22, 0.22); // 過彎側傾
     const speedBefore = v.speed;
-    const blockedDrive = moveSolid(v, Math.sin(v.heading) * v.speed * dt,
-                  Math.cos(v.heading) * v.speed * dt, isTruck ? 3.4 : 1.3);
+    const blockedDrive = moveVehicleSolid(v, Math.sin(v.heading) * v.speed * dt,
+                  Math.cos(v.heading) * v.speed * dt, isTruck);
     if (blockedDrive && Math.abs(speedBefore) > 3) {
       // 撞牆/建築/道具:減速彈開+震動傾斜+火花灰塵+撞擊聲+車損,越快越大
       const impact = Math.abs(speedBefore);
@@ -4131,7 +4250,8 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
   challenge: () => ({ seed: citySeed, vs: challengeVs, dur: shiftDur(), ...challengeShare() }),
   deliveryTrucks: trucks.filter(a => a.delivery), trucks, citizens,
   player, vehicle, joystick, bikes, setMode, enterVehicle, exitVehicle,
-  scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, camRayT, colliders,
+  scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, moveVehicleSolid, camRayT, colliders,
+  roadClass, ROAD, faceDist, parkedCars, roadCoord, cellX, cellZ,
   interactCitizen, interactProp, propSpots, findSafeSpot, toast, get catBubble() { return catBubble; },
   buildings, buildingMesh, damageBuildings, destruction, rebuildCity, gnmState, propsState,
   dash, charge, startCharge, detonate, clawMarks, meowSound, joySet, JOY_DEAD,
@@ -4145,7 +4265,9 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
     destroyed: destruction.destroyed, damaged: destruction.damaged, gnmLoaded: gnmState.loaded,
     dashActive: dash.active, dashImpacts: dash.impacts, chargePower: charge.power,
     propsLoaded: propsState.loaded, propsFailed: propsState.failed,
-    propsInstances: propsState.instances }) };
+    propsInstances: propsState.instances, parkedCars: parkedCars.length,
+    roadWidths: { avenue: ROAD.avenue.corridor, secondary: ROAD.secondary.corridor,
+      alley: ROAD.alley.corridor } }) };
 </script>
 </body>
 </html>

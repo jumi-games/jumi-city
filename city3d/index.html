@@ -173,7 +173,7 @@
   }
 </style>
 <script type="importmap">
-{ "imports": { "three": "./three.module.min.js" } }
+{ "imports": { "three": "./three.module.min.js", "three/addons/": "./addons/" } }
 </script>
 </head>
 <body>
@@ -215,7 +215,7 @@
 <div id="postcard">
   <div id="postcardCat" role="img" aria-label="焗米"></div>
   <h1>🐱 焗米貓城 3D</h1>
-  <p>守住 120 秒班次：按住蓄力、放開引爆天上掉下來的危機，顧好市場與夜市的經濟、市民的委託，還有城邊的霧門。</p>
+  <p>守住 120 秒班次：按住蓄力、放開引爆危機——爆炸是真的，房子會倒、市民會記仇。14 位 GNM 市民住在城裡，顧好他們、經濟、委託與霧門。</p>
   <button id="startBtn">▶ 開始守城</button>
 </div>
 <div class="modal" id="citCard"><div class="card pill">
@@ -255,6 +255,7 @@
 
 <script type="module">
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // three r160 vendored locally (no CDN). Hand-rolled orbit/pan/pinch,
 // procedural window shader, everything instanced where it counts.
@@ -492,9 +493,13 @@ const TREE_COLORS = [0x2a7a54, 0x33855c, 0x256b4a, 0x3f9a5e, 0x7ab84a];
 const CLOTH_COLORS = [0xff6b8a, 0x4ac9e0, 0xffd23e, 0xf2f2f2, 0x57e6a9, 0xff8a4a, 0x8d7fd6];
 
 function addBuilding(x, z, w, d, h, color, { roof = 0, props = 0 } = {}) {
-  buildings.push({ x, y: h / 2 + 0.18, z, sx: w, sy: h, sz: d, c: color });
+  const bi = Math.round(x / P + (N - 1) / 2), bj = Math.round(z / P + (N - 1) / 2);
+  const b = { x, y: h / 2 + 0.18, z, sx: w, sy: h, sz: d, c: color,
+    district: districtAt(clamp(bi, 0, N - 1), clamp(bj, 0, N - 1)), roofIdx: -1 };
+  buildings.push(b);
   if (roof && rand() < roof) {
     const r = Math.max(w, d) * 0.76;
+    b.roofIdx = roofs.length;
     roofs.push({ x, y: h + 0.18 + r * 0.3, z, ry: Math.PI / 4, sx: r, sy: r * 0.6, sz: r,
       c: pick([0x7a3b2e, 0x8a4630, 0x5a4a6e, 0x2e5a52]) });
   } else if (props && rand() < props) { // Taiwan rooftops: AC boxes + water towers
@@ -602,8 +607,8 @@ for (let k = 0; k <= N; k += 8) for (let s = -HALF + 21; s < HALF - 10; s += 28)
   addTree(s + rr(-3, 3), roadCoord(k) - 2.2, 0.95);
 }
 
-instanced(BOX, buildingMat, buildings, { shadow: true, receive: true });
-instanced(new THREE.ConeGeometry(1, 1, 4), std(0xffffff, 0.95), roofs, { shadow: true });
+const buildingMesh = instanced(BOX, buildingMat, buildings, { shadow: true, receive: true });
+const roofMesh = instanced(new THREE.ConeGeometry(1, 1, 4), std(0xffffff, 0.95), roofs, { shadow: true });
 instanced(BOX, std(0xffffff, 0.9), roofProps);
 instanced(new THREE.CylinderGeometry(0.55, 0.55, 1, 10), std(0xffffff, 0.7, 0.35), waterTowers);
 instanced(new THREE.ConeGeometry(1, 1, 6), glowMat, spires);
@@ -1309,7 +1314,7 @@ el.addEventListener('wheel', e => {
    ③擋住貓的樹冠縮小淡出(平滑),離開視線長回來。空間格查詢,不掃全城。 */
 const colliders = []; // {x,z,hw,hd,h} AABB
 const trunkColliders = []; // {x,z,r}
-for (const b of buildings) colliders.push({ x: b.x, z: b.z, hw: b.sx / 2, hd: b.sz / 2, h: b.sy });
+buildings.forEach((b, i) => { b.idx = i; colliders.push({ x: b.x, z: b.z, hw: b.sx / 2, hd: b.sz / 2, h: b.sy, bIdx: i, dead: false }); });
 for (const b of parts) { if (b.sy < 2.2 || Math.min(b.sx, b.sz) < 0.9) continue;
   colliders.push({ x: b.x, z: b.z, hw: Math.abs(b.sx) / 2, hd: Math.abs(b.sz) / 2, h: b.sy }); }
 for (const b of containers) colliders.push({ x: b.x, z: b.z,
@@ -1331,7 +1336,7 @@ function nearColliders(x, z, grid) {
 function hitsSolid(x, z, r) {
   if (x > HALF - 30) return true; // 港邊水域不准走進去(東霧門在cellX(40)內側)
   for (const c of nearColliders(x, z, colGrid))
-    if (Math.abs(x - c.x) < c.hw + r && Math.abs(z - c.z) < c.hd + r) return true;
+    if (!c.dead && Math.abs(x - c.x) < c.hw + r && Math.abs(z - c.z) < c.hd + r) return true;
   for (const c of nearColliders(x, z, trunkGrid))
     if (Math.hypot(x - c.x, z - c.z) < c.r + r) return true;
   return false;
@@ -1352,7 +1357,7 @@ function camRayT(ox, oy, oz, dx, dy, dz) {
   for (let sIdx = 0; sIdx <= steps; sIdx++) {
     const t = sIdx / steps, px = ox + dx * t, pz = oz + dz * t;
     for (const c of nearColliders(px, pz, colGrid)) {
-      if (c.h < 3) continue;
+      if (c.dead || c.h < 3) continue;
       // slab test in XZ, then check height at entry
       let t0 = 0, t1 = 1;
       for (const [o, d, lo, hi] of [[ox, dx, c.x - c.hw - 0.7, c.x + c.hw + 0.7],
@@ -1527,6 +1532,156 @@ function scorch(x, z, r) {
   s.t = 0; s.m.visible = true; s.m.position.x = x; s.m.position.z = z; s.m.scale.setScalar(r);
 }
 
+/* ================= building destruction (2026-12-23 user: 爆炸不炸房子沒用) =================
+   Blast is real: buildings have HP by height, damage chars + tilts them,
+   destroyed ones collapse into rubble (collider removed, walk through it),
+   roofs fall, debris flies. Player-caused: score/happiness penalty, named
+   citizens whose home/job is hit hold a grudge; market/port rubble cuts
+   production. Crisis landing destroys too. Shift reset rebuilds the city. */
+const destruction = { destroyed: 0, damaged: 0, byDistrict: {} };
+for (const b of buildings) {
+  b.maxHp = 26 + b.sy * 2.1 + b.sx * b.sz * 0.55;
+  b.hp = b.maxHp; b.state = 0; b.collapseT = -1; b.tilt = 0;
+}
+const _bd = new THREE.Object3D(), _bc = new THREE.Color();
+function setBuildingInstance(b) {
+  const k = b.collapseT >= 0 ? Math.min(b.collapseT, 1) : 0;
+  const ease = k * k * (3 - 2 * k);
+  const hFrac = b.state === 2 ? lerp(1, clamp(1.6 / b.sy, 0.05, 0.24), ease)
+              : b.state === 1 ? 0.86 : 1;
+  const sy = b.sy * hFrac;
+  _bd.position.set(b.x, sy / 2 + 0.18, b.z);
+  _bd.rotation.set(b.tilt * ease, 0, b.tilt * 0.7 * (b.state === 2 ? ease : 0.4));
+  _bd.scale.set(b.sx * (1 + 0.16 * ease), sy, b.sz * (1 + 0.16 * ease));
+  _bd.updateMatrix();
+  buildingMesh.setMatrixAt(b.idx, _bd.matrix);
+  _bc.set(b.c);
+  if (b.state === 1) _bc.multiplyScalar(0.55).lerp(new THREE.Color(0x2a2018), 0.45);
+  if (b.state === 2) _bc.set(0x4a4038).lerp(new THREE.Color(0x1c1712), 0.55);
+  buildingMesh.setColorAt(b.idx, _bc);
+  buildingMesh.instanceMatrix.needsUpdate = true;
+  if (buildingMesh.instanceColor) buildingMesh.instanceColor.needsUpdate = true;
+  if (b.roofIdx >= 0) { // roof falls with the house
+    const r = roofs[b.roofIdx];
+    _bd.position.set(r.x, b.state === 2 ? lerp(r.y, 1.1, ease) : r.y, r.z);
+    _bd.rotation.set(b.tilt * 1.6 * ease, r.ry, b.tilt * ease);
+    const rs = b.state === 2 ? lerp(1, 0.55, ease) : 1;
+    _bd.scale.set(r.sx * rs, r.sy * rs, r.sz * rs);
+    _bd.updateMatrix();
+    roofMesh.setMatrixAt(b.roofIdx, _bd.matrix);
+    roofMesh.instanceMatrix.needsUpdate = true;
+  }
+}
+// flying rubble chunks (one instanced pool)
+const DEBRIS_N = 260;
+const debrisMesh = new THREE.InstancedMesh(BOX, std(0xffffff, 0.95), DEBRIS_N);
+debrisMesh.frustumCulled = false; debrisMesh.castShadow = true; scene.add(debrisMesh);
+const debris = Array.from({ length: DEBRIS_N }, () => ({ life: 0, x: 0, y: -99, z: 0,
+  vx: 0, vy: 0, vz: 0, rx: 0, rz: 0, s: 1 }));
+let debrisCursor = 0;
+function spawnDebris(x, y, z, color, n, power) {
+  for (let k = 0; k < n; k++) {
+    const d = debris[debrisCursor]; const di = debrisCursor;
+    debrisCursor = (debrisCursor + 1) % DEBRIS_N;
+    const a = rand() * Math.PI * 2, sp = power * rr(0.25, 1);
+    Object.assign(d, { life: rr(0.9, 1.8), x: x + rr(-2, 2), y: y * rr(0.3, 1), z: z + rr(-2, 2),
+      vx: Math.cos(a) * sp, vy: rr(6, 15), vz: Math.sin(a) * sp,
+      rx: rr(-6, 6), rz: rr(-6, 6), s: rr(0.3, 0.85) });
+    debrisMesh.setColorAt(di, tmpColor.set(color).multiplyScalar(rr(0.4, 0.9)));
+  }
+  if (debrisMesh.instanceColor) debrisMesh.instanceColor.needsUpdate = true;
+}
+function updateDebris(dt) {
+  let any = false;
+  debris.forEach((d, i) => {
+    if (d.life <= 0) return;
+    any = true; d.life -= dt;
+    d.vy -= 38 * dt; d.x += d.vx * dt; d.z += d.vz * dt; d.y += d.vy * dt;
+    if (d.y < 0.4) { d.y = 0.4; d.vy *= -0.32; d.vx *= 0.6; d.vz *= 0.6; }
+    _bd.position.set(d.x, d.life <= 0 ? -99 : d.y, d.z);
+    _bd.rotation.set(d.rx * d.life, 0, d.rz * d.life);
+    _bd.scale.setScalar(d.s); _bd.updateMatrix();
+    debrisMesh.setMatrixAt(i, _bd.matrix);
+  });
+  if (any) debrisMesh.instanceMatrix.needsUpdate = true;
+}
+const collapsing = [];
+function updateCollapses(dt) {
+  for (let i = collapsing.length - 1; i >= 0; i--) {
+    const b = collapsing[i];
+    b.collapseT += dt / 0.95;
+    if (rand() < 0.18) burst(b.x + rr(-3, 3), rr(1, 4), b.z + rr(-3, 3), 0x6a5a48, 1, 3);
+    setBuildingInstance(b);
+    if (b.collapseT >= 1) collapsing.splice(i, 1);
+  }
+}
+function damageBuildings(x, z, radius, byPlayer) {
+  const base = 26 + radius * 2.6; // tap r9≈49 (cracks low house), mid r18≈73 (fells it), full r32≈109
+  const bRadius = radius * 0.8 + 4; // buildings take the core, not the whole ring
+  let destroyed = 0, damaged = 0; const hitDistricts = {};
+  for (const b of buildings) {
+    if (b.state === 2) continue;
+    const d = Math.hypot(b.x - x, b.z - z) - Math.max(b.sx, b.sz) / 2;
+    if (d > bRadius) continue;
+    const fall = clamp(1 - Math.max(d, 0) / (bRadius + 5) * 0.72, 0.26, 1);
+    b.hp -= base * fall;
+    if (b.hp <= 0) {
+      b.state = 2; b.collapseT = 0; b.tilt = rr(-0.16, 0.16) || 0.1;
+      collapsing.push(b); destroyed++;
+      destruction.destroyed++;
+      destruction.byDistrict[b.district] = (destruction.byDistrict[b.district] || 0) + 1;
+      hitDistricts[b.district] = (hitDistricts[b.district] || 0) + 1;
+      for (const c of colliders) if (c.bIdx === b.idx) c.dead = true;
+      spawnDebris(b.x, Math.min(b.sy, 16), b.z, b.c, 16, 13);
+      burst(b.x, 3, b.z, 0xff8a4a, 26, 17);
+      scorch(b.x, b.z, Math.max(b.sx, b.sz) * 1.5);
+      setBuildingInstance(b);
+    } else if (b.state === 0 && b.hp < b.maxHp * 0.62) {
+      b.state = 1; b.tilt = rr(-0.05, 0.05); damaged++; destruction.damaged++;
+      spawnDebris(b.x, Math.min(b.sy, 12), b.z, b.c, 7, 9);
+      setBuildingInstance(b);
+    } else {
+      spawnDebris(b.x, Math.min(b.sy, 10), b.z, b.c, 3, 7);
+    }
+  }
+  if (destroyed || damaged) {
+    const distNames = Object.keys(hitDistricts).map(k => DIST[k] ? DIST[k].name : k).join('、');
+    if (byPlayer) {
+      const penalty = destroyed * 50 + damaged * 14;
+      game.score = Math.max(0, game.score - penalty); game.combo = 0;
+      economy.happiness = clamp(economy.happiness - Math.min(13, destroyed * 1.7 + damaged * 0.5), 0, 100);
+      if (destroyed) toast(`🏚️ 你炸倒 ${destroyed} 棟房子（${distNames}）！−${penalty}分，市民記仇！`);
+      else toast(`🧱 炸傷 ${damaged} 棟房子！−${penalty}分`);
+      // named citizens whose home/job just fell: real grudge, flee, hearts down
+      for (const n of named) {
+        const nearHome = Math.hypot(n.homePos.x - x, n.homePos.z - z) < radius + 16;
+        const nearJob = Math.hypot(n.jobPos.x - x, n.jobPos.z - z) < radius + 16;
+        if (destroyed && (nearHome || nearJob)) {
+          n.grudge += 2; n.hearts = clamp(n.hearts - 2, 0, 5); saveNamed(n);
+          n.fleeT = 3; const dd = Math.hypot(n.x - x, n.z - z) || 1;
+          n.fleeX = (n.x - x) / dd; n.fleeZ = (n.z - z) / dd;
+          toast(`😡 ${n.name}：「焗米把我${nearHome ? '家' : '上班的地方'}炸了！」記仇+2`);
+        }
+      }
+    } else if (destroyed) {
+      economy.happiness = clamp(economy.happiness - Math.min(10, destroyed * 1.3), 0, 100);
+      toast(`🏚️ 危機砸倒 ${destroyed} 棟房子（${distNames}）！`);
+    }
+    updateHUD(); updateEconHUD();
+  }
+  return { destroyed, damaged };
+}
+function rebuildCity() {
+  destruction.destroyed = 0; destruction.damaged = 0; destruction.byDistrict = {};
+  collapsing.length = 0;
+  for (const b of buildings) {
+    if (b.state === 0 && b.hp === b.maxHp) continue;
+    b.hp = b.maxHp; b.state = 0; b.collapseT = -1; b.tilt = 0;
+    setBuildingInstance(b);
+  }
+  for (const c of colliders) if (c.bIdx !== undefined) c.dead = false;
+}
+
 const charge = { active: false, point: null, power: 0 };
 const chargeRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x57e6a9,
   transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false }));
@@ -1547,9 +1702,30 @@ function detonate() {
   blastAt(charge.point.x, charge.point.z, r);
   cancelCharge();
 }
+let _boomAC = null;
+function boomSound(radius) {
+  try {
+    _boomAC = _boomAC || new (window.AudioContext || window.webkitAudioContext)();
+    if (_boomAC.state === 'suspended') _boomAC.resume();
+    const t0 = _boomAC.currentTime, dur = 0.35 + radius * 0.012;
+    const buf = _boomAC.createBuffer(1, _boomAC.sampleRate * dur, _boomAC.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < ch.length; i++)
+      ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / ch.length, 2.2);
+    const src = _boomAC.createBufferSource(); src.buffer = buf;
+    const f = _boomAC.createBiquadFilter(); f.type = 'lowpass';
+    f.frequency.setValueAtTime(900 + radius * 30, t0);
+    f.frequency.exponentialRampToValueAtTime(70, t0 + dur);
+    const g = _boomAC.createGain();
+    g.gain.setValueAtTime(Math.min(0.5, 0.16 + radius * 0.012), t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(f).connect(g).connect(_boomAC.destination); src.start();
+  } catch {}
+}
 function blastAt(x, z, radius) {
   if (game.over) return;
   blastFX(x, z, radius);
+  boomSound(radius);
   let hitCitizens = 0, hitTrucks = 0;
   for (const c of [...crises]) {
     if (Math.hypot(c.x - x, c.z - z) <= radius + 4) {
@@ -1579,6 +1755,7 @@ function blastAt(x, z, radius) {
     game.combo = 0;
     toast(`😱 炸到${hitCitizens ? ` ${hitCitizens} 位市民` : ''}${hitTrucks ? ` ${hitTrucks} 台貨車` : ''} −${penalty}！`);
   }
+  damageBuildings(x, z, radius, true);
   updateHUD();
 }
 function crisisLands(c) {
@@ -1593,6 +1770,7 @@ function crisisLands(c) {
   economy.stock = Math.max(0, economy.stock - 8);
   economy.districtDamage[c.di] = (economy.districtDamage[c.di] || 0) + 1;
   hurtNamedInBlast(c.x, c.z, 26, true);
+  damageBuildings(c.x, c.z, 17, false);
   for (const a of trucks)
     if (a.delivery && a.cargo && a.x !== undefined && Math.hypot(a.x - c.x, a.z - c.z) < 26)
       loseCargo(a, '危機落地');
@@ -1688,8 +1866,9 @@ function tickEconomy(dt) {
   econT += dt;
   if (econT < 0.5) return;
   const step = econT; econT = 0;
-  const prodRate = 2.1 * (economy.boost.market > 0 ? 2 : 1)
-                 + 1.5 * (economy.boost.port > 0 ? 2 : 1);
+  const rubbleCut = k => clamp(1 - (destruction.byDistrict[k] || 0) * 0.045, 0.25, 1);
+  const prodRate = 2.1 * (economy.boost.market > 0 ? 2 : 1) * rubbleCut('market')
+                 + 1.5 * (economy.boost.port > 0 ? 2 : 1) * rubbleCut('port');
   const consRate = 3.3 * (economy.boost.night > 0 ? 1.35 : 1);
   const produced = prodRate * step;
   economy.stock = clamp(economy.stock + produced, 0, 110);
@@ -1742,7 +1921,7 @@ const PERSONA_LINE = { foodie: '聞到香味就走不動，市場是他的天堂
   grumpy: '嘴巴很壞，心其實不壞。', dancer: '走路都像在跳舞，夜市的燈最配他。',
   timid: '膽子小，危機掉下來會先躲起來。', showoff: '最愛被看見，誇他一句開心一整天。',
   sleepy: '永遠睡不飽，站著也能打瞌睡。' };
-function textSprite(text, bg, fg = '#fff7e8', scale = [11, 2.8]) {
+function textSprite(text, bg, fg = '#fff7e8', scale = [4.4, 1.1]) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
   const c = cv.getContext('2d');
   c.fillStyle = bg; c.beginPath(); c.roundRect(28, 6, 200, 52, 26); c.fill();
@@ -1773,16 +1952,63 @@ const named = NAMED_DATA.map(([name, persona, home, job, color], idx) => {
   head.position.y = 2.95; head.castShadow = true; g.add(head);
   const hat = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.7, 10), std(color, 0.8));
   hat.position.y = 3.55; g.add(hat);
+  n.placeholder = [body, head, hat]; n.gnm = null; n.gnmLoaded = false;
+  // legs under the GNM bust (GNM is head+torso; legs make them walk the city)
+  n.legs = [-0.26, 0.26].map(lx => {
+    const hip = new THREE.Group(); hip.position.set(lx, 1.02, 0);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.62, 3, 8),
+      std(new THREE.Color(color).multiplyScalar(0.55).getHex(), 0.92));
+    leg.position.y = -0.48; leg.castShadow = true; hip.add(leg);
+    const shoe = new THREE.Mesh(BOX, std(0x2a2a33, 0.85));
+    shoe.scale.set(0.3, 0.16, 0.52); shoe.position.set(0, -0.95, 0.1); hip.add(shoe);
+    hip.visible = false; g.add(hip); return hip;
+  });
+  n.arms = [-1, 1].map(side => {
+    const sh = new THREE.Group(); sh.position.set(side * 0.68, 2.02, 0);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.66, 3, 8),
+      std(new THREE.Color(color).multiplyScalar(0.85).getHex(), 0.9));
+    arm.position.y = -0.46; arm.castShadow = true; sh.add(arm);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 7), std(0xf2c49b, 0.85));
+    hand.position.y = -0.95; sh.add(hand);
+    sh.rotation.z = side * 0.14; sh.visible = false; g.add(sh); return sh;
+  });
   const nameSp = textSprite(name, 'rgba(10,14,34,.78)');
-  nameSp.position.y = 5.1; g.add(nameSp);
+  nameSp.position.y = 4.15; g.add(nameSp);
   n.markerQ = textSprite('！', 'rgba(220,60,30,.95)', '#fff', [3.4, 3.4]);
-  n.markerQ.position.y = 7.3; n.markerQ.visible = false; g.add(n.markerQ);
+  n.markerQ.position.y = 5.7; n.markerQ.visible = false; g.add(n.markerQ);
   n.markerA = textSprite('？', 'rgba(46,140,220,.95)', '#fff', [3.4, 3.4]);
-  n.markerA.position.y = 7.3; n.markerA.visible = false; g.add(n.markerA);
+  n.markerA.position.y = 5.7; n.markerA.visible = false; g.add(n.markerA);
   g.position.set(n.x, 0, n.z);
   scene.add(g); n.group = g;
   return n;
 });
+/* ---- GNM citizens in the 3D city (2026-12-23 user: GNM市民沒用) ----
+   Real Google GNM heads (identity253+expression383) + CC0 hair/clothes,
+   decimated 35k->4.2k tris/head (~130KB each, 14 = 1.8MB) so phones cope.
+   Bust sits on animated legs; placeholder capsule stays until loaded. */
+const gnmState = { loaded: 0, failed: 0 };
+{
+  const loader = new GLTFLoader();
+  const gnmMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82,
+    emissive: 0x35302a, emissiveIntensity: 0.55 }); // faces readable in street shadow
+  named.forEach((n, i) => {
+    const url = `../citizens/gnm/citizen-${String(i).padStart(2, '0')}.glb`;
+    loader.load(url, gltf => {
+      const model = gltf.scene;
+      model.traverse(o => { if (o.isMesh) {
+        if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+        o.material = gnmMat; o.castShadow = true; } });
+      // GNM bust is ~0.42 tall (head+torso, metres-ish): scale to city citizen
+      model.scale.setScalar(4.15);
+      model.position.y = 0.88; // waist at leg tops, head top ~2.62
+      n.group.add(model);
+      n.gnm = model; n.gnmLoaded = true; gnmState.loaded++;
+      for (const ph of n.placeholder) ph.visible = false;
+      for (const hip of n.legs) hip.visible = true;
+      for (const arm of n.arms) arm.visible = true;
+    }, undefined, () => { gnmState.failed++; }); // placeholder stays, honest count
+  });
+}
 function saveNamed(n) { store.set('heart_' + n.name, n.hearts);
   store.set('memory_' + n.name, { grudge: n.grudge, grateful: n.grateful }); }
 let namedClock = 0;
@@ -1807,8 +2033,15 @@ function updateNamed(dt, t) {
     const dx = p.x - n.x, dz = p.z - n.z;
     if (Math.hypot(dx, dz) > 0.05) n.group.rotation.y = Math.atan2(dx, dz);
     n.x = p.x; n.z = p.z;
-    n.group.position.set(p.x, moving ? Math.abs(Math.sin(t * 8 + n.phase)) * 0.22 : 0, p.z);
-    const bobY = 7.3 + Math.sin(t * 4 + n.phase) * 0.35;
+    n.group.position.set(p.x, moving ? Math.abs(Math.sin(t * 8 + n.phase)) * 0.14 : 0, p.z);
+    if (n.gnmLoaded) {
+      const swing = moving ? Math.sin(t * 8 + n.phase) * 0.62 : 0;
+      n.legs[0].rotation.x = swing; n.legs[1].rotation.x = -swing;
+      n.arms[0].rotation.x = -swing * 0.75; n.arms[1].rotation.x = swing * 0.75;
+      n.gnm.rotation.z = moving ? Math.sin(t * 8 + n.phase) * 0.045 : 0;
+      n.gnm.position.y = 0.88 + (moving ? Math.abs(Math.cos(t * 8 + n.phase)) * 0.05 : 0);
+    }
+    const bobY = 5.7 + Math.sin(t * 4 + n.phase) * 0.3;
     n.markerQ.position.y = bobY; n.markerA.position.y = bobY;
   }
 }
@@ -2221,7 +2454,8 @@ function settleShift(win) {
     `分數 ${game.score} · 炸掉危機 ${game.killed} · 落地 ${game.landed}<br>` +
     `😊 幸福 ${Math.round(e.happiness)} · 📦 庫存 ${Math.round(e.stock)} · 🥫 罐蓋 ${e.caps}<br>` +
     `🏭 生產 ${Math.round(e.produced)} · 🍜 消費 ${Math.round(e.consumed)}<br>` +
-    `🚚 配送送達 ${e.delivered} · 🚢 出口 ${e.exported} · 📣 委託完成 ${game.questsDone}`;
+    `🚚 配送送達 ${e.delivered} · 🚢 出口 ${e.exported} · 📣 委託完成 ${game.questsDone}<br>` +
+    `🏚️ 房子倒了 ${destruction.destroyed} 棟 · 炸傷 ${destruction.damaged} 棟（下一班重建）`;
   const speaker = named[Math.floor(rand() * named.length)];
   document.getElementById('settleQuote').textContent = win
     ? `${speaker.name}說：「焗米老闆今天有在顧城，我心心都給你了。」`
@@ -2236,6 +2470,7 @@ function resetShift() {
     delivered: 0, exported: 0, boost: { market: 0, night: 0, port: 0 },
     districtDamage: {}, exportAcc: 0 }); // caps persist (city_caps)
   for (const c of [...crises]) removeCrisis(c);
+  rebuildCity();
   quests = [makeQuest(0, 0), makeQuest(1, 3), makeQuest(2, 8)];
   exploreState.secret = null; secretRing.visible = false;
   if (player.vehicle) exitVehicle();
@@ -2705,6 +2940,7 @@ function animate() {
   for (const g of gates) g.fogDisc.material.opacity = 0.42 + Math.sin(t * 1.7 + g.x) * 0.14;
   if (secretRing.visible) secretRing.scale.setScalar(15 * (1 + Math.sin(t * 5) * 0.12));
   updateParticles(dt);
+  updateDebris(dt); updateCollapses(dt);
   for (const fx of fxRings) if (fx.t < 1) {
     fx.t = Math.min(fx.t + dt * 2.4, 1);
     const r = fx.r * (0.25 + fx.t * 0.95);
@@ -2842,12 +3078,14 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
   deliveryTrucks: trucks.filter(a => a.delivery),
   player, vehicle, joystick, bikes, setMode, enterVehicle, exitVehicle,
   scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, camRayT, colliders,
+  buildings, buildingMesh, damageBuildings, destruction, rebuildCity, gnmState,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
     trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,
     drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
     fps: fpsNow, hour: curHour, night: nightF, score: game.score, hearts: game.hearts,
-    killed: game.killed, crisisCount: crises.length }) };
+    killed: game.killed, crisisCount: crises.length,
+    destroyed: destruction.destroyed, damaged: destruction.damaged, gnmLoaded: gnmState.loaded }) };
 </script>
 </body>
 </html>

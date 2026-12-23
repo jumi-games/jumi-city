@@ -284,5 +284,33 @@ if (sim.skill.produced !== undefined)
   assert.ok(sim.skill.produced > 20 && sim.skill.consumed > 20,
     'production loop must actually run in sim: produced ' + sim.skill.produced + ' consumed ' + sim.skill.consumed);
 console.log('overhaul gates: econ loop + unseen-held + env-art + live citizen roster markers ok');
+// GNM 市民視覺回歸閘門(2026-12-23 老闆自抓:死白禿頭/投降手臂/名牌黑條)
+// city3d 必須保留:COLOR_0 sRGB->linear 轉換、衣色身分混色、手臂接袖垂下、
+// 名牌小尺寸近距淡入;舊爛值(4.4 寬名牌/肩樞軸埋軀幹/emissive 洗白)不准回來
+{
+  const c3 = fs.readFileSync(new URL('../city3d/index.html', import.meta.url), 'utf8');
+  for (const marker of ['convertSRGBToLinear', 'isClothes', 'n.armSwing',
+    '[1.35, 0.34]', 'tagO', 'spawn alley'])
+    assert.ok(c3.includes(marker), 'gnm visual fix missing in city3d: ' + marker);
+  assert.ok(!c3.includes("textSprite(name, 'rgba(10,14,34,.78)')"),
+    'gnm: giant always-on name bar must stay retired');
+  assert.ok(c3.includes('emissive: 0x2a241e, emissiveIntensity: 0.16'),
+    'gnm: emissive white-out must stay retired (gnmMat lift capped at 0.16)');
+  assert.ok(c3.includes('catGroup.scale.setScalar(0.42)'), 'cat scale 0.42 must not regress');
+  console.log('gnm visual gates: srgb-linear, clothes identity tint, hanging arms, near-only name tag ok');
+}
+// 焗米衝撞爆炸閘門(2026-12-23 使用者:爆炸看不出是焗米做的)
+// city3d 爆炸必須是焗米親自衝撞:蓄力壓低炸毛、放開衝刺、撞擊爪痕喵聲;
+// 遠端引爆(站著不動 detonate 直接 blastAt)不准在玩家模式回來
+{
+  const c3 = fs.readFileSync(new URL('../city3d/index.html', import.meta.url), 'utf8');
+  for (const marker of ['startDash', 'dashImpact', 'clawMarks', 'meowSound',
+    'catParts.spikes', 'tailMeshes', 'updatePawPath', '屁股扭', '尾巴炸毛',
+    '焗米衝撞爆炸', 'dashImpacts'])
+    assert.ok(c3.includes(marker), 'jumi dash-blast missing in city3d: ' + marker);
+  assert.ok(c3.includes("player.mode === 'player' && !player.vehicle && game.started && !dash.active"),
+    'detonate must dash Jumi himself in player mode, not remote-blast');
+  console.log('dash-blast gates: charge crouch/puff, gallop slam, claw marks, meow ok');
+}
 console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9+M10+M11+M12+SPACE+OVERHAUL systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

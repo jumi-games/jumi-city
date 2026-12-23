@@ -200,7 +200,7 @@
 <button id="fpWalk">🐾<br>按住走</button>
 <div id="joy"><div id="joyKnob">🐾</div></div>
 <button class="roundBtn" id="interactBtn">🐾 互動</button>
-<button class="roundBtn" id="blastBtn">💥<br>按住炸</button>
+<button class="roundBtn" id="blastBtn">🐾💥<br>按住衝撞</button>
 <div id="fpOverlay">
   <div id="fpFog"></div>
   <svg id="fpWhiskers" viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -215,7 +215,7 @@
 <div id="postcard">
   <div id="postcardCat" role="img" aria-label="焗米"></div>
   <h1>🐱 焗米貓城 3D</h1>
-  <p>守住 120 秒班次：按住蓄力、放開引爆危機——爆炸是真的，房子會倒、市民會記仇。14 位 GNM 市民住在城裡，顧好他們、經濟、委託與霧門。</p>
+  <p>守住 120 秒班次：按住讓焗米壓低炸毛蓄力，放開他就衝刺撞過去爆炸——房子會倒、市民會記仇，撞牆也會爆。14 位 GNM 市民住在城裡，顧好他們、經濟、委託與霧門。</p>
   <button id="startBtn">▶ 開始守城</button>
 </div>
 <div class="modal" id="citCard"><div class="card pill">
@@ -242,9 +242,9 @@
   <button class="bigBtn" id="settleAgain">再來一班</button>
 </div></div>
 <div class="hud" id="toast"></div>
-<div class="hud" id="charge"><div class="lab">蓄力中…放開引爆！</div>
+<div class="hud" id="charge"><div class="lab">🐱 焗米壓低炸毛蓄力中…放開就衝撞爆炸！</div>
   <div id="chargeBar"><div id="chargeFill"></div></div></div>
-<div class="hud pill" id="hint">🕹️ 走/跑 · 👆 拖鏡頭 · 🐾 互動 · 💥 按住炸</div>
+<div class="hud pill" id="hint">🕹️ 走/跑 · 👆 拖鏡頭 · 🐾 互動 · 🐾💥 按住衝撞炸</div>
 <div class="hud" id="mini"><canvas id="miniCv" width="104" height="104"></canvas></div>
 <div class="hud" id="fps">…</div>
 <div id="arrow">⚠️</div>
@@ -390,7 +390,7 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(1500, 1500), groundMat);
 ground.rotation.x = -Math.PI / 2; ground.position.y = -0.25; ground.receiveShadow = true;
 scene.add(ground);
 const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(N * P + 10, N * P + 10),
-  new THREE.MeshLambertMaterial({ color: 0x2b2f3d }));
+  new THREE.MeshLambertMaterial({ color: 0x4d5263 })); // alley asphalt readable, not a black trench
 asphalt.rotation.x = -Math.PI / 2; asphalt.position.y = -0.05; asphalt.receiveShadow = true;
 scene.add(asphalt);
 
@@ -415,7 +415,7 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
   const d = districtAt(i, j);
   if (d === 'water') continue;
   const base = new THREE.Color(DIST[d].pad);
-  base.offsetHSL(0, 0, rr(-0.015, 0.015));
+  base.offsetHSL(0, 0, rr(-0.015, 0.015) + 0.055); // pads readable in morning alleys, still night-city dark
   pads.push({ x: cellX(i), y: 0.09, z: cellZ(j), sx: P - 3.4, sy: 0.18, sz: P - 3.4, c: base.getHex() });
 }
 // avenue dashes + lamps every 8 blocks
@@ -790,6 +790,7 @@ for (const j of [8, 21, 34]) {
   craneHooks.push({ x: x + rr(10, 22), z, phase: rand() * 6.28 }); // hanging container (animated)
 }
 warmLight(cellX(19.5), 11, cellZ(36), 2600, 95);               // lantern street
+warmLight(cellX(21.5), 10, cellZ(21.5) + 30, 1500, 75);        // spawn alley: cat+citizens same warm world
 
 instanced(BOX, std(0xffffff, 0.88), parts, { shadow: true, receive: true });
 instanced(BOX, glowMat, glowParts);
@@ -925,7 +926,10 @@ function applyDayNight(hour) {
   const t = clamp((hour - a[0]) / Math.max(b[0] - a[0], 0.001), 0, 1);
   scene.background.copy(_c1.set(a[1])).lerp(_c2.set(b[1]), t);
   scene.fog.color.copy(_c1.set(a[2])).lerp(_c2.set(b[2]), t);
-  groundMat.color.copy(scene.fog.color).multiplyScalar(0.82);
+  // pavement is warm grey by day (fog-blue ground made the spawn alley a black
+  // trench at 08:00 while citizens/cat floated bright on top of it)
+  groundMat.color.copy(scene.fog.color).multiplyScalar(0.82)
+    .lerp(_c2.set(0x6e6252), (1 - lerp(a[6], b[6], t)) * 0.55);
   hemi.intensity = lerp(a[3], b[3], t);
   hemi.color.copy(_c1.set(0x8fb4ff)).lerp(_c2.set(0x46589e), lerp(a[6], b[6], t));
   sun.intensity = lerp(a[4], b[4], t);
@@ -1697,9 +1701,142 @@ function cancelCharge() {
   charge.active = false; charge.power = 0;
   chargeRing.visible = false; chargeEl.style.opacity = 0;
 }
+/* ===== 焗米衝撞爆炸 (2026-12-23 user: 爆炸看不出是焗米做的) =====
+   The blast IS Jumi: hold = he crouches, butt wiggles, tail puffs, fur
+   spikes stand, paw-print path shows where he will slam; release = he
+   gallops/dashes into the target yowling and explodes on impact (wall,
+   crisis or target point), leaving glowing claw marks. Sky/vehicle keep
+   the remote blast but still get the claw signature. */
+const dash = { active: false, t: 0, dur: 0.5, fromX: 0, fromZ: 0, toX: 0, toZ: 0,
+  power: 0, radius: 9, heading: 0, recoilT: 0, coolT: 0, phase: 0, impacts: 0 };
+function clawTexture() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const c = cv.getContext('2d'); c.clearRect(0, 0, 256, 256);
+  for (let k = 0; k < 3; k++) { // three tapered claw streaks
+    const x0 = 58 + k * 62;
+    const g = c.createLinearGradient(0, 18, 0, 238);
+    g.addColorStop(0, 'rgba(40,22,10,0)'); g.addColorStop(0.25, 'rgba(46,26,12,.96)');
+    g.addColorStop(0.7, 'rgba(120,52,16,.95)'); g.addColorStop(1, 'rgba(255,110,36,0)');
+    c.fillStyle = g; c.beginPath();
+    c.moveTo(x0, 14); c.quadraticCurveTo(x0 + 26, 120, x0 - 16, 242);
+    c.quadraticCurveTo(x0 + 6, 128, x0 - 13, 20); c.closePath(); c.fill();
+  }
+  return new THREE.CanvasTexture(cv);
+}
+const clawMarksPool = [];
+for (let k = 0; k < 5; k++) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ map: clawTexture(), transparent: true, opacity: 0,
+      depthWrite: false, side: THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.62 + k * 0.02; m.visible = false;
+  scene.add(m); clawMarksPool.push({ m, t: 1 });
+}
+const clawFlashPool = [];
+for (let k = 0; k < 4; k++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: clawTexture(),
+    transparent: true, opacity: 0, depthWrite: false, rotation: -0.42 }));
+  sp.visible = false; scene.add(sp); clawFlashPool.push({ m: sp, t: 1, r: 10 });
+}
+function clawMarks(x, z, heading, radius) {
+  const fl = clawFlashPool.find(f => f.t >= 1) || clawFlashPool[0];
+  fl.t = 0; fl.r = radius; fl.m.visible = true;
+  fl.m.position.set(x, Math.max(4, radius * 0.42), z);
+  const cm = clawMarksPool.find(f => f.t >= 1) || clawMarksPool[0];
+  cm.t = 0; cm.m.visible = true;
+  cm.m.position.x = x; cm.m.position.z = z;
+  cm.m.rotation.z = -heading; // slashes point along Jumi's slam direction
+  cm.m.scale.set(radius * 0.95, radius * 1.6, 1);
+  burst(x, 1.6, z, 0xffb02e, 34, 20); burst(x, 1.2, z, 0xfff4e2, 18, 13); // orange-white fur burst
+}
+// paw-print path preview while charging (where Jumi will slam)
+const pawPath = [];
+{
+  const cv = document.createElement('canvas'); cv.width = cv.height = 96;
+  const c = cv.getContext('2d'); c.fillStyle = 'rgba(255,176,46,.95)';
+  c.beginPath(); c.ellipse(48, 62, 21, 17, 0, 0, 7); c.fill();
+  for (const [tx, ty] of [[18, 34], [38, 22], [58, 22], [78, 34]]) {
+    c.beginPath(); c.ellipse(tx, ty, 9, 12, 0, 0, 7); c.fill(); }
+  const tex = new THREE.CanvasTexture(cv);
+  for (let k = 0; k < 9; k++) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7),
+      new THREE.MeshBasicMaterial({ map: tex, color: 0xff8a2e, transparent: true, opacity: 0,
+        depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.position.y = 0.5; m.visible = false;
+    scene.add(m); pawPath.push(m);
+  }
+}
+function updatePawPath(t) {
+  const show = charge.active && player.mode === 'player' && !player.vehicle;
+  pawPath.forEach((m, k) => {
+    m.visible = !!show;
+    if (!show) return;
+    const f = (k + 1) / (pawPath.length + 1);
+    const side = (k % 2 ? 1 : -1) * 1.1;
+    const dx = charge.point.x - player.x, dz = charge.point.z - player.z;
+    const len = Math.hypot(dx, dz) || 1;
+    m.position.x = player.x + dx * f + (-dz / len) * side;
+    m.position.z = player.z + dz * f + (dx / len) * side;
+    m.rotation.z = -Math.atan2(dx, dz);
+    m.material.opacity = 0.35 + 0.6 * Math.max(0, Math.sin(t * 9 - k * 0.9));
+    const sc = 0.75 + charge.power * 0.55; m.scale.setScalar(sc);
+  });
+}
+function meowSound(intensity = 1, rising = false) { // synthesized Jumi yowl
+  try {
+    _boomAC = _boomAC || new (window.AudioContext || window.webkitAudioContext)();
+    if (_boomAC.state === 'suspended') _boomAC.resume();
+    const t0 = _boomAC.currentTime, dur = rising ? 0.34 : 0.52;
+    const o = _boomAC.createOscillator(); o.type = 'sawtooth';
+    const f0 = 560 + intensity * 260;
+    o.frequency.setValueAtTime(f0, t0);
+    o.frequency.exponentialRampToValueAtTime(f0 * (rising ? 1.9 : 1.55), t0 + dur * 0.35);
+    o.frequency.exponentialRampToValueAtTime(f0 * 0.72, t0 + dur);
+    const vib = _boomAC.createOscillator(); vib.frequency.value = 26;
+    const vibG = _boomAC.createGain(); vibG.gain.value = 34 * intensity;
+    vib.connect(vibG).connect(o.frequency);
+    const bp = _boomAC.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.2;
+    bp.frequency.setValueAtTime(950, t0);
+    bp.frequency.exponentialRampToValueAtTime(1750, t0 + dur * 0.35);
+    bp.frequency.exponentialRampToValueAtTime(760, t0 + dur);
+    const g = _boomAC.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.11 + intensity * 0.13, t0 + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.connect(bp).connect(g).connect(_boomAC.destination);
+    o.start(t0); vib.start(t0); o.stop(t0 + dur + 0.02); vib.stop(t0 + dur + 0.02);
+  } catch {}
+}
+function startDash(point, power) {
+  const dx = point.x - player.x, dz = point.z - player.z;
+  const dist = Math.max(Math.hypot(dx, dz), 4);
+  dash.active = true; dash.t = 0; dash.power = power;
+  dash.radius = 9 + power * 23;
+  dash.fromX = player.x; dash.fromZ = player.z;
+  dash.toX = point.x; dash.toZ = point.z;
+  dash.heading = Math.atan2(dx, dz); player.heading = dash.heading;
+  dash.dur = clamp(dist / (52 + power * 42), 0.22, 0.85);
+  dash.phase = 0;
+  meowSound(0.5 + power * 0.7, true);
+  toast(power > 0.75 ? '🐱💨 焗米全速衝撞！喵嗷——！' : '🐱💨 焗米衝了！喵！');
+}
+function dashImpact() {
+  dash.active = false; dash.recoilT = 0.42; dash.coolT = 0.45; dash.impacts++;
+  const ix = player.x + Math.sin(dash.heading) * 2.2;
+  const iz = player.z + Math.cos(dash.heading) * 2.2;
+  blastAt(ix, iz, dash.radius);
+  clawMarks(ix, iz, dash.heading, dash.radius);
+  meowSound(1, false);
+  shake = Math.min(shake + 0.34 + dash.power * 0.3, 0.85);
+}
 function detonate() {
   const r = 9 + charge.power * 23;
-  blastAt(charge.point.x, charge.point.z, r);
+  if (player.mode === 'player' && !player.vehicle && game.started && !dash.active) {
+    startDash(charge.point, charge.power); // Jumi himself is the bomb
+  } else {
+    blastAt(charge.point.x, charge.point.z, r);
+    clawMarks(charge.point.x, charge.point.z, player.heading, r);
+    meowSound(0.8, false);
+  }
   cancelCharge();
 }
 let _boomAC = null;
@@ -1963,21 +2100,31 @@ const named = NAMED_DATA.map(([name, persona, home, job, color], idx) => {
     shoe.scale.set(0.3, 0.16, 0.52); shoe.position.set(0, -0.95, 0.1); hip.add(shoe);
     hip.visible = false; g.add(hip); return hip;
   });
+  // arms hang from the GNM sleeve ends (bust clothes ~2.5 wide: shoulder pivots
+  // inside the torso left only dark capsule tips poking up = surrender robot).
+  // Upper arm = citizen sleeve colour, forearm+hand = skin, idle hangs down.
+  n.armSwing = 0;
   n.arms = [-1, 1].map(side => {
-    const sh = new THREE.Group(); sh.position.set(side * 0.68, 2.02, 0);
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.66, 3, 8),
-      std(new THREE.Color(color).multiplyScalar(0.85).getHex(), 0.9));
-    arm.position.y = -0.46; arm.castShadow = true; sh.add(arm);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 7), std(0xf2c49b, 0.85));
+    const sh = new THREE.Group(); sh.position.set(side * 0.94, 1.4, 0);
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.34, 3, 8),
+      std(new THREE.Color(color).lerp(new THREE.Color(0x8f8f8f), 0.38).getHex(), 0.9));
+    upper.position.y = -0.24; upper.castShadow = true; sh.add(upper);
+    const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.3, 3, 8),
+      std(0xe8b58c, 0.85));
+    fore.position.y = -0.66; fore.castShadow = true; sh.add(fore);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.155, 8, 7), std(0xe8b58c, 0.85));
     hand.position.y = -0.95; sh.add(hand);
-    sh.rotation.z = side * 0.14; sh.visible = false; g.add(sh); return sh;
+    sh.rotation.z = side * 0.27; sh.visible = false; g.add(sh); return sh; // hands clear the cone torso
   });
-  const nameSp = textSprite(name, 'rgba(10,14,34,.78)');
-  nameSp.position.y = 4.15; g.add(nameSp);
-  n.markerQ = textSprite('！', 'rgba(220,60,30,.95)', '#fff', [3.4, 3.4]);
-  n.markerQ.position.y = 5.7; n.markerQ.visible = false; g.add(n.markerQ);
-  n.markerA = textSprite('？', 'rgba(46,140,220,.95)', '#fff', [3.4, 3.4]);
-  n.markerA.position.y = 5.7; n.markerA.visible = false; g.add(n.markerA);
+  // name tag: small, near-distance only (updateNamed fades it) — a 4.4-wide
+  // always-on sprite became a black bar covering half the phone screen
+  const nameSp = textSprite(name, 'rgba(10,14,34,.72)', '#fff7e8', [1.35, 0.34]);
+  nameSp.position.y = 2.95; nameSp.material.opacity = 0; g.add(nameSp);
+  n.nameSp = nameSp;
+  n.markerQ = textSprite('！', 'rgba(220,60,30,.95)', '#fff', [1.0, 1.0]);
+  n.markerQ.position.y = 3.62; n.markerQ.visible = false; g.add(n.markerQ);
+  n.markerA = textSprite('？', 'rgba(46,140,220,.95)', '#fff', [1.0, 1.0]);
+  n.markerA.position.y = 3.62; n.markerA.visible = false; g.add(n.markerA);
   g.position.set(n.x, 0, n.z);
   scene.add(g); n.group = g;
   return n;
@@ -1990,13 +2137,33 @@ const gnmState = { loaded: 0, failed: 0 };
 {
   const loader = new GLTFLoader();
   const gnmMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82,
-    emissive: 0x35302a, emissiveIntensity: 0.55 }); // faces readable in street shadow
+    emissive: 0x2a241e, emissiveIntensity: 0.16 }); // slight lift, not a white-out
   named.forEach((n, i) => {
     const url = `../citizens/gnm/citizen-${String(i).padStart(2, '0')}.glb`;
     loader.load(url, gltf => {
       const model = gltf.scene;
+      const tint = new THREE.Color(n.color).convertLinearToSRGB(); // identity colour, sRGB to match COLOR_0
       model.traverse(o => { if (o.isMesh) {
         if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+        // GLB COLOR_0 holds sRGB bytes; three reads vertex colours as linear,
+        // so skin/hair/clothes all blew out to dead white (bald-looking 老王:
+        // his beard+glasses+grey shirt were there, just washed invisible).
+        // Convert sRGB->linear per vertex; blend the clothes mesh (widest,
+        // lowest part) toward the citizen colour so white shirts get identity.
+        const colAttr = o.geometry.attributes.color;
+        if (colAttr) {
+          o.geometry.computeBoundingBox();
+          const bb = o.geometry.boundingBox;
+          const isClothes = (bb.max.x - bb.min.x) > 0.24 && bb.max.y < 0.2;
+          const c = new THREE.Color();
+          for (let v = 0; v < colAttr.count; v++) {
+            c.setRGB(colAttr.getX(v), colAttr.getY(v), colAttr.getZ(v));
+            if (isClothes) c.lerp(tint, 0.62);
+            c.convertSRGBToLinear();
+            colAttr.setXYZ(v, c.r, c.g, c.b);
+          }
+          colAttr.needsUpdate = true;
+        }
         o.material = gnmMat; o.castShadow = true; } });
       // GNM bust is ~0.42 tall (head+torso, metres-ish): scale to city citizen
       model.scale.setScalar(4.15);
@@ -2035,13 +2202,21 @@ function updateNamed(dt, t) {
     n.x = p.x; n.z = p.z;
     n.group.position.set(p.x, moving ? Math.abs(Math.sin(t * 8 + n.phase)) * 0.14 : 0, p.z);
     if (n.gnmLoaded) {
-      const swing = moving ? Math.sin(t * 8 + n.phase) * 0.62 : 0;
+      // smoothed swing: arms/legs ease to a hang at rest instead of snapping
+      const target = moving ? Math.sin(t * 8 + n.phase) * 0.62 : 0;
+      n.armSwing += (target - n.armSwing) * Math.min(1, dt * (moving ? 18 : 7));
+      const swing = n.armSwing;
       n.legs[0].rotation.x = swing; n.legs[1].rotation.x = -swing;
-      n.arms[0].rotation.x = -swing * 0.75; n.arms[1].rotation.x = swing * 0.75;
-      n.gnm.rotation.z = moving ? Math.sin(t * 8 + n.phase) * 0.045 : 0;
-      n.gnm.position.y = 0.88 + (moving ? Math.abs(Math.cos(t * 8 + n.phase)) * 0.05 : 0);
+      n.arms[0].rotation.x = -swing * 0.7; n.arms[1].rotation.x = swing * 0.7;
+      n.gnm.rotation.z = swing * 0.07;
+      n.gnm.position.y = 0.88 + Math.abs(swing) * 0.07;
     }
-    const bobY = 5.7 + Math.sin(t * 4 + n.phase) * 0.3;
+    // name tag only when the cat is near (fade 26->14 units), never a screen bar
+    const pd = Math.hypot(player.x - p.x, player.z - p.z);
+    const tagO = clamp((26 - pd) / 12, 0, 1) * 0.92;
+    n.nameSp.material.opacity = tagO;
+    n.nameSp.visible = tagO > 0.02;
+    const bobY = 3.62 + Math.sin(t * 4 + n.phase) * 0.12;
     n.markerQ.position.y = bobY; n.markerA.position.y = bobY;
   }
 }
@@ -2504,7 +2679,7 @@ const catParts = {};
         darkOrange = std(0xd97a2e, 0.92), pink = std(0xff9db0, 0.8);
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.95, 1.7, 4, 12), orange);
   body.rotation.x = Math.PI / 2; body.position.y = 1.55; body.castShadow = true;
-  catGroup.add(body);
+  catGroup.add(body); catParts.body = body;
   const belly = new THREE.Mesh(new THREE.SphereGeometry(0.82, 12, 10), white);
   belly.scale.set(0.9, 0.78, 1.5); belly.position.set(0, 1.18, 0.25); catGroup.add(belly);
   for (let k = 0; k < 3; k++) { // back stripes
@@ -2533,10 +2708,11 @@ const catParts = {};
   const fogPatch = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6),
     new THREE.MeshBasicMaterial({ color: 0xf2f8fc, transparent: true, opacity: 0.95 }));
   fogPatch.position.set(0.36, 0.3, 0.96); headG.add(fogPatch); // smaller fog on right
+  catParts.ears = [];
   for (const s of [-1, 1]) {
     const ear = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.95, 4), orange);
     ear.position.set(s * 0.55, 0.92, 0); ear.rotation.y = Math.PI / 4;
-    ear.rotation.z = -s * 0.16; ear.castShadow = true; headG.add(ear);
+    ear.rotation.z = -s * 0.16; ear.castShadow = true; headG.add(ear); catParts.ears.push(ear);
     const inner = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.55, 4), pink);
     inner.position.set(s * 0.53, 0.86, 0.2); inner.rotation.y = Math.PI / 4;
     inner.rotation.z = -s * 0.16; headG.add(inner);
@@ -2559,16 +2735,25 @@ const catParts = {};
     paw.scale.set(1, 0.62, 1.25); paw.position.set(0, -1.12, 0.1); leg.add(paw);
     catGroup.add(leg); catParts.legs.push(leg);
   }
-  catParts.tail = [];
+  // fur spikes along the spine: flat normally, stand up (炸毛) while charging
+  catParts.spikes = [];
+  for (let k = 0; k < 7; k++) {
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.15, 5), darkOrange);
+    spike.position.set(0, 2.45 - Math.abs(k - 3) * 0.13, 1.15 - k * 0.48);
+    spike.rotation.x = -0.45; spike.scale.setScalar(0.001); spike.castShadow = true;
+    catGroup.add(spike); catParts.spikes.push(spike);
+  }
+  catParts.tail = []; catParts.tailMeshes = [];
   let tailParent = catGroup, tx = 0, ty = 1.9, tz = -1.75;
   for (let k = 0; k < 4; k++) {
     const seg = new THREE.Group(); seg.position.set(tx, ty, tz);
     const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.27 - k * 0.03, 0.62, 3, 8),
       k === 3 ? white : orange);
-    mesh.position.set(0, 0.42, -0.16); mesh.rotation.x = 0.5; seg.add(mesh);
+    mesh.position.set(0, 0.42, -0.16); mesh.rotation.x = 0.5; seg.add(mesh); catParts.tailMeshes.push(mesh);
     tailParent.add(seg); catParts.tail.push(seg);
     tailParent = seg; tx = 0; ty = 0.5; tz = -0.3;
   }
+  catGroup.rotation.order = 'YXZ'; // yaw then pitch: dash/crouch pitch stays body-local
   catGroup.scale.setScalar(0.42); // 合理比例:耳尖約1.6,市民2.2+、低樓5+,大貓但走得進巷子;可見度靠鏡頭拉近
   catGroup.position.set(player.x, 0, player.z);
   catGroup.rotation.y = player.heading;
@@ -2723,7 +2908,7 @@ function facingBlastPoint() {
 }
 blastBtn.addEventListener('pointerdown', e => {
   e.preventDefault(); try { blastBtn.setPointerCapture(e.pointerId); } catch {}
-  if (game.started && !game.modalOpen && !game.settled)
+  if (game.started && !game.modalOpen && !game.settled && !dash.active && dash.coolT <= 0)
     startCharge(facingBlastPoint());
 });
 for (const ev of ['pointerup', 'pointercancel'])
@@ -2800,12 +2985,29 @@ function updatePlayer(dt, t) {
     const mag = Math.hypot(mx, mz);
     player.moving = mag > 0.12;
     player.running = joystick.running || keys.has('shift');
-    if (player.moving) {
+    if (dash.active) {
+      // 衝刺衝撞: gallop into the target; wall/crisis contact = impact blast
+      dash.t += dt / dash.dur;
+      const k = Math.min(dash.t, 1), ease = k * k * (0.55 + 0.45 * k); // accelerate in
+      const wantX = lerp(dash.fromX, dash.toX, ease);
+      const wantZ = lerp(dash.fromZ, dash.toZ, ease);
+      const blocked = moveSolid(player, wantX - player.x, wantZ - player.z, 0.55);
+      player.heading = dash.heading;
+      player.moving = true; player.running = true; player.speed = 52 + dash.power * 42;
+      dash.phase += dt * 30; player.walkPhase = dash.phase;
+      burst(player.x - Math.sin(dash.heading) * 1.8, 0.7,
+            player.z - Math.cos(dash.heading) * 1.8, 0xf2994a, 2, 2.5); // orange trail behind
+      const crisisHit = crises.some(c => Math.hypot(c.x - player.x, c.z - player.z) < 7.5);
+      const stuck = blocked && Math.hypot(wantX - player.x, wantZ - player.z) > 2.2 && k > 0.12;
+      if (k >= 1 || crisisHit || stuck) dashImpact();
+    } else if (player.moving) {
       mx /= Math.max(mag, 1); mz /= Math.max(mag, 1);
-      const speed = (player.running ? 10.5 : 5.5) * clamp(mag, 0.35, 1);
+      let speed = (player.running ? 10.5 : 5.5) * clamp(mag, 0.35, 1);
+      if (charge.active) speed *= 1 - charge.power * 0.78; // crouch-walk while charging
       player.speed = speed;
       moveSolid(player, mx * speed * dt, mz * speed * dt, 0.55);
-      player.heading = angleLerp(player.heading, Math.atan2(mx, mz), 1 - Math.pow(0.0001, dt));
+      if (!charge.active)
+        player.heading = angleLerp(player.heading, Math.atan2(mx, mz), 1 - Math.pow(0.0001, dt));
       player.walkPhase += dt * speed * 1.9; // 步頻跟速度綁:腳不滑步
     } else player.speed = 0;
     catGroup.visible = !fp.active;
@@ -2813,15 +3015,64 @@ function updatePlayer(dt, t) {
                               : Math.sin(t * 1.8) * 0.015;
     catGroup.position.set(player.x, bob, player.z);
     catGroup.rotation.y = player.heading;
+    catGroup.rotation.x = 0;
+    catGroup.scale.setScalar(0.42);
     catParts.legs.forEach((leg, i) => {
-      const phase = (i === 0 || i === 3) ? 0 : Math.PI; // diagonal gait
+      const phase = dash.active ? (i < 2 ? 0 : Math.PI) // gallop: front pair / back pair
+        : (i === 0 || i === 3) ? 0 : Math.PI; // diagonal gait
       leg.rotation.x = player.moving
-        ? Math.sin(player.walkPhase + phase) * (player.running ? 0.75 : 0.5) : 0;
+        ? Math.sin(player.walkPhase + phase) * (dash.active ? 1.05 : player.running ? 0.75 : 0.5) : 0;
     });
     catParts.head.rotation.z = 0.17 + Math.sin(t * 1.3) * 0.05
       + (player.moving ? Math.sin(player.walkPhase) * 0.04 : 0);
-    catParts.tail.forEach((seg, i) =>
-      seg.rotation.z = Math.sin(t * 2.6 - i * 0.7) * 0.28);
+    catParts.head.rotation.x = 0;
+    catParts.ears.forEach(ear => ear.rotation.x = 0);
+    catParts.tail.forEach((seg, i) => {
+      seg.rotation.z = Math.sin(t * 2.6 - i * 0.7) * 0.28;
+      seg.rotation.x = 0;
+    });
+    catParts.tailMeshes.forEach(m => m.scale.set(1, 1, 1));
+    catParts.spikes.forEach(sp => sp.scale.setScalar(0.001));
+    if (charge.active && !dash.active) {
+      // 蓄力姿勢:壓低、屁股扭、尾巴炸毛豎起、背毛全站、耳朵壓平、抖
+      const pw = charge.power;
+      catGroup.scale.set(0.42 * (1 + pw * 0.16), 0.42 * (1 - pw * 0.3), 0.42 * (1 + pw * 0.12));
+      catGroup.position.y = bob - pw * 0.16;
+      catGroup.position.x += Math.sin(t * 46) * 0.035 * pw; // trembling
+      catGroup.rotation.y += Math.sin(t * 13) * 0.09 * pw; // butt wiggle before pounce
+      catGroup.rotation.x = pw * 0.22; // nose down, butt up
+      catParts.head.rotation.x = pw * 0.5;
+      catParts.head.rotation.z = 0.17 + pw * 0.22; // 歪頭更歪,鎖定目標
+      catParts.ears.forEach(ear => ear.rotation.x = -pw * 0.85); // ears pinned back
+      catParts.legs.forEach((leg, i) => leg.rotation.x = (i < 2 ? -0.55 : 0.6) * pw);
+      catParts.tail.forEach((seg, i) => {
+        seg.rotation.x = -pw * (0.55 - i * 0.08); // tail rises stiff
+        seg.rotation.z = Math.sin(t * 16 - i) * 0.16 * pw;
+      });
+      catParts.tailMeshes.forEach(m => m.scale.set(1 + pw * 1.7, 1, 1 + pw * 1.7)); // 尾巴炸毛
+      catParts.spikes.forEach((sp, i) =>
+        sp.scale.setScalar(Math.max(0.001, pw * (0.75 + Math.sin(t * 18 + i * 2) * 0.18))));
+    } else if (dash.active) {
+      // 衝刺姿勢:身體拉長、低伏、背毛豎、尾巴炸直拖在後面
+      const pw = 0.45 + dash.power * 0.55;
+      catGroup.scale.set(0.42 * 0.92, 0.42 * 0.9, 0.42 * (1.22 + dash.power * 0.18));
+      catGroup.position.y = Math.abs(Math.sin(dash.phase)) * 0.22; // gallop bound
+      catGroup.rotation.x = -0.1 + Math.sin(dash.phase) * 0.13;
+      catParts.head.rotation.x = -0.18;
+      catParts.ears.forEach(ear => ear.rotation.x = -0.9);
+      catParts.tail.forEach(seg => { seg.rotation.x = 0.75; seg.rotation.z = 0; });
+      catParts.tailMeshes.forEach(m => m.scale.set(1 + pw * 1.5, 1, 1 + pw * 1.5));
+      catParts.spikes.forEach(sp => sp.scale.setScalar(pw));
+    } else if (dash.recoilT > 0) {
+      // 撞完反彈:彈起來、甩頭、毛還炸著慢慢消
+      const k = dash.recoilT / 0.42;
+      catGroup.position.y = Math.sin((1 - k) * Math.PI) * 0.55;
+      catGroup.scale.set(0.42 * (1 + k * 0.1), 0.42 * (1 - k * 0.12), 0.42);
+      catGroup.rotation.x = -k * 0.3;
+      catParts.head.rotation.z = 0.17 + Math.sin(t * 34) * 0.24 * k;
+      catParts.tailMeshes.forEach(m => m.scale.set(1 + k * 1.4, 1, 1 + k * 1.4));
+      catParts.spikes.forEach(sp => sp.scale.setScalar(Math.max(0.001, k * 0.8)));
+    }
     if (fp.active) { fp.pos.set(player.x, 0.99, player.z); }
   } else {
     catGroup.visible = !fp.active && !player.vehicle;
@@ -2832,7 +3083,10 @@ function updatePlayer(dt, t) {
   // third-person follow camera (default main view after start)
   catRing.visible = game.started && !fp.active && !player.vehicle;
   catRing.position.x = player.x; catRing.position.z = player.z;
-  catRing.scale.setScalar(1.25 * (1 + Math.sin(t * 4) * 0.08));
+  if (!charge.active) {
+    catRing.material.color.set(0xffb02e);
+    catRing.scale.setScalar(1.25 * (1 + Math.sin(t * 4) * 0.08));
+  }
   if (game.started && player.mode === 'player' && !fp.active) {
     const want = player.vehicle ? (player.vehicle.delivery ? 36 : 25) : 9.5;
     const cp = Math.cos(player.camPitch), sp = Math.sin(player.camPitch);
@@ -2948,6 +3202,29 @@ function animate() {
     fx.m.material.opacity = (1 - fx.t) * 0.95;
     fx.m.visible = fx.t < 1;
   }
+  if (dash.recoilT > 0) dash.recoilT -= dt;
+  if (dash.coolT > 0) dash.coolT -= dt;
+  for (const fl of clawFlashPool) if (fl.t < 1) {
+    fl.t = Math.min(fl.t + dt / 0.85, 1);
+    const sc = fl.r * (0.7 + fl.t * 0.9);
+    fl.m.scale.set(sc * 0.85, sc * 1.25, 1);
+    fl.m.material.opacity = (1 - fl.t) * 0.98;
+    fl.m.visible = fl.t < 1;
+  }
+  for (const cm of clawMarksPool) if (cm.t < 1) {
+    cm.t = Math.min(cm.t + dt / 7, 1);
+    cm.m.material.opacity = (1 - cm.t) * 0.92;
+    cm.m.visible = cm.t < 1;
+  }
+  updatePawPath(t);
+  { // dash FOV kick: speed you can feel
+    const baseFov = camera.aspect < 0.75 ? 58 : camera.aspect < 1.1 ? 52 : 47;
+    const wantFov = baseFov + (dash.active ? 11 + dash.power * 6 : 0);
+    if (Math.abs(camera.fov - wantFov) > 0.15) {
+      camera.fov += clamp(wantFov - camera.fov, -dt * 90, dt * 90);
+      camera.updateProjectionMatrix();
+    }
+  }
   for (const s of scorches) if (s.t < 1) {
     s.t = Math.min(s.t + dt / 22, 1);
     s.m.material.opacity = (1 - s.t) * 0.72;
@@ -2971,6 +3248,10 @@ function animate() {
     chargeRing.scale.setScalar(r * (1 + Math.sin(t * 10) * 0.03));
     chargeRing.material.color.setHSL(0.36 - charge.power * 0.36, 0.95, 0.6);
     chargeFill.style.width = `${Math.round(charge.power * 100)}%`;
+    if (player.mode === 'player' && !player.vehicle) {
+      catRing.material.color.setHSL(0.09 - charge.power * 0.09, 1, 0.55);
+      catRing.scale.setScalar(1.25 + charge.power * 2.6 + Math.sin(t * 14) * 0.18);
+    }
   }
 
   // crisis spawning & falling (only after the postcard start; paused in modals)
@@ -3079,13 +3360,15 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
   player, vehicle, joystick, bikes, setMode, enterVehicle, exitVehicle,
   scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, camRayT, colliders,
   buildings, buildingMesh, damageBuildings, destruction, rebuildCity, gnmState,
+  dash, charge, startCharge, detonate, clawMarks, meowSound,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
     trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,
     drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
     fps: fpsNow, hour: curHour, night: nightF, score: game.score, hearts: game.hearts,
     killed: game.killed, crisisCount: crises.length,
-    destroyed: destruction.destroyed, damaged: destruction.damaged, gnmLoaded: gnmState.loaded }) };
+    destroyed: destruction.destroyed, damaged: destruction.damaged, gnmLoaded: gnmState.loaded,
+    dashActive: dash.active, dashImpacts: dash.impacts, chargePower: charge.power }) };
 </script>
 </body>
 </html>

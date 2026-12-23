@@ -1,4 +1,4 @@
-# 焗米貓城 app/ — Vite + Three.js + ECS 遷移骨架
+# 焗米貓城 app/ — Vite + TypeScript strict + Three.js + ECS 遷移骨架
 
 使用者已批准開發；本目錄是把 `city3d/index.html`（單檔，約 2,287 行 / 116 KB，
 vendored three r160）遷移到模組化架構的第一步。舊版不動、並存，
@@ -31,7 +31,7 @@ Vite 的代價（node_modules、build 步驟）用 CI 自動化吸收，不轉�
 | 建置 | Vite ^6 | HMR、相對 base、manualChunks；零設定起步 |
 | 渲染 | three **0.160.0**（鎖版） | 與 vendored r160 完全對齊，搬移時 API 行為不變；升級另開任務逐版驗 |
 | 架構 | 簡易 ECS（自寫 `src/ecs/world.js`） | entity=id、component=純資料、system=函數；不引入 bitECS 等依賴，先立邊界，市民數真的爆了再換儲存層 |
-| 語言 | 原生 ESM JS | 不上 TS 避免搬移期雙重變數；型別靠 JSDoc/測試補，穩定後再評估 |
+| 語言 | TypeScript strict | 2026-12-23 全遷：strict+noUncheckedIndexedAccess+exactOptionalPropertyTypes；ESLint strictTypeChecked + Prettier 進 CI 閘門 |
 | 測試 | node:test | 零依賴，CI 直接跑 |
 
 ## 模組邊界（鐵律）
@@ -93,8 +93,8 @@ render 層寫入 component 即退回。CI 加 grep 閘門（見下）。
 cd app
 npm install        # 免費、無卡；three 鎖 0.160.0，vite ^6
 npm run dev        # 本機開發（HMR）
-npm test           # node:test：ecs + systems + hud
-npm run check      # node --check 各模組（無 node_modules 時的最低驗證）
+npm run check      # typecheck + lint + format:check + test + build（CI 閘門）
+npm test           # node:test：ecs + systems + hud + shared
 npm run build      # 產出 ../city3d-build/（base './'，可放任意子路徑）
 npm run preview    # 本機預覽 build 產物
 ```

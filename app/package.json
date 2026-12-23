@@ -2,21 +2,35 @@
   "dependencies": {
     "three": "0.160.0"
   },
-  "description": "焗米貓城 Vite + Three.js + ECS 模組化骨架（遷移自 city3d/index.html 單檔）",
+  "description": "焗米貓城 Vite + TypeScript strict + Three.js + ECS 模組化骨架",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.160.0",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
     "vite": "^6.3.5"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "name": "jumi-city-app",
   "private": true,
   "scripts": {
-    "build": "vite build",
-    "check": "node --check vite.config.js && node --check src/main.js && node --check src/ecs/world.js && node --check src/systems/economy.js && node --check src/systems/citizens.js && node --check src/systems/crisis.js && node --check src/systems/explore.js && node --check src/systems/player.js && node --check src/ui/hud.js",
     "dev": "vite",
     "preview": "vite preview",
-    "test": "node --test test/systems.test.js"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/test/systems.test.js",
+    "build": "tsc --noEmit && vite build",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build"
   },
   "type": "module",
   "version": "0.1.0"

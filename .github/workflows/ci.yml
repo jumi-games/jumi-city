@@ -18,3 +18,21 @@ jobs:
         run: node tools/check.mjs && node tools/test-city-core.mjs
       - name: Degenerate strategy simulation
         run: node tools/sim-blast.mjs
+
+  app-ts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install (locked)
+        run: npm ci
+      - name: TypeScript strict + ESLint + Prettier + tests + build
+        run: npm run check

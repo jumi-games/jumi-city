@@ -1,17 +1,22 @@
 // 焗米貓城模組化入口（骨架）：Three 渲染 + ECS 世界 + systems 串接。
-// 舊 city3d/index.html 的城市生成/地標/市民渲染逐段搬入時，
 // 渲染進 src/render/（待建），規則進 src/systems/，本檔只做組裝與主迴圈。
 import * as THREE from 'three';
 import { createWorld, Position, Velocity } from './ecs/world.js';
+import { createRng } from './shared/rng.js';
 import { createEconomySystem } from './systems/economy.js';
-import { createCitizensSystem, hourOfDay } from './systems/citizens.js';
+import { createCitizensSystem, hourOfDay, type Clock } from './systems/citizens.js';
 import { createCrisisSystem } from './systems/crisis.js';
 import { createExploreSystem } from './systems/explore.js';
 import { createPlayerSystem } from './systems/player.js';
 import { createHud } from './ui/hud.js';
 
-// ---- renderer / scene / camera ----
-const app = document.getElementById('app');
+function requireElement(id: string): HTMLElement {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`missing #${id}`);
+  return el;
+}
+
+const app = requireElement('app');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -28,10 +33,7 @@ const sun = new THREE.DirectionalLight(0xfff2d8, 2.2);
 sun.position.set(160, 260, 90);
 scene.add(sun);
 
-// ---- 骨架城市：種子亂數 instanced 樓塊（正式版搬舊生成器，見 README）----
-let seed = 20261223;
-const rand = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-
+const rand = createRng(20261223);
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(900, 900),
   new THREE.MeshStandardMaterial({ color: 0x232838 }),
@@ -39,11 +41,23 @@ const ground = new THREE.Mesh(
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
-const N = 44, P = 14;
-const blocks = [];
-for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-  if (rand() < 0.22) continue; // 街道/廣場留白
-  blocks.push({ x: (i - (N - 1) / 2) * P, z: (j - (N - 1) / 2) * P, h: 6 + rand() * rand() * 70 });
+interface Block {
+  x: number;
+  z: number;
+  h: number;
+}
+const N = 44;
+const P = 14;
+const blocks: Block[] = [];
+for (let i = 0; i < N; i++) {
+  for (let j = 0; j < N; j++) {
+    if (rand() < 0.22) continue;
+    blocks.push({
+      x: (i - (N - 1) / 2) * P,
+      z: (j - (N - 1) / 2) * P,
+      h: 6 + rand() * rand() * 70,
+    });
+  }
 }
 const cityMesh = new THREE.InstancedMesh(
   new THREE.BoxGeometry(9, 1, 9),
@@ -51,7 +65,8 @@ const cityMesh = new THREE.InstancedMesh(
   blocks.length,
 );
 {
-  const dummy = new THREE.Object3D(), color = new THREE.Color();
+  const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
   blocks.forEach((b, k) => {
     dummy.position.set(b.x, b.h / 2, b.z);
     dummy.scale.set(1, b.h, 1);
@@ -62,10 +77,8 @@ const cityMesh = new THREE.InstancedMesh(
 }
 scene.add(cityMesh);
 
-// ---- ECS 世界組裝 ----
 const world = createWorld();
-const clock = { elapsed: 0 };
-
+const clock: Clock = { elapsed: 0 };
 const playerId = world.addEntity({
   player: { coins: 0, charge: 0 },
   position: Position(0, 60),
@@ -75,13 +88,18 @@ const playerId = world.addEntity({
 world.addEntity({ vault: { pressure: 40, bombs: 0, bustP: 0 } });
 world.addEntity({ crisis: { active: false, severity: 0, level: 'none' } });
 
-const LANDMARKS = [
-  { name: '金庫圓頂', x: 154, z: -182 }, { name: '車站鐘塔', x: 0, z: -210 },
-  { name: '市場拱門', x: -231, z: 14 }, { name: '公園池塘', x: -210, z: 196 },
+const LANDMARKS: readonly { name: string; x: number; z: number }[] = [
+  { name: '金庫圓頂', x: 154, z: -182 },
+  { name: '車站鐘塔', x: 0, z: -210 },
+  { name: '市場拱門', x: -231, z: 14 },
+  { name: '公園池塘', x: -210, z: 196 },
   { name: '燈籠街', x: 84, z: 84 },
 ];
 for (const lm of LANDMARKS) {
-  world.addEntity({ landmark: { name: lm.name, discovered: false }, position: Position(lm.x, lm.z) });
+  world.addEntity({
+    landmark: { name: lm.name, discovered: false },
+    position: Position(lm.x, lm.z),
+  });
   const beacon = new THREE.Mesh(
     new THREE.CylinderGeometry(2.2, 2.2, 60, 10),
     new THREE.MeshBasicMaterial({ color: 0xffb74d, transparent: true, opacity: 0.5 }),
@@ -105,7 +123,6 @@ const citizenMesh = new THREE.InstancedMesh(
 );
 scene.add(citizenMesh);
 
-// 玩家標記（骨架佔位光球；正式焗米用真照參考 sprite，不用引擎硬畫貓身）
 const playerMarker = new THREE.Mesh(
   new THREE.SphereGeometry(2.4, 20, 16),
   new THREE.MeshBasicMaterial({ color: 0xff8c42 }),
@@ -117,32 +134,43 @@ world
   .addSystem(createCitizensSystem(clock))
   .addSystem(createEconomySystem())
   .addSystem(createCrisisSystem())
-  .addSystem(createExploreSystem((lm) => console.info(`[explore] 發現 ${lm.name}`)));
+  .addSystem(
+    createExploreSystem((lm) => {
+      console.info(`[explore] 發現 ${lm.name}`);
+    }),
+  );
 
-// ---- 輸入 ----
-const keys = new Set();
-window.addEventListener('keydown', (e) => keys.add(e.code));
-window.addEventListener('keyup', (e) => keys.delete(e.code));
-function pollInput() {
-  const input = world.getComponent(playerId, 'input');
-  input.x = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-  input.z = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
+const keys = new Set<string>();
+window.addEventListener('keydown', (e: KeyboardEvent) => {
+  keys.add(e.code);
+});
+window.addEventListener('keyup', (e: KeyboardEvent) => {
+  keys.delete(e.code);
+});
+function pollInput(): void {
+  const input = world.requireComponent(playerId, 'input');
+  input.x =
+    (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
+    (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+  input.z =
+    (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) -
+    (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
   input.charging = keys.has('Space');
 }
-
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// ---- 主迴圈：固定步長模擬（dt 上限防切分頁爆衝），渲染每幀 ----
-const hud = createHud(document.getElementById('hud'));
+const hud = createHud(requireElement('hud'));
 const dummy = new THREE.Object3D();
-let last = performance.now(), acc = 0;
+const cameraTarget = new THREE.Vector3();
+let last = performance.now();
+let acc = 0;
 const STEP = 1 / 60;
 
-function frame(now) {
+function frame(now: number): void {
   requestAnimationFrame(frame);
   acc += Math.min((now - last) / 1000, 0.25);
   last = now;
@@ -150,7 +178,6 @@ function frame(now) {
   while (acc >= STEP) {
     clock.elapsed += STEP;
     world.step(STEP);
-    // 市民骨架漫遊（正式版：依 action 前往目的地，見 citizens.js）
     for (const [, citizen, pos] of world.query('citizen', 'position')) {
       const wander = citizen.action === 'sleep' ? 0 : 3.2;
       pos.x += Math.sin(clock.elapsed * 0.4 + pos.z * 0.05) * wander * STEP;
@@ -159,11 +186,11 @@ function frame(now) {
     acc -= STEP;
   }
 
-  const pos = world.getComponent(playerId, 'position');
-  const player = world.getComponent(playerId, 'player');
+  const pos = world.requireComponent(playerId, 'position');
+  const player = world.requireComponent(playerId, 'player');
   playerMarker.position.set(pos.x, 3 + player.charge * 4, pos.z);
   playerMarker.scale.setScalar(1 + player.charge * 0.9);
-  camera.position.lerp(new THREE.Vector3(pos.x, 150, pos.z + 190), 0.04);
+  camera.position.lerp(cameraTarget.set(pos.x, 150, pos.z + 190), 0.04);
   camera.lookAt(pos.x, 0, pos.z);
 
   world.query('citizen', 'position').forEach(([, , p], k) => {
@@ -174,14 +201,18 @@ function frame(now) {
   });
   citizenMesh.instanceMatrix.needsUpdate = true;
 
-  const vault = world.query('vault')[0][1];
+  const vaultRow = world.query('vault')[0];
+  if (!vaultRow) throw new Error('vault entity missing');
+  const vault = vaultRow[1];
   const landmarks = world.query('landmark').map(([, l]) => l);
   hud.update({
-    coins: player.coins, pressure: vault.pressure, bustP: vault.bustP,
+    coins: player.coins,
+    pressure: vault.pressure,
+    bustP: vault.bustP,
     discovered: landmarks.filter((l) => l.discovered).length,
-    totalLandmarks: landmarks.length, hour: hourOfDay(clock.elapsed),
+    totalLandmarks: landmarks.length,
+    hour: hourOfDay(clock.elapsed),
   });
-
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);

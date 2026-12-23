@@ -89,7 +89,11 @@
   .roundBtn:active{transform:scale(.94);}
   #blastBtn{bottom:calc(100px + env(safe-area-inset-bottom,0px));width:88px;height:88px;font-size:15px;background:rgba(150,35,15,.82);}
   #blastBtn.charging{transform:scale(1.12);background:rgba(220,60,20,.92);}
-  #interactBtn{bottom:calc(200px + env(safe-area-inset-bottom,0px));width:72px;height:72px;font-size:12px;display:none;}
+  #interactBtn{bottom:calc(200px + env(safe-area-inset-bottom,0px));width:84px;height:84px;font-size:14px;display:none;background:rgba(24,110,70,.88);}
+  #brakeBtn{bottom:calc(200px + env(safe-area-inset-bottom,0px));right:112px;width:72px;height:72px;
+    font-size:14px;background:rgba(150,30,30,.88);display:none;}
+  body.driving #brakeBtn{display:block;}
+  body.driving #jumpBtn,body.driving #meowBtn{display:none;}
   #meowBtn{bottom:calc(100px + env(safe-area-inset-bottom,0px));right:112px;width:64px;height:64px;font-size:13px;background:rgba(46,90,60,.82);}
   body:not(.started) #meowBtn,body.mode-sky #meowBtn{display:none;}
   #joy::after{content:"";position:absolute;inset:-20px;border-radius:50%;} /* 拇指落點容錯 */
@@ -238,6 +242,7 @@
 <button id="fpWalk">🐾<br>按住走</button>
 <div id="joy"><div id="joyKnob">🐾</div></div>
 <button class="roundBtn" id="interactBtn">🐾 互動</button>
+<button class="roundBtn" id="brakeBtn">🛑<br>煞車</button>
 <button class="roundBtn" id="jumpBtn">🐾<br>跳</button>
 <button class="roundBtn" id="blastBtn">🐾💥<br>按住衝撞</button>
 <div id="fpOverlay">
@@ -514,6 +519,8 @@ for (let ki = 0; ki <= 40; ki += 4) for (let kj = 0; kj <= N; kj += 4) {
     for (const side of [-1, 1]) for (let o = -7.4; o <= 7.4; o += 2.47)
       crosswalks.push({ x: x + o, y: 0.24, z: z + side * gapZ, sx: 1.1, sy: 0.05, sz: 2.2, c: 0xf2f2f2 });
 }
+// 每 4 台路邊停車是真可開的車(GTA:看到的車要能開),其餘裝飾
+parkedCars.forEach((c, i) => { if (i % 4 === 0) c.drivable = true; });
 instanced(BOX, new THREE.MeshLambertMaterial({ color: 0xffffff }), pads, { receive: true });
 instanced(BOX, std(0xffffff, 0.95), roadStrips, { receive: true });
 instanced(BOX, std(0xffffff, 0.95), sidewalkStrips, { receive: true });
@@ -524,9 +531,9 @@ instanced(BOX, std(0xffffff, 0.8), lampPoles);
 const lampGlobeMesh = instanced(new THREE.SphereGeometry(1, 6, 5),
   new THREE.MeshBasicMaterial({ toneMapped: false }), lampGlobes);
 // 路邊停車:車身+車頂兩 instanced mesh
-instanced(BOX, std(0xffffff, 0.6, 0.2), parkedCars.map(c => (
+instanced(BOX, std(0xffffff, 0.6, 0.2), parkedCars.filter(c => !c.drivable).map(c => (
   { x: c.x, y: 0.85, z: c.z, ry: c.ry, sx: 1.8, sy: 1.1, sz: 4.6, c: c.c })), { shadow: true });
-instanced(BOX, std(0x2e3a52, 0.5, 0.3), parkedCars.map(c => (
+instanced(BOX, std(0x2e3a52, 0.5, 0.3), parkedCars.filter(c => !c.drivable).map(c => (
   { x: c.x, y: 1.65, z: c.z, ry: c.ry, sx: 1.8, sy: 0.7, sz: 2.4, c: 0x2e3a52 })));
 
 /* ================= buildings + procedural lit windows =================
@@ -1557,8 +1564,8 @@ for (const b of parts) { if (b.sy < 2.2 || Math.min(b.sx, b.sz) < 0.9) continue;
 for (const b of containers) colliders.push({ x: b.x, z: b.z,
   hw: (b.ry ? b.sz : b.sx) / 2, hd: (b.ry ? b.sx : b.sz) / 2, h: 3.2 });
 for (const b of counters) colliders.push({ x: b.x, z: b.z, hw: 1.9, hd: 1.1, h: 2 });
-for (const c of parkedCars) colliders.push({ x: c.x, z: c.z,
-  hw: c.ry ? 2.3 : 0.9, hd: c.ry ? 0.9 : 2.3, h: 2 }); // 停車帶路邊停車
+for (const c of parkedCars) if (!c.drivable) colliders.push({ x: c.x, z: c.z,
+  hw: c.ry ? 2.3 : 0.9, hd: c.ry ? 0.9 : 2.3, h: 2 }); // 裝飾停車;可開的車碰撞由載具自己管
 for (const t of trunks) trunkColliders.push({ x: t.x, z: t.z, r: 0.42 * (t.sy / 2.2) });
 const GRID = 28, colGrid = new Map(), trunkGrid = new Map();
 const gkey = (x, z) => Math.floor(x / GRID) + ',' + Math.floor(z / GRID);
@@ -1756,8 +1763,10 @@ function moveSolid(obj, dx, dz, r) {
   return blocked;
 }
 // 載具膠囊碰撞:車頭/車尾雙圓(半寬1.35),不再用 r3.4 大圓把車道吃掉
-function moveVehicleSolid(v, dx, dz, isTruck) {
-  const r = isTruck ? 1.15 : 1.0, half = isTruck ? 2.4 : 0;
+function moveVehicleSolid(v, dx, dz, kindOrTruck) {
+  const kind = kindOrTruck === true ? 'truck' : kindOrTruck === false ? 'bike' : kindOrTruck;
+  const r = kind === 'truck' ? 1.15 : kind === 'car' ? 1.05 : kind === 'scooter' ? 0.8 : 1.0;
+  const half = kind === 'truck' ? 2.4 : kind === 'car' ? 1.6 : kind === 'scooter' ? 0.7 : 0;
   const fx = Math.sin(v.heading || 0), fz = Math.cos(v.heading || 0);
   const hitAt = (x, z) => hitsSolid(x + fx * half, z + fz * half, r)
     || hitsSolid(x - fx * half, z - fz * half, r);
@@ -3477,6 +3486,101 @@ makeBike(cellX(21.5) + 13, cellZ(21.5) + 30, 0.4, 0xff5a3c);
 makeBike(LANDMARKS.market.x + 14, LANDMARKS.market.z + 8, 1.2, 0x2ec4a6);
 makeBike(LANDMARKS.night.x - 14, LANDMARKS.night.z + 6, -0.7, 0xffd23e);
 makeBike(centerXZ('station').x + 16, centerXZ('station').z + 16, 2.4, 0x4ac9e0);
+for (const key of ['nest', 'home', 'park', 'vault', 'port', 'market', 'night', 'station']) {
+  const c = centerXZ(key);
+  makeBike(c.x + 20, c.z - 14, key.length, [0xff5a3c, 0x2ec4a6, 0xffd23e, 0x4ac9e0][key.length % 4]);
+}
+
+/* 可騎機車 + 可開路邊車 (2026-12-23 使用者親玩「車不能騎也不能開」:
+   滿街機車/停車全是裝飾、全城只有4台腳踏車可騎=假的。看到的車要能開。) */
+const scooters = [], cars = [];
+function vehicleCollider(v, hw, hd) {
+  const entry = { x: v.x, z: v.z, hw, hd, h: 2, dead: false };
+  colliders.push(entry);
+  const k = gkey(v.x, v.z);
+  if (!colGrid.has(k)) colGrid.set(k, []);
+  colGrid.get(k).push(entry);
+  v.collider = entry;
+}
+function regridCollider(v) { // 下車後碰撞體跟著車到新位置/新格子
+  const e = v.collider; if (!e) return;
+  for (const arr of colGrid.values()) { const i = arr.indexOf(e); if (i >= 0) arr.splice(i, 1); }
+  const horiz = Math.abs(Math.sin(v.heading || 0)) > 0.7;
+  e.x = v.x; e.z = v.z;
+  e.hw = horiz ? (v.kind === 'car' ? 2.3 : 1.1) : (v.kind === 'car' ? 0.95 : 0.5);
+  e.hd = horiz ? (v.kind === 'car' ? 0.95 : 0.5) : (v.kind === 'car' ? 2.3 : 1.1);
+  e.dead = false;
+  const k = gkey(v.x, v.z);
+  if (!colGrid.has(k)) colGrid.set(k, []);
+  colGrid.get(k).push(e);
+}
+function makeScooter(x, z, heading, color) {
+  const g = new THREE.Group();
+  const bodyMat = std(color, 0.45, 0.3), dark = std(0x22242e, 0.9);
+  const body = new THREE.Mesh(BOX, bodyMat);
+  body.scale.set(0.72, 0.62, 2.5); body.position.y = 0.78; body.castShadow = true; g.add(body);
+  const shield = new THREE.Mesh(BOX, bodyMat);
+  shield.scale.set(0.78, 1.15, 0.32); shield.position.set(0, 1.25, 1.05);
+  shield.rotation.x = -0.28; shield.castShadow = true; g.add(shield);
+  const seat = new THREE.Mesh(BOX, std(0x2c2018, 0.9));
+  seat.scale.set(0.66, 0.24, 1.25); seat.position.set(0, 1.22, -0.45); g.add(seat);
+  for (const s of [-1, 1]) {
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.15, 8, 16), dark);
+    wheel.position.set(0, 0.42, s * 1.12); wheel.castShadow = true; g.add(wheel);
+  }
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.15, 6), dark);
+  handle.rotation.z = Math.PI / 2; handle.position.set(0, 1.95, 0.92); g.add(handle);
+  for (const s of [-1, 1]) {
+    const mirror = new THREE.Mesh(BOX, std(0xbfe3ff, 0.25, 0.6));
+    mirror.scale.set(0.3, 0.2, 0.06); mirror.position.set(s * 0.62, 2.25, 0.92); g.add(mirror);
+  }
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6),
+    new THREE.MeshBasicMaterial({ color: 0xfff2b0, toneMapped: false }));
+  lamp.position.set(0, 1.62, 1.28); g.add(lamp);
+  g.position.set(x, 0, z); g.rotation.y = heading; scene.add(g);
+  const v = { kind: 'scooter', x, z, heading, speed: 0, group: g, label: '🛵 機車', damage: 0 };
+  vehicleCollider(v, Math.abs(Math.sin(heading)) > 0.7 ? 1.1 : 0.5,
+    Math.abs(Math.sin(heading)) > 0.7 ? 0.5 : 1.1);
+  scooters.push(v); return v;
+}
+{
+  const cols = [0xd84a3c, 0x2ea6a0, 0xf2e3c2, 0x3c6ad8, 0xe88ab0];
+  let si = 0;
+  const scooterAt = (x, z, h) => makeScooter(x, z, h, cols[si++ % cols.length]);
+  scooterAt(cellX(21.5) + 8, cellZ(21.5) + 26, 0.3); // 出生點旁就有一台
+  scooterAt(cellX(21.5) - 8, cellZ(21.5) + 26, -0.3);
+  for (const key of ['station', 'market', 'night', 'home', 'park', 'port', 'vault', 'nest']) {
+    const c = centerXZ(key);
+    scooterAt(c.x - 18, c.z + 20, 0.2); scooterAt(c.x - 15.6, c.z + 20, 0.15);
+    scooterAt(c.x + 22, c.z + 18, -0.4);
+  }
+}
+function makeCar(c) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(BOX, std(c.c, 0.5, 0.25));
+  body.scale.set(1.9, 1.05, 4.6); body.position.y = 0.85; body.castShadow = true; g.add(body);
+  const cabin = new THREE.Mesh(BOX, std(0x2e3a52, 0.4, 0.3));
+  cabin.scale.set(1.7, 0.72, 2.3); cabin.position.set(0, 1.68, -0.2); cabin.castShadow = true; g.add(cabin);
+  const dark = std(0x1c1e26, 0.9);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.3, 12), dark);
+    wheel.rotation.z = Math.PI / 2; wheel.position.set(sx * 0.92, 0.42, sz * 1.55); g.add(wheel);
+  }
+  for (const sx of [-1, 1]) {
+    const lamp = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: 0xfff2b0, toneMapped: false }));
+    lamp.scale.set(0.42, 0.22, 0.08); lamp.position.set(sx * 0.6, 0.95, 2.32); g.add(lamp);
+    const tail = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: 0xff3b30, toneMapped: false }));
+    tail.scale.set(0.42, 0.2, 0.08); tail.position.set(sx * 0.6, 0.95, -2.32); g.add(tail);
+  }
+  const heading = c.ry;
+  g.position.set(c.x, 0, c.z); g.rotation.y = heading; scene.add(g);
+  const v = { kind: 'car', x: c.x, z: c.z, heading, speed: 0, group: g, label: '🚗 汽車', damage: 0 };
+  vehicleCollider(v, Math.abs(Math.sin(heading)) > 0.7 ? 2.3 : 0.95,
+    Math.abs(Math.sin(heading)) > 0.7 ? 0.95 : 2.3);
+  cars.push(v); return v;
+}
+for (const c of parkedCars) if (c.drivable) makeCar(c);
+const rideables = [...bikes, ...scooters, ...cars];
 
 /* joystick (left thumb): walk, push to rim = run */
 const joyEl = document.getElementById('joy'), joyKnob = document.getElementById('joyKnob');
@@ -3521,18 +3625,23 @@ function scanInteract() {
   const pz = player.vehicle ? player.vehicle.z : player.z;
   if (player.vehicle) return { kind: 'exit', label: '🚪 下車' };
   let best = null, bestD = 20;
-  for (const n of named) { const d = Math.hypot(n.x - px, n.z - pz);
-    if (d < bestD) { bestD = d; best = { kind: 'citizen', citizen: n,
-      label: relationOf(n) === 'hostile' ? `😡 ${n.name}` : n.followT > 0 ? `🥫 給${n.name}罐頭` : `🐾 蹭${n.name}`,
-      x: n.x, z: n.z }; } }
-  for (const b of bikes) { const d = Math.hypot(b.x - px, b.z - pz);
-    if (d < 13 && d < bestD + 8) { best = { kind: 'vehicle', vehicle: b, label: '🚲 上車' }; bestD = d; } }
+  // 載具優先:貼著車站著時按鈕必須是上車,不能被市民/道具搶走
+  for (const b of rideables) { const d = Math.hypot(b.x - px, b.z - pz);
+    const range = b.kind === 'car' ? 15 : 13;
+    if (d < range && d < bestD) { best = { kind: 'vehicle', vehicle: b,
+      label: b.kind === 'scooter' ? '🛵 騎機車' : b.kind === 'car' ? '🚗 開車' : '🚲 騎腳踏車',
+      x: b.x, z: b.z }; bestD = d; } }
   for (const a of trucks) if (a.delivery) {
     const d = Math.hypot(a.x - px, a.z - pz);
-    if (d < 17 && d < bestD + 8) {
-      best = { kind: 'vehicle', vehicle: a, label: '🚚 上貨車' }; bestD = d; } }
+    if (d < 17 && d < bestD) {
+      best = { kind: 'vehicle', vehicle: a, label: '🚚 上貨車', x: a.x, z: a.z }; bestD = d; } }
+  const vehicleD = best ? bestD : 1e9;
+  for (const n of named) { const d = Math.hypot(n.x - px, n.z - pz);
+    if (d < bestD && !(vehicleD < 10 && d > vehicleD - 4)) { bestD = d; best = { kind: 'citizen', citizen: n,
+      label: relationOf(n) === 'hostile' ? `😡 ${n.name}` : n.followT > 0 ? `🥫 給${n.name}罐頭` : `🐾 蹭${n.name}`,
+      x: n.x, z: n.z }; } }
   for (const sp of propSpots) { const d = Math.hypot(sp.x - px, sp.z - pz);
-    if (d < 15 && d < bestD + 6) {
+    if (d < 15 && d < bestD + 6 && !(vehicleD < 10 && d > vehicleD - 4)) {
       const label = sp.kind === 'shrine' ? '🙏 拜土地公'
         : sp.kind === 'claw-machine' ? '🧸 夾娃娃（2罐蓋）'
         : sp.kind === 'vending' ? '🥤 販賣機（3罐蓋）' : '🥫 叼一個罐頭';
@@ -3553,9 +3662,16 @@ function enterVehicle(v) {
   if ((v.damage || 0) >= 110) { toast('🔥 這台撞到不能開了，換一台吧'); return; }
   player.vehicle = v; vehicle.current = v;
   vehicle.kind = v.kind || 'truck'; vehicle.speed = 0;
-  if (v.delivery) { v.driven = true; v.speed = 0; }
-  else v.speed = 0;
-  toast(v.delivery ? '🚚 你開上配送貨車！搖桿油門/轉向，🐾下車' : '🚲 騎上腳踏車！推滿搖桿衝刺');
+  v.speed = 0;
+  if (v.delivery) v.driven = true;
+  if (v.collider) v.collider.dead = true; // 自己開的車不擋自己
+  document.body.classList.add('driving');
+  player.x = v.x; player.z = v.z; player.heading = v.heading || 0;
+  toast(v.delivery ? '🚚 你開上配送貨車！搖桿油門/轉向，🛑煞車，🚪下車'
+    : v.kind === 'car' ? '🚗 上車！搖桿油門/轉向，🛑煞車，🚪下車'
+    : v.kind === 'scooter' ? '🛵 騎上機車！搖桿油門/轉向，🛑煞車，🚪下車'
+    : '🚲 騎上腳踏車！推滿搖桿衝刺，🚪下車');
+  meowSound(0.4, true);
 }
 function exitVehicle() {
   const v = player.vehicle;
@@ -3563,9 +3679,13 @@ function exitVehicle() {
   if (v.delivery) { v.driven = false; v.state = v.cargo ? 'toDest' : 'return';
     v.wp = routeWaypoints(v, v.cargo ? LANDMARKS[v.destKey]
       : { x: LANDMARKS.market.x, z: LANDMARKS.market.z + 16 }); v.wpI = 0; }
-  player.x = clamp(v.x + Math.cos(v.heading || 0) * 6, -HALF + 4, HALF - 30);
-  player.z = clamp(v.z - Math.sin(v.heading || 0) * 6, -HALF + 4, HALF - 4);
+  v.speed = 0;
+  regridCollider(v); // 車停在新位置,碰撞體跟上
+  const side = findSafeSpot(v.x + Math.cos(v.heading || 0) * 5,
+    v.z - Math.sin(v.heading || 0) * 5); // 下車落車旁安全點,不卡模型
+  player.x = side.x; player.z = side.z;
   player.vehicle = null; vehicle.current = null; vehicle.kind = null; vehicle.speed = 0;
+  document.body.classList.remove('driving');
   catGroup.visible = true;
   toast('🐾 下車，繼續用四隻腳跑。');
 }
@@ -3624,6 +3744,12 @@ document.getElementById('jumpBtn').addEventListener('pointerdown', e => {
 window.addEventListener('keydown', e => {
   if (e.key === ' ' && !player.vehicle) { e.preventDefault(); doJump(); }
 });
+let brakeHeld = false;
+const brakeBtn = document.getElementById('brakeBtn');
+brakeBtn.addEventListener('pointerdown', e => { e.preventDefault();
+  try { brakeBtn.setPointerCapture(e.pointerId); } catch {} brakeHeld = true; });
+for (const ev of ['pointerup', 'pointercancel'])
+  brakeBtn.addEventListener(ev, () => { brakeHeld = false; });
 interactBtn.onclick = () => {
   const t = scanInteract() || interactTarget; // always fresh, never a stale label target
   if (!t) return;
@@ -3689,7 +3815,9 @@ function updatePlayer(dt, t) {
   if (v && game.started && !game.modalOpen) {
     // driving GTA 手感:油門曲線/煞車優先/倒車/高速轉向變鈍/車損
     const isTruck = !!v.delivery;
-    const accel = isTruck ? 24 : 32, maxSpeed = isTruck ? 36 : 42;
+    const vKind = v.kind || 'truck';
+    const accel = isTruck ? 24 : vKind === 'car' ? 28 : vKind === 'scooter' ? 38 : 32;
+    const maxSpeed = isTruck ? 36 : vKind === 'car' ? 42 : vKind === 'scooter' ? 48 : 42;
     v.damage = v.damage || 0;
     const dead = v.damage >= 110;
     if (dead) { v.speed *= Math.pow(0.1, dt); }
@@ -3700,14 +3828,15 @@ function updatePlayer(dt, t) {
     else if (joyF < -0.12) // 停穩後才倒車
       v.speed = clamp(v.speed + joyF * accel * 0.55 * dt, -12, maxSpeed);
     else v.speed *= Math.pow(0.22, dt); // 放油門滑行停
-    if (keys.has(' ')) v.speed *= Math.pow(0.02, dt); // 空白=手煞車
-    const steerGain = (isTruck ? 1.25 : 2.0) / (1 + Math.abs(v.speed) / 26);
+    if (keys.has(' ') || brakeHeld) v.speed *= Math.pow(0.02, dt); // 空白/🛑煞車鍵=手煞車
+    const steerGain = (isTruck ? 1.25 : vKind === 'car' ? 1.5 : vKind === 'scooter' ? 2.3 : 2.0)
+      / (1 + Math.abs(v.speed) / 26);
     const steer = joyS * clamp(Math.abs(v.speed) / 10, 0, 1) * steerGain;
     v.heading = (v.heading || 0) - steer * dt * Math.sign(v.speed || 1);
     v.lean = clamp(-joyS * Math.abs(v.speed) * 0.006, -0.22, 0.22); // 過彎側傾
     const speedBefore = v.speed;
     const blockedDrive = moveVehicleSolid(v, Math.sin(v.heading) * v.speed * dt,
-                  Math.cos(v.heading) * v.speed * dt, isTruck);
+                  Math.cos(v.heading) * v.speed * dt, vKind);
     if (blockedDrive && Math.abs(speedBefore) > 3) {
       // 撞牆/建築/道具:減速彈開+震動傾斜+火花灰塵+撞擊聲+車損,越快越大
       const impact = Math.abs(speedBefore);
@@ -3800,9 +3929,9 @@ function updatePlayer(dt, t) {
         updateEconHUD();
       }
     }
-    catGroup.visible = !isTruck; // on the bike you see Jumi; in the truck cab, hidden
-    if (!isTruck) {
-      catGroup.position.set(v.x, 1.8, v.z);
+    catGroup.visible = vKind === 'bike' || vKind === 'scooter'; // 騎乘看得到焗米,車廂內隱藏
+    if (catGroup.visible) {
+      catGroup.position.set(v.x, vKind === 'scooter' ? 1.35 : 1.8, v.z);
       catGroup.rotation.y = v.heading;
       catParts.legs.forEach((leg, i) =>
         leg.rotation.x = Math.sin(t * 11 + (i % 2) * Math.PI) * 0.55);
@@ -4249,7 +4378,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
   resetShift, settleShift, handleTap, tapTargetAt, challengeShare,
   challenge: () => ({ seed: citySeed, vs: challengeVs, dur: shiftDur(), ...challengeShare() }),
   deliveryTrucks: trucks.filter(a => a.delivery), trucks, citizens,
-  player, vehicle, joystick, bikes, setMode, enterVehicle, exitVehicle,
+  player, vehicle, joystick, bikes, scooters, cars, rideables, setMode, enterVehicle, exitVehicle,
   scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, moveVehicleSolid, camRayT, colliders,
   roadClass, ROAD, faceDist, parkedCars, roadCoord, cellX, cellZ,
   interactCitizen, interactProp, propSpots, findSafeSpot, toast, get catBubble() { return catBubble; },
@@ -4266,6 +4395,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
     dashActive: dash.active, dashImpacts: dash.impacts, chargePower: charge.power,
     propsLoaded: propsState.loaded, propsFailed: propsState.failed,
     propsInstances: propsState.instances, parkedCars: parkedCars.length,
+    rideables: rideables.length, scooters: scooters.length, drivableCars: cars.length, bikes: bikes.length,
     roadWidths: { avenue: ROAD.avenue.corridor, secondary: ROAD.secondary.corridor,
       alley: ROAD.alley.corridor } }) };
 </script>

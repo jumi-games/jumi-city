@@ -103,3 +103,29 @@ void test('shared clamp & deterministic rng', () => {
   const b = createRng(42);
   assert.deepEqual([a(), a(), a()], [b(), b(), b()]);
 });
+
+import { parseChallenge, challengeUrl, challengeText, verdict } from '../src/ui/challenge.js';
+void test('challenge: seed/vs/dur parse, first shift 60s, share url carries all', () => {
+  assert.deepEqual(parseChallenge('', 0), { seed: 20261222, vs: null, dur: 60 });
+  assert.deepEqual(parseChallenge('', 3), { seed: 20261222, vs: null, dur: 120 });
+  assert.deepEqual(parseChallenge('?seed=777&vs=850&dur=60', 3), {
+    seed: 777,
+    vs: 850,
+    dur: 60,
+  });
+  assert.equal(parseChallenge('?seed=-1&vs=x&dur=999', 0).dur, 60);
+  const url = challengeUrl(
+    'https://jumi-games.pages.dev/city/',
+    { seed: 777, vs: null, dur: 60 },
+    850.9,
+  );
+  const u = new URL(url);
+  assert.equal(u.searchParams.get('seed'), '777');
+  assert.equal(u.searchParams.get('vs'), '850');
+  assert.equal(u.searchParams.get('dur'), '60');
+  assert.equal(u.searchParams.get('utm_source'), 'share');
+  assert.match(challengeText(850, 6, 0, 60), /輸了請焗米吃罐頭；贏了，傳給下一個/);
+  assert.match(verdict(900, 850), /贏了戰書/);
+  assert.match(verdict(850, 850), /沒打贏/);
+  assert.equal(verdict(900, null), '');
+});

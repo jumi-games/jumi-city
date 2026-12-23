@@ -54,7 +54,7 @@
   body.hud-open #econ{top:178px;} body.hud-open #quests{top:266px;}
   body.hud-open #fpBtn{top:178px;} body.hud-open #skyBtn{top:222px;}
   body.hud-open #mini{display:none;}
-  #score{padding:6px 10px;} #score .detail{display:none;}
+  #score{padding:6px 10px;} #score .detail{display:none;} #score .scoreLine{display:block;}
   body.hud-open #score .detail{display:block;}
   #mini canvas{border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(8,12,28,.7);}
   #fps{display:none;right:10px;bottom:158px;font:11px ui-monospace,Menlo,monospace;color:#cfe0ff;text-align:right;}
@@ -130,6 +130,19 @@
   #citHearts{font-size:20px;letter-spacing:2px;}
   .choiceRow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;}
   #settleStats{text-align:left;display:inline-block;font-size:14px;line-height:1.8;color:#ffe9c4;}
+  #settle .card{max-width:min(94vw,430px);}
+  #settleCat{width:168px;height:168px;margin:0 auto;background:url(../cat.png) -84px -6px/2688px 2688px no-repeat;
+    filter:drop-shadow(0 10px 22px rgba(0,0,0,.6));}
+  #settleScore{font-size:44px;font-weight:900;line-height:1.1;color:#ffd98a;margin:2px 0;}
+  #settleVerdict{font-size:15px;font-weight:900;color:#ffb3c8;}
+  #shareBtn{display:block;width:100%;min-height:58px!important;font-size:18px;font-weight:900;border:0;
+    border-radius:999px;background:#ff5d8f;color:#fff;cursor:pointer;margin:12px 0 4px;
+    box-shadow:0 8px 24px rgba(255,93,143,.45);}
+  #shareBtn:active{transform:scale(.97);}
+  #shareStatus{min-height:20px;font-size:13px;font-weight:800;color:#8affc9;}
+  #challengeBanner{display:none;background:rgba(255,93,143,.88);color:#fff;font-weight:900;
+    font-size:15px;line-height:1.5;border-radius:16px;padding:10px 16px;margin:0 0 10px;
+    max-width:560px;box-shadow:0 8px 26px rgba(0,0,0,.5);}
   /* first-person overlay: foggy eyes (left foggier), whiskers, nose, paws */
   #fpOverlay{position:fixed;inset:0;z-index:5;pointer-events:none;display:none;overflow:hidden;}
   body.fp #fpOverlay{display:block;}
@@ -172,6 +185,9 @@
     #hint{font-size:11px;bottom:8px;}
   }
 </style>
+<link rel="stylesheet" href="../../assets/mobile.css">
+<script src="../../assets/jumi-core.js"></script>
+<script src="../../assets/mobile.js"></script>
 <script type="importmap">
 { "imports": { "three": "./three.module.min.js", "three/addons/": "./addons/" } }
 </script>
@@ -188,7 +204,7 @@
 <div class="hud pill" id="questBadge">📣 ❗</div>
 <div id="dangerGlow"></div>
 <div class="hud pill" id="score">
-  <div class="detail">分數 <span class="big" id="scoreNum">0</span></div>
+  <div class="detail scoreLine">分數 <span class="big" id="scoreNum">0</span></div>
   <div id="hearts">❤️❤️❤️❤️❤️</div>
   <div class="detail" id="combo">連擊 ×0</div>
   <div>⏱️ <span id="timer">2:00</span></div>
@@ -215,7 +231,8 @@
 <div id="postcard">
   <div id="postcardCat" role="img" aria-label="焗米"></div>
   <h1>🐱 焗米貓城 3D</h1>
-  <p>守住 120 秒班次：按住讓焗米壓低炸毛蓄力，放開他就衝刺撞過去爆炸——房子會倒、市民會記仇，撞牆也會爆。14 位 GNM 市民住在城裡，顧好他們、經濟、委託與霧門。</p>
+  <div id="challengeBanner"></div>
+  <p id="postcardText">守住 60 秒班次：按住讓焗米壓低炸毛蓄力，放開他就衝刺撞過去爆炸——房子會倒、市民會記仇，撞牆也會爆。14 位 GNM 市民住在城裡，顧好他們、經濟、委託與霧門。</p>
   <button id="startBtn">▶ 開始守城</button>
 </div>
 <div class="modal" id="citCard"><div class="card pill">
@@ -236,10 +253,16 @@
   </div>
 </div></div>
 <div class="modal" id="settle"><div class="card pill">
+  <div id="settleCat" role="img" aria-label="焗米大臉"></div>
   <h2 id="settleTitle"></h2>
+  <div id="settleScore"></div>
+  <p id="settleVerdict"></p>
   <div id="settleStats"></div>
   <p id="settleQuote"></p>
+  <button id="shareBtn">📣 下戰書給下一個市長</button>
+  <div id="shareStatus"></div>
   <button class="bigBtn" id="settleAgain">再來一班</button>
+  <button class="ghostBtn" id="copyBtn">複製戰書連結</button>
 </div></div>
 <div class="hud" id="toast"></div>
 <div class="hud" id="charge"><div class="lab">🐱 焗米壓低炸毛蓄力中…放開就衝撞爆炸！</div>
@@ -261,7 +284,20 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // procedural window shader, everything instanced where it counts.
 
 /* ================= rng (stable city layout) ================= */
-let seed = 20261222;
+/* 戰書 seed：分享連結帶 ?seed=&vs=&dur=，接書的人進同一座城市佈局、同班次長度比同一分。
+   純函數版在 app/src/ui/challenge.ts（有測試），此處內嵌同一規則。 */
+const QS = new URLSearchParams(location.search);
+const _seedQ = parseInt(QS.get('seed') || '', 10);
+const citySeed = Number.isFinite(_seedQ) && _seedQ > 0 ? _seedQ : 20261222;
+const _vsQ = parseInt(QS.get('vs') || '', 10);
+const challengeVs = Number.isFinite(_vsQ) && _vsQ >= 0 ? _vsQ : null;
+function shiftsDone() { try { return parseInt(localStorage.getItem('city3d_shifts') || '0', 10) || 0; } catch { return 0; } }
+function shiftDur() {
+  const d = parseInt(QS.get('dur') || '', 10);
+  if (d === 60 || d === 120) return d;
+  return shiftsDone() <= 0 ? 60 : 120; // 首班 60 秒先完賽一次，之後完整 120 秒
+}
+let seed = citySeed;
 const rand = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0;
   let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
   t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
@@ -1413,7 +1449,7 @@ function updateFoliageFade(camX, camY, camZ, catX, catZ, dt) {
 
 /* ================= crisis & blast gameplay ================= */
 const game = { score: 0, hearts: 5, combo: 0, best: 0, killed: 0, landed: 0,
-  over: false, elapsed: 0, spawnT: 3.5, started: false, timeLeft: 120, settled: false,
+  over: false, elapsed: 0, spawnT: 3.5, started: false, timeLeft: shiftDur(), settled: false,
   questsDone: 0, modalOpen: false };
 const crises = [];
 const CRISIS_TYPES = [
@@ -2610,6 +2646,7 @@ function updateFP(dt) {
 function startGame() {
   if (game.started && !game.settled) return;
   game.started = true;
+  try { window.JumiPlay && JumiPlay.track('game_started'); } catch {}
   document.body.classList.add('started');
   document.getElementById('postcard').style.display = 'none';
   setMode('player'); // GTA third-person is the default main view
@@ -2622,6 +2659,14 @@ document.getElementById('startBtn').onclick = startGame;
 function settleShift(win) {
   if (game.settled) return;
   game.settled = true; game.over = true; cancelCharge();
+  try { localStorage.setItem('city3d_shifts', String(shiftsDone() + 1)); } catch {}
+  try { window.JumiPlay && JumiPlay.complete(); } catch {}
+  document.getElementById('settleScore').textContent = game.score + ' 分';
+  document.getElementById('settleVerdict').textContent = challengeVs === null ? ''
+    : game.score > challengeVs
+      ? `🏆 你贏了戰書：${game.score} > ${challengeVs} 分！下戰書傳給下一個，別讓他躲。`
+      : `😿 戰書沒打贏：${game.score} ≤ ${challengeVs} 分。欠焗米一個罐頭，或再守一班討回來。`;
+  document.getElementById('shareStatus').textContent = '';
   const e = economy;
   document.getElementById('settleTitle').textContent = win
     ? '🎉 班次守住了！貓城還站著' : '😿 班次結束，貓城被砸得有點慘';
@@ -2639,7 +2684,7 @@ function settleShift(win) {
 }
 function resetShift() {
   Object.assign(game, { score: 0, hearts: 5, combo: 0, best: 0, killed: 0, landed: 0,
-    over: false, elapsed: 0, spawnT: 2.6, started: true, timeLeft: 120,
+    over: false, elapsed: 0, spawnT: 2.6, started: true, timeLeft: shiftDur(),
     settled: false, questsDone: 0, modalOpen: false });
   Object.assign(economy, { happiness: 72, stock: 60, produced: 0, consumed: 0,
     delivered: 0, exported: 0, boost: { market: 0, night: 0, port: 0 },
@@ -2660,6 +2705,49 @@ function resetShift() {
   updateHUD(); updateEconHUD(); updateQuestHUD();
 }
 document.getElementById('settleAgain').onclick = resetShift;
+/* ---- 結算一鍵下戰書：點名挑戰 + 輸請罐頭贏傳下一個 ----
+   分享走全站 JumiCore.share（戰書圖卡 + share_clicked 唯一送出點，取消不送）；
+   core 沒載到（standalone）退 navigator.share → clipboard。 */
+function challengeShare() {
+  const dur = shiftDur();
+  const url = 'https://jumi-games.pages.dev/city/?seed=' + citySeed +
+    '&vs=' + game.score + '&dur=' + dur +
+    '&utm_source=share&utm_medium=result&utm_campaign=city-city3d';
+  const text = '焗米戰書📣 我守貓城 ' + dur + ' 秒拿 ' + game.score + ' 分（炸掉 ' +
+    game.killed + ' 個危機、房子倒 ' + destruction.destroyed + ' 棟）。' +
+    '同一個城市、同一個 seed，換你守：打不贏我，輸了請焗米吃罐頭；贏了，傳給下一個！';
+  return { url, text, dur };
+}
+async function doShare(via) {
+  const { url, text } = challengeShare();
+  const status = document.getElementById('shareStatus');
+  let r = 'failed';
+  try {
+    if (window.JumiCore) r = await JumiCore.share({ text, title: '焗米戰書', url,
+      score: game.score, medium: 'result', campaign: 'city-city3d', via });
+    else if (window.JumiShare) r = await JumiShare.share({ text, title: '焗米戰書', url,
+      medium: 'result', campaign: 'city-city3d' });
+    else if (via !== 'copy' && navigator.share) { await navigator.share({ title: '焗米戰書', text, url }); r = 'shared'; }
+    else { await navigator.clipboard.writeText(text + ' ' + url); r = 'copied'; }
+  } catch (e) { r = e && e.name === 'AbortError' ? 'cancelled' : 'failed'; }
+  status.textContent = r === 'shared' ? '戰書送出去了！等他輸了請罐頭 🥫'
+    : r === 'copied' ? '戰書複製好了，貼給下一個市長！'
+    : r === 'cancelled' ? '好啦不傳，下次贏了再傳。' : '分享沒成功，再按一次試試。';
+  return r;
+}
+document.getElementById('shareBtn').onclick = () => doShare();
+document.getElementById('copyBtn').onclick = () => doShare('copy');
+/* 戰書落地：postcard 先講清楚要打幾分、輸贏代價，再開始 */
+if (challengeVs !== null) {
+  const b = document.getElementById('challengeBanner');
+  b.style.display = 'block';
+  b.textContent = '📣 有人向你下戰書：同一個城市守 ' + shiftDur() + ' 秒，打贏 ' +
+    challengeVs + ' 分。輸了請焗米吃罐頭，贏了傳給下一個！';
+  document.getElementById('startBtn').textContent = '▶ 接戰書守城';
+}
+document.getElementById('postcardText').textContent =
+  '守住 ' + shiftDur() + ' 秒班次：按住讓焗米壓低炸毛蓄力，放開他就衝刺撞過去爆炸——' +
+  '房子會倒、市民會記仇，撞牆也會爆。守完下戰書給下一個市長，輸的請罐頭。';
 updateEconHUD(); updateQuestHUD();
 
 /* ================= GTA controls: third-person Jumi (default),
@@ -3355,7 +3443,8 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
   start: startGame, economy, named, gates, fp, toggleFP,
   get quests() { return quests; },
   explore: exploreState, openExplore, openCitizenCard, boostDistrict,
-  resetShift, settleShift, handleTap, tapTargetAt,
+  resetShift, settleShift, handleTap, tapTargetAt, challengeShare,
+  challenge: () => ({ seed: citySeed, vs: challengeVs, dur: shiftDur(), ...challengeShare() }),
   deliveryTrucks: trucks.filter(a => a.delivery),
   player, vehicle, joystick, bikes, setMode, enterVehicle, exitVehicle,
   scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, camRayT, colliders,

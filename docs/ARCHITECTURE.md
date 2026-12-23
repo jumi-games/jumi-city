@@ -83,7 +83,7 @@ H -.-> GA
 
 - **同專案部署。** 貓城 client 與 `/api/city/*` 放在既有 `jumi-games.pages.dev` Pages 專案內（或其子路徑），共用 D1 binding。理由：免 CORS、adapter 可直接呼叫既有系統的內部結算函式而非繞 HTTP 自打自己、免費額度集中管理。垂直切片（`slice/index.html`）跨域唯讀三個 GET 的做法只適用於切片，正式版收回同源。
 - **Functions 無狀態。** 所有狀態在 D1；Function 實例隨時可被回收，禁止把城市狀態放全域變數當真相（可放唯讀快取，必須能容忍遺失）。
-- **Client 模組遷移現況以 `app/README.md` 為地圖。** live 單檔（`city3d/index.html`）逐段搬入 `app/src/`；已搬段落以 TS 為唯一實作、live import 編譯產物（經濟 `src/systems/economy.ts`、世界地圖資料 `src/world/world.ts`、sculta 道具渲染 `src/render/props.ts`、市民社交/危機落點/粒子尺度 `src/systems/social.ts`、世界內喊話泡泡 `src/render/bubbles.ts`，2026-12-23），同步由 `npm run check` 的 live-sync 閘門驗證。本文件管共享狀態/API 合約，不重複維護 client 模組圖。
+- **Client 模組遷移現況以 `app/README.md` 為地圖。** live 單檔（`city3d/index.html`）逐段搬入 `app/src/`；已搬段落以 TS 為唯一實作、live import 編譯產物（經濟 `src/systems/economy.ts`、世界地圖資料 `src/world/world.ts`、sculta 道具渲染 `src/render/props.ts`、市民社交/粒子尺度 `src/systems/social.ts`、世界內喊話泡泡 `src/render/bubbles.ts`、邀請型事件/通緝規則 `src/systems/events.ts`，2026-12-23；同日隨機掉落危機移除、自由漫遊+GTA 對標見 `docs/GTA-BENCHMARK.md`），同步由 `npm run check` 的 live-sync 閘門驗證。本文件管共享狀態/API 合約，不重複維護 client 模組圖。
 - **Google 層全部是虛線。** 任何一條斷掉，城市照常運轉：台詞退回模板、天氣退回 seed 推導的假天氣並標示、舞廳人氣顯示舊值、快照鏡像跳過。虛線永遠不擋主線。
 
 ---

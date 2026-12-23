@@ -493,3 +493,28 @@ void test('social: particle scale smaller than citizen head', () => {
   assert.equal(PARTICLE.countMul, 2.4);
   assert.equal(PARTICLE.debrisMax, 0.46);
 });
+
+import { CITY_EVENTS, eventDef, pickEventKind, wantedStars } from '../src/systems/events.js';
+
+void test('events: invitation kinds all have shout/thanks/reward, no penalty ttl', () => {
+  assert.ok(CITY_EVENTS.length >= 5);
+  for (const e of CITY_EVENTS) {
+    assert.ok(e.shout.length > 0 && e.thanks.length > 0);
+    assert.ok(e.caps > 0 && e.happiness > 0 && e.ttl >= 90);
+    assert.equal(eventDef(e.kind), e);
+  }
+});
+
+void test('events: rotation never repeats last kind', () => {
+  for (const roll of [0, 0.25, 0.5, 0.75, 0.999]) {
+    assert.notEqual(pickEventKind(roll, 'festival'), 'festival');
+  }
+  assert.equal(pickEventKind(0, null), CITY_EVENTS[0]?.kind);
+});
+
+void test('events: wanted stars scale with offenses', () => {
+  assert.equal(wantedStars(0), 0);
+  assert.equal(wantedStars(1), 1);
+  assert.equal(wantedStars(3), 2);
+  assert.equal(wantedStars(9), 3);
+});

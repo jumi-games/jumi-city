@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>焗米貓城 3D 超級大城市</title>
-<meta name="description" content="焗米戰書：同一個城市、同一個 seed，守 60 秒打贏下戰書的人。輸了請焗米吃罐頭，贏了傳給下一個！">
+<meta name="description" content="焗米貓城：整座 3D 城市自由逛，參加事件、開貨車、蹭市民。打贏下戰書的人，輸了請焗米吃罐頭！">
 <meta property="og:type" content="website">
-<meta property="og:title" content="📣 焗米戰書：貓城 3D 守城">
-<meta property="og:description" content="同一個城市守 60 秒，打贏我的分數。輸了請焗米吃罐頭，贏了傳給下一個市長！">
+<meta property="og:title" content="📣 焗米貓城 3D 自由逛">
+<meta property="og:description" content="整座貓城自由逛，打贏我的分數。輸了請焗米吃罐頭，贏了傳給下一個市長！">
 <meta property="og:image" content="https://jumi-games.pages.dev/assets/og-jumi.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <style>
@@ -42,9 +42,9 @@
   #chargeBar{height:12px;border-radius:999px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.4);overflow:hidden;}
   #chargeFill{height:100%;width:0%;background:linear-gradient(90deg,#57e6a9,#ffd23e,#ff5a3c);border-radius:999px;}
   #mini{right:10px;top:74px;pointer-events:auto;opacity:.82;}
-  #mini canvas{width:64px;height:64px;}
+  #mini canvas{width:84px;height:84px;}
   /* HUD聲光少字(2026-12-23實機截圖判:面板牆遮滿):預設只留心/時間/罐蓋/小地圖,
-     其餘收進☰選單;危機靠紅光暈+箭頭+toast,不靠文字牆 */
+     其餘收進☰選單;事件靠光柱+喊話+箭頭,不靠文字牆 */
   #menuBtn{position:fixed;z-index:8;left:10px;top:10px;width:44px;height:44px;border-radius:50%;
     pointer-events:auto;cursor:pointer;border:1px solid rgba(255,255,255,.45);
     background:rgba(10,14,34,.66);color:#ffe9c4;font-size:19px;font-weight:900;backdrop-filter:blur(4px);}
@@ -97,7 +97,16 @@
   #skyBtn{position:fixed;z-index:7;right:10px;top:172px;pointer-events:auto;font-size:12px;font-weight:900;
     padding:7px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.45);
     background:rgba(10,14,34,.68);color:#ffe9c4;cursor:pointer;}
-  body.mode-sky #joy,body.mode-sky #blastBtn{display:none;}
+  body.mode-sky #joy,body.mode-sky #blastBtn,body.mode-sky #jumpBtn,
+  body.mode-sky #interactBtn{display:none !important;}
+  #settleBtn{position:fixed;z-index:7;right:10px;top:216px;pointer-events:auto;font-size:12px;
+    font-weight:900;padding:7px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.45);
+    background:rgba(10,14,34,.68);color:#ffe9c4;cursor:pointer;}
+  body.hud-open #settleBtn{top:266px;}
+  #jumpBtn{bottom:calc(100px + env(safe-area-inset-bottom,0px));right:188px;width:64px;height:64px;
+    font-size:13px;background:rgba(46,70,110,.82);}
+  body:not(.started) #jumpBtn,body:not(.started) #settleBtn{display:none;}
+  #wanted{color:#ffd23e;letter-spacing:2px;}
   body.fp #fpWalk{display:none !important;}
   #econ .warn{color:#ff9d8a;} #econ .good{color:#8affc9;}
   #quests{left:10px;top:212px;max-width:min(52vw,260px);font-size:11px;line-height:1.5;font-weight:700;}
@@ -207,7 +216,7 @@
 <div id="app"></div>
 <div class="hud pill" id="title">
   <h1>🐱 焗米貓城 3D</h1>
-  <p><span id="clock">台北 --:--</span> · ⚠️ 別讓危機落地</p>
+  <p><span id="clock">台北 --:--</span> · 🐾 自由逛，事件喊你就去</p>
 </div>
 <div class="hud" id="chips"></div>
 <button id="menuBtn" aria-label="選單">☰</button>
@@ -216,18 +225,20 @@
 <div id="dangerGlow"></div>
 <div class="hud pill" id="score">
   <div class="detail scoreLine">分數 <span class="big" id="scoreNum">0</span></div>
-  <div id="hearts">❤️❤️❤️❤️❤️</div>
+  <div id="wanted"></div>
   <div class="detail" id="combo">連擊 ×0</div>
-  <div>⏱️ <span id="timer">2:00</span></div>
+  <div>🐾 逛了 <span id="timer">0:00</span></div>
 </div>
 <div class="hud pill" id="econ"></div>
 <div class="hud pill" id="quests"></div>
 <button id="fpBtn">🐱 焗米眼睛</button>
 <button id="skyBtn">🏙️ 市長視角</button>
+<button id="settleBtn">📋 結算</button>
 <button id="meowBtn" class="roundBtn">🐱<br>叫</button>
 <button id="fpWalk">🐾<br>按住走</button>
 <div id="joy"><div id="joyKnob">🐾</div></div>
 <button class="roundBtn" id="interactBtn">🐾 互動</button>
+<button class="roundBtn" id="jumpBtn">🐾<br>跳</button>
 <button class="roundBtn" id="blastBtn">🐾💥<br>按住衝撞</button>
 <div id="fpOverlay">
   <div id="fpFog"></div>
@@ -244,8 +255,8 @@
   <div id="postcardCat" role="img" aria-label="焗米"></div>
   <h1>🐱 焗米貓城 3D</h1>
   <div id="challengeBanner"></div>
-  <p id="postcardText">守住 60 秒班次：按住讓焗米壓低炸毛蓄力，放開他就衝刺撞過去爆炸——房子會倒、市民會記仇，撞牆也會爆。14 位 GNM 市民住在城裡，顧好他們、經濟、委託與霧門。</p>
-  <button id="startBtn">▶ 開始守城</button>
+  <p id="postcardText">整座貓城自由逛：市民會喊你參加事件、貨車可以開、土地公可以拜。想衝撞爆炸也可以，房子會倒、市民會記仇、警察會追。</p>
+  <button id="startBtn">▶ 進城逛逛</button>
 </div>
 <div class="modal" id="citCard"><div class="card pill">
   <img id="citImg" alt="市民證">
@@ -273,7 +284,8 @@
   <p id="settleQuote"></p>
   <button id="shareBtn">📣 下戰書給下一個市長</button>
   <div id="shareStatus"></div>
-  <button class="bigBtn" id="settleAgain">再來一班</button>
+  <button class="bigBtn" id="settleContinue">繼續逛</button>
+  <button class="ghostBtn" id="settleAgain">重開一城</button>
   <button class="ghostBtn" id="copyBtn">複製戰書連結</button>
 </div></div>
 <div class="hud" id="toast"></div>
@@ -297,9 +309,11 @@ import { createEconomy, resetEconomy, addCaps as addCapsPure, refreshDerived,
 import { N, P, HALF, cellX, cellZ, roadCoord, DIST, hash2, districtAt, reserved, CENTERS }
   from './world.js'; // 世界地圖資料唯一實作在 app/src/world/world.ts,此為編譯產物
 import { loadProps, createPropsState } from './props.js'; // sculta 道具渲染唯一實作在 app/src/render/props.ts,此為編譯產物
-import { crisisSpot, decideInteract, personaLine, relationOf, PARTICLE }
+import { decideInteract, personaLine, relationOf, PARTICLE }
   from './social.js'; // 社交/落點/粒子尺度規則唯一實作在 app/src/systems/social.ts
 import { SpeechBubble } from './bubbles.js'; // 世界內喊話泡泡唯一實作在 app/src/render/bubbles.ts
+import { eventDef, pickEventKind, wantedStars }
+  from './events.js'; // 邀請型事件規則唯一實作在 app/src/systems/events.ts
 
 // three r160 vendored locally (no CDN). Hand-rolled orbit/pan/pinch,
 // procedural window shader, everything instanced where it counts.
@@ -1079,8 +1093,23 @@ scene.add(hookBox, hookCable);
 function updateAgents(dt, t) {
   citizens.forEach((a, i) => {
     if (a.flee > 0) a.flee -= dt;
+    if (a.flyT > 0) { // 被撞飛翻滾,落地爬起來逃
+      a.flyT -= dt;
+      a.x = (a.x ?? 0) + (a.fvx || 0) * dt; a.z = (a.z ?? 0) + (a.fvz || 0) * dt;
+      a.fvx *= Math.pow(0.12, dt); a.fvz *= Math.pow(0.12, dt);
+      const flyY = Math.sin(Math.max(0, Math.min(1, 1 - a.flyT / 0.95)) * Math.PI) * 3.4;
+      dummy.rotation.set((1 - a.flyT / 0.95) * Math.PI * 2, a.phase, 0.6);
+      dummy.position.set(a.x, 1.05 * a.scale + flyY, a.z);
+      dummy.scale.setScalar(a.scale); dummy.updateMatrix();
+      citBody.setMatrixAt(i, dummy.matrix);
+      dummy.position.y += 1.0 * a.scale; dummy.updateMatrix();
+      citHead.setMatrixAt(i, dummy.matrix);
+      return;
+    }
     stepAgent(a, dt, 0.4);
     const p = agentPos(a, a.side * 1.95);
+    if (a.dodgeT > 0) { a.dodgeT -= dt; p.x += (a.dodgeX || 0) * a.dodgeT;
+      p.z += (a.dodgeZ || 0) * a.dodgeT; }
     const bob = Math.abs(Math.sin(t * 7 + a.phase)) * 0.14;
     const ry = a.axis === 'x' ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2)
                               : (a.dir > 0 ? 0 : Math.PI);
@@ -1097,17 +1126,44 @@ function updateAgents(dt, t) {
 
   trucks.forEach((a, i) => {
     let p, ry;
+    if (a.hitCd > 0) a.hitCd -= dt;
+    if (a.brakeT > 0) a.brakeT -= dt;
+    a.tilt = (a.tilt || 0) * Math.pow(0.03, dt);
     if (a.delivery) { // market -> night/port delivery subset (see systems below)
-      stepDeliveryTruck(a, dt);
+      if (!(a.brakeT > 0)) stepDeliveryTruck(a, dt); // 撞後/撞人後煞停
       p = { x: a.x, z: a.z }; ry = a.heading || 0;
     } else {
+      const sp0 = a.speed;
+      if (a.brakeT > 0) a.speed = sp0 * 0.3;
       stepAgent(a, dt, 0.3);
+      a.speed = sp0;
       p = agentPos(a, 0.95); // right-hand lane
       ry = a.axis === 'x' ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2)
                           : (a.dir > 0 ? 0 : Math.PI);
     }
     const fx = Math.sin(ry), fz = Math.cos(ry); // forward
-    dummy.rotation.set(0, ry, 0);
+    dummy.rotation.set(0, ry, a.tilt || 0);
+    // NPC 車撞玩家:焗米擊退翻滾+鏡頭震+叫聲+無敵幀,駕駛煞車按喇叭
+    if (game.started && player.mode === 'player' && !player.vehicle && !fp.active
+        && player.invulnT <= 0 && !a.driven) {
+      const truckSpeed = a.delivery ? (a.brakeT > 0 || a.wait > 0 ? 0 : 15)
+        : (a.brakeT > 0 ? a.speed * 0.3 : a.speed);
+      const pd = Math.hypot(player.x - p.x, player.z - p.z);
+      if (pd < 3.6 && truckSpeed > 5) {
+        player.vx = fx * truckSpeed * 1.15; player.vz = fz * truckSpeed * 1.15;
+        player.rollT = 0.85; player.invulnT = 2; player.jumpVy = 6.5;
+        shake = 0.75; hornSound(); meowSound(1, true);
+        a.brakeT = 2.8;
+        if (catBubble) catBubble.say('喵嗚！被車撞了！', 3);
+        for (const n of named) if (Math.hypot(n.x - player.x, n.z - player.z) < 36)
+          { n.bubble.say('焗米被撞了！駕駛你停下！', 3.2); n.waveT = 2; break; }
+      } else if (pd < 13 && truckSpeed > 5) { // 駕駛預先煞車+喇叭,但太近煞不住還是會撞
+        const aheadP = (player.x - p.x) * fx + (player.z - p.z) * fz;
+        if (aheadP > 6.5) { a.brakeT = Math.max(a.brakeT || 0, 0.55);
+          if ((a.hornCd || 0) <= 0) { a.hornCd = 2.5; hornSound(); } }
+      }
+    }
+    if (a.hornCd > 0) a.hornCd -= dt;
     dummy.position.set(p.x - fx * 0.9, 2.15, p.z - fz * 0.9);
     dummy.scale.set(2.3, 3.1, 5.6); dummy.updateMatrix();
     truckBox.setMatrixAt(i, dummy.matrix);
@@ -1225,7 +1281,8 @@ chipsEl.appendChild(allBtn);
 
 const el = renderer.domElement;
 const pointers = new Map();
-let pinchDist = 0, pinchMid = null;
+let pinchDist = 0, pinchMid = null, pinchAngle = null;
+let skyTap = null; // 市長視角專用觸控:單指平移/雙指捏合+扭轉旋轉,不蓄力
 let press = null; // {x,y,t0,charging,point}
 let lastSkyTap = { t: 0, x: 0, z: 0 };
 const keys = new Set();
@@ -1248,6 +1305,15 @@ el.addEventListener('pointerdown', e => {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button });
   try { el.setPointerCapture(e.pointerId); } catch {}
   interacted = true; lastTouch = perfNow(); camTween = null;
+  if (player.mode === 'sky' && !fp.active) {
+    // 市長視角是地圖手感:拖曳立即平移,絕不先蓄力吃掉前段拖曳
+    // (2026-12-23 真機:慢拖觸發蓄力、扭轉旋轉根本沒實作=不能旋轉縮放平移)
+    press = null; cancelCharge();
+    if (pointers.size === 1)
+      skyTap = { x: e.clientX, y: e.clientY, t0: perfNow(), moved: 0, btn: e.button };
+    else { skyTap = null; pinchDist = 0; pinchMid = null; pinchAngle = null; }
+    return;
+  }
   if (pointers.size === 1 && e.button === 0 && !e.shiftKey)
     press = { x: e.clientX, y: e.clientY, t0: perfNow(), charging: false, moved: 0,
       noCharge: !!tapTargetAt(e.clientX, e.clientY, true) }; // citizen/gate taps never charge
@@ -1264,9 +1330,25 @@ el.addEventListener('pointermove', e => {
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
     if (pinchDist > 0) orbit.dist = clamp(orbit.dist * pinchDist / d, 30, 820);
     if (pinchMid) panBy(mid.x - pinchMid.x, mid.y - pinchMid.y);
-    pinchDist = d; pinchMid = mid;
+    if (pinchAngle !== null) { // 雙指扭轉=旋轉方位角(地圖手感)
+      let da = ang - pinchAngle;
+      if (da > Math.PI) da -= Math.PI * 2;
+      if (da < -Math.PI) da += Math.PI * 2;
+      orbit.az -= da;
+    }
+    pinchDist = d; pinchMid = mid; pinchAngle = ang;
+    return;
+  }
+  if (player.mode === 'sky' && !fp.active) {
+    if (skyTap) skyTap.moved = Math.max(skyTap.moved,
+      Math.hypot(e.clientX - skyTap.x, e.clientY - skyTap.y));
+    if (prev.btn === 2 || prev.btn === 1 || e.shiftKey) {
+      orbit.az -= dx * 0.005;
+      orbit.pol = clamp(orbit.pol - dy * 0.004, 0.18, 1.42);
+    } else panBy(dx, dy); // 立即平移,無門檻無蓄力
     return;
   }
   if (press) {
@@ -1281,7 +1363,6 @@ el.addEventListener('pointermove', e => {
         player.camYaw -= ax * 0.0075; player.camPitch = clamp(player.camPitch + ay * 0.005, 0.08, 1.15);
         player.camDragT = perfNow(); return;
       }
-      // 俯瞰/市長視角:單指拖曳平移中心,中心不鎖死;Shift/右鍵拖曳才轉角度
       if (prev.btn === 2 || prev.btn === 1 || e.shiftKey) {
         orbit.az -= ax * 0.005; orbit.pol = clamp(orbit.pol - ay * 0.004, 0.18, 1.42);
       } else panBy(ax, ay);
@@ -1312,8 +1393,32 @@ el.addEventListener('pointermove', e => {
 });
 function endPointer(e) {
   const wasPress = press && pointers.size === 1;
+  const wasSkyTap = skyTap && pointers.size === 1 && player.mode === 'sky' && !fp.active;
   pointers.delete(e.pointerId);
-  if (pointers.size < 2) { pinchDist = 0; pinchMid = null; }
+  if (pointers.size < 2) { pinchDist = 0; pinchMid = null; pinchAngle = null; }
+  if (wasSkyTap) {
+    const held = perfNow() - skyTap.t0;
+    if (held < 0.45 && skyTap.moved < 11 && skyTap.btn === 0) {
+      if (!handleTap(e.clientX, e.clientY)) {
+        const p = groundPoint(e.clientX, e.clientY);
+        if (p) { // 點事件光柱/市民=鏡頭跳過去;雙擊地面=焗米跑過去
+          const ev = cityEvent && Math.hypot(cityEvent.x - p.x, cityEvent.z - p.z) < 34
+            ? cityEvent : null;
+          const cit = named.find(n => Math.hypot(n.x - p.x, n.z - p.z) < 22);
+          const nowMs = performance.now();
+          if (ev) jumpTo(ev.x, ev.z, 170);
+          else if (cit) jumpTo(cit.x, cit.z, 120);
+          else if (nowMs - lastSkyTap.t < 420 &&
+              Math.hypot(p.x - lastSkyTap.x, p.z - lastSkyTap.z) < 40) {
+            player.autoRun = { x: p.x, z: p.z };
+            setMode('player');
+            if (catBubble) catBubble.say('喵！跑過去！', 2);
+          } else lastSkyTap = { t: nowMs, x: p.x, z: p.z };
+        }
+      }
+    }
+    skyTap = null;
+  }
   lastTouch = perfNow();
   if (wasPress) {
     const held = perfNow() - press.t0;
@@ -1324,8 +1429,8 @@ function endPointer(e) {
         const p = groundPoint(e.clientX, e.clientY);
         if (p && fp.active) fp.walkTarget = { x: p.x, z: p.z };
         else if (p && player.mode === 'sky') {
-          // 市長視角:點危機光柱/市民附近=鏡頭跳過去;雙擊地面=焗米跑過去
-          const cr = crises.find(c => Math.hypot(c.x - p.x, c.z - p.z) < 30);
+          // 市長視角:點事件光柱/市民附近=鏡頭跳過去;雙擊地面=焗米跑過去
+          const cr = cityEvent && Math.hypot(cityEvent.x - p.x, cityEvent.z - p.z) < 34 ? cityEvent : null;
           const cit = named.find(n => Math.hypot(n.x - p.x, n.z - p.z) < 22);
           const nowMs = performance.now();
           if (cr) jumpTo(cr.x, cr.z, 170);
@@ -1342,7 +1447,8 @@ function endPointer(e) {
   }
 }
 el.addEventListener('pointerup', endPointer);
-el.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); press = null; cancelCharge(); });
+el.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); press = null; skyTap = null;
+  pinchDist = 0; pinchMid = null; pinchAngle = null; cancelCharge(); });
 el.addEventListener('wheel', e => {
   e.preventDefault(); if (fp.active) return;
   interacted = true; lastTouch = perfNow(); camTween = null;
@@ -1638,77 +1744,15 @@ function updateBuildingFade(camX, camZ, catX, catZ, dt) {
   }
 }
 
-/* ================= crisis & blast gameplay ================= */
-const game = { score: 0, hearts: 5, combo: 0, best: 0, killed: 0, landed: 0,
-  over: false, elapsed: 0, spawnT: 3.5, started: false, timeLeft: shiftDur(), settled: false,
+/* ================= blast gameplay(玩家自願動詞) ================= */
+/* 自由漫遊(2026-12-23 使用者裁決「掉落根本是在破壞遊戲體驗」+
+   「GTA 那這個為標準」):隨機掉落破壞危機整套移除,系統不再從天上
+   懲罰玩家;沒有懲罰計時,結算自願;事件是邀請(見 systems/events)。
+   衝撞爆炸保留為玩家自願動詞。 */
+const game = { score: 0, combo: 0, best: 0, eventsDone: 0,
+  over: false, elapsed: 0, started: false, settled: false,
   questsDone: 0, modalOpen: false };
-const crises = [];
-const CRISIS_TYPES = [
-  { name: '火球', color: 0xff5a2e }, { name: '隕石', color: 0xb84ae0 },
-  { name: '冰雹王', color: 0x4ac9e0 }, { name: '酸雨團', color: 0x7ae05a },
-];
-const crisisGeo = new THREE.IcosahedronGeometry(3.4, 0);
 const ringGeo = new THREE.RingGeometry(0.86, 1, 40);
-function spawnCrisis(forceX, forceZ) {
-  const type = pick(CRISIS_TYPES);
-  let x, z, di = 'home';
-  if (forceX !== undefined) { x = forceX; z = forceZ; }
-  else {
-    // 2026-12-23 使用者:遊玩視角根本看不到掉下來。多數危機落在玩家
-    // 前方視野帶(預警圈+掉落物同框),少數遠處事件靠市民喊+光柱+箭頭。
-    const viewHeading = Math.atan2(-Math.sin(orbit.az), -Math.cos(orbit.az));
-    const spot = game.started && player.mode === 'player' && !player.vehicle
-      ? crisisSpot(player.x, player.z, viewHeading, rand(), rand(), rand()) : null;
-    if (spot) {
-      x = clamp(spot.x, -HALF + 16, HALF - 34);
-      z = clamp(spot.z, -HALF + 16, HALF - 16);
-      di = districtAt(Math.floor((x + HALF) / P), Math.floor((z + HALF) / P));
-      if (!DIST[di]) di = 'home';
-    } else {
-      const keys8 = Object.keys(CENTERS);
-      di = pick(keys8);
-      const [ci, cj] = CENTERS[di];
-      x = clamp(cellX(ci) + rr(-46, 46), -HALF + 16, HALF - 8);
-      z = clamp(cellZ(cj) + rr(-46, 46), -HALF + 16, HALF - 16);
-    }
-  }
-  const core = new THREE.Mesh(crisisGeo, new THREE.MeshBasicMaterial({
-    color: type.color, toneMapped: false, flatShading: true }));
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: glowTexture(), color: type.color, transparent: true, depthWrite: false,
-    blending: THREE.AdditiveBlending }));
-  glow.scale.setScalar(PARTICLE.crisisGlow);
-  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xff3b2e,
-    transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false,
-    depthTest: false })); ring.renderOrder = 7;
-  ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.55, z); ring.scale.setScalar(9.5);
-  // 落點影子:掉落物還在天上,地面先有一團越來越大的黑影+紅圈,視角內可讀
-  const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 28),
-    new THREE.MeshBasicMaterial({ color: 0x0a0605, transparent: true, opacity: 0.25,
-      depthWrite: false, depthTest: false })); shadowDisc.renderOrder = 6;
-  shadowDisc.rotation.x = -Math.PI / 2; shadowDisc.position.set(x, 0.5, z);
-  shadowDisc.scale.setScalar(4);
-  const innerRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffd23e,
-    transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false,
-    depthTest: false })); innerRing.renderOrder = 7;
-  innerRing.rotation.x = -Math.PI / 2; innerRing.position.set(x, 0.6, z);
-  innerRing.scale.setScalar(9.5);
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1, 8, 1, true),
-    new THREE.MeshBasicMaterial({ color: type.color, transparent: true, opacity: 0.4,
-      depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-  beam.position.set(x, 80, z); beam.scale.y = 160;
-  scene.add(core, glow, ring, beam, shadowDisc, innerRing);
-  const big = game.elapsed > 75 && rand() < 0.3;
-  const c = { x, z, alt: 165, vy: rr(13, 17) + Math.min(game.elapsed / 28, 9),
-    type, di, hp: big ? 2 : 1, big, core, glow, ring, beam, shadowDisc, innerRing,
-    spin: rr(1.5, 3) };
-  core.scale.setScalar(big ? 1.7 : 1);
-  crises.push(c);
-  // 通知進世界:離落點最近的市民頭上喊;沒市民在附近就焗米自己炸毛喊
-  shoutCrisis(c);
-  crisisWhistle(c);
-  return c;
-}
 let _glowTex = null;
 function glowTexture() {
   if (_glowTex) return _glowTex;
@@ -1720,10 +1764,6 @@ function glowTexture() {
   c.fillStyle = g; c.fillRect(0, 0, 128, 128);
   _glowTex = new THREE.CanvasTexture(cv);
   return _glowTex;
-}
-function removeCrisis(c) {
-  scene.remove(c.core, c.glow, c.ring, c.beam, c.shadowDisc, c.innerRing);
-  crises.splice(crises.indexOf(c), 1);
 }
 
 // particles (one Points pool)
@@ -1925,7 +1965,7 @@ function damageBuildings(x, z, radius, byPlayer) {
       }
     } else if (destroyed) {
       economy.happiness = clamp(economy.happiness - Math.min(10, destroyed * 1.3), 0, 100);
-      toast(`🏚️ 危機砸倒 ${destroyed} 棟房子（${distNames}）！`);
+      toast(`🏚️ 爆炸震倒 ${destroyed} 棟房子（${distNames}）！`);
     }
     updateHUD(); updateEconHUD();
   }
@@ -2120,20 +2160,6 @@ function blastAt(x, z, radius) {
   blastFX(x, z, radius);
   boomSound(radius);
   let hitCitizens = 0, hitTrucks = 0;
-  for (const c of [...crises]) {
-    if (Math.hypot(c.x - x, c.z - z) <= radius + 4) {
-      c.hp -= radius > 19 ? 2 : 1;
-      if (c.hp <= 0) {
-        burst(c.x, Math.max(c.alt, 4), c.z, c.type.color, 70, 30);
-        removeCrisis(c);
-        game.killed++; game.combo++; game.best = Math.max(game.best, game.combo);
-        const gain = 100 + (game.combo - 1) * 25;
-        game.score += gain;
-        onCrisisKilled(c);
-        toast(`💥 炸掉${c.type.name} +${gain}！`);
-      } else toast(`💢 ${c.type.name}裂開了，再炸一次！`);
-    }
-  }
   for (const a of citizens) if (a.x !== undefined && Math.hypot(a.x - x, a.z - z) <= radius) {
     hitCitizens++; a.flee = 2.2;
   }
@@ -2142,6 +2168,7 @@ function blastAt(x, z, radius) {
     if (a.delivery && a.cargo) loseCargo(a, '爆風');
   }
   hurtNamedInBlast(x, z, radius);
+  if (hitCitizens) addOffense(hitCitizens); // 炸市民=通緝上升,市民躲你/警察追
   if (hitCitizens || hitTrucks) {
     const penalty = hitCitizens * 40 + hitTrucks * 25;
     game.score = Math.max(0, game.score - penalty);
@@ -2150,26 +2177,6 @@ function blastAt(x, z, radius) {
   }
   damageBuildings(x, z, radius, true);
   updateHUD();
-}
-function crisisLands(c) {
-  blastFX(c.x, c.z, 17, 0xff5a2e);
-  burst(c.x, 3, c.z, 0xff7a2e, 90, 34);
-  scorch(c.x, c.z, 13);
-  for (const a of citizens)
-    if (a.x !== undefined && Math.hypot(a.x - c.x, a.z - c.z) < 42) a.flee = 3;
-  removeCrisis(c);
-  game.landed++; game.combo = 0; game.hearts--;
-  economy.happiness = clamp(economy.happiness - 8, 0, 100);
-  economy.stock = Math.max(0, economy.stock - 8);
-  economy.districtDamage[c.di] = (economy.districtDamage[c.di] || 0) + 1;
-  hurtNamedInBlast(c.x, c.z, 26, true);
-  damageBuildings(c.x, c.z, 17, false);
-  for (const a of trucks)
-    if (a.delivery && a.cargo && a.x !== undefined && Math.hypot(a.x - c.x, a.z - c.z) < 26)
-      loseCargo(a, '危機落地');
-  toast(`🔥 ${c.type.name}砸中${DIST[c.di] ? DIST[c.di].name : '城市'}！幸福−8 庫存−8 愛心−1`);
-  updateHUD(); updateEconHUD();
-  if (game.hearts <= 0) settleShift(false);
 }
 document.getElementById('again').onclick = () => resetShift();
 const toastEl = document.getElementById('toast');
@@ -2183,58 +2190,20 @@ function toast(msg) {
   if (speaker) { speaker.bubble.say(clean, 3.2); return; }
   if (catBubble) catBubble.say(clean, 3);
 }
-function shoutCrisis(c) {
-  // 離落點最近的市民抬頭喊;太遠沒人喊就焗米炸毛自己喊
-  let best = null, bestD = 130;
-  for (const n of named) {
-    const d = Math.hypot(n.x - c.x, n.z - c.z);
-    if (d < bestD) { bestD = d; best = n; }
-  }
-  if (best) {
-    best.bubble.say(personaLine(best.persona, 'crisis', best.seed++), 3);
-    best.waveT = 1.2;
-  } else if (catBubble) catBubble.say(`${c.type.name}掉下來了！`, 2.6);
-}
-function crisisWhistle(c) {
-  // 掉落哨音:音高隨高度落下,左右聲道依落點相對鏡頭方向,音量依距離
-  try {
-    _boomAC = _boomAC || new (window.AudioContext || window.webkitAudioContext)();
-    if (_boomAC.state === 'suspended') _boomAC.resume();
-    const t0 = _boomAC.currentTime;
-    const dur = clamp(c.alt / c.vy, 2, 10);
-    const o = _boomAC.createOscillator(); o.type = 'sine';
-    o.frequency.setValueAtTime(1500, t0);
-    o.frequency.exponentialRampToValueAtTime(420, t0 + dur);
-    const g = _boomAC.createGain();
-    const dist = Math.hypot(c.x - player.x, c.z - player.z);
-    const vol = clamp(0.09 * (90 / Math.max(dist, 30)), 0.012, 0.09);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.3);
-    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-    let node = g;
-    if (_boomAC.createStereoPanner) {
-      const pan = _boomAC.createStereoPanner();
-      const viewHeading = Math.atan2(-Math.sin(orbit.az), -Math.cos(orbit.az));
-      let rel = Math.atan2(c.x - player.x, c.z - player.z) - viewHeading;
-      pan.pan.value = clamp(Math.sin(rel), -0.9, 0.9);
-      g.connect(pan); node = pan;
-    }
-    o.connect(g); node.connect(_boomAC.destination);
-    o.start(t0); o.stop(t0 + dur + 0.05);
-  } catch {}
-}
 function updateHUD() {
   document.getElementById('scoreNum').textContent = game.score;
-  document.getElementById('hearts').textContent =
-    '❤️'.repeat(Math.max(game.hearts, 0)) + '🖤'.repeat(Math.max(5 - game.hearts, 0));
-  document.getElementById('combo').textContent = `連擊 ×${game.combo} · 炸掉 ${game.killed}`;
-  const tl = Math.max(0, Math.ceil(game.timeLeft));
+  const stars = wantedStars(player.offenses);
+  document.getElementById('wanted').textContent =
+    stars ? '⭐'.repeat(stars) + ' 通緝' : '';
+  document.getElementById('combo').textContent =
+    `事件完成 ${game.eventsDone} · 委託 ${game.questsDone}`;
+  const tl = Math.floor(game.elapsed);
   document.getElementById('timer').textContent =
     `${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}`;
 }
-updateHUD();
+// updateHUD 初次呼叫在 player 定義後(通緝星要讀 player.offenses)
 
-/* minimap: district colours + crisis dots + camera target */
+/* minimap: district colours + event/named/player markers */
 const miniCv = document.getElementById('miniCv');
 const miniBase = document.createElement('canvas'); miniBase.width = miniBase.height = 104;
 { const c = miniBase.getContext('2d');
@@ -2252,18 +2221,30 @@ function drawMinimap(t) {
   const px = x => (x + HALF) / (2 * HALF) * 104, pz = z => (z + HALF) / (2 * HALF) * 104;
   c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 1.4;
   c.strokeRect(px(orbit.target.x) - 7, pz(orbit.target.z) - 7, 14, 14);
-  for (const cr of crises) {
-    c.fillStyle = Math.sin(t * 8) > 0 ? '#ff3b2e' : '#ffd23e';
-    c.beginPath(); c.arc(px(cr.x), pz(cr.z), 3.4, 0, 7); c.fill();
+  if (cityEvent) { // 邀請事件:金色脈衝點
+    c.fillStyle = Math.sin(t * 6) > 0 ? '#ffd23e' : '#ff9f2e';
+    c.beginPath(); c.arc(px(cityEvent.x), pz(cityEvent.z), 4.2, 0, 7); c.fill();
+    c.strokeStyle = '#fff7e8'; c.lineWidth = 1.2; c.stroke();
   }
-  c.fillStyle = '#ff9f2e';
-  c.beginPath(); c.arc(px(cellX(21.5)), pz(cellZ(21.5)), 2.6, 0, 7); c.fill();
+  c.fillStyle = 'rgba(255,255,255,.85)';
+  for (const n of named) { c.beginPath(); c.arc(px(n.x), pz(n.z), 1.5, 0, 7); c.fill(); }
+  // 焗米:橘色三角朝向
+  const hx = px(player.x), hz = pz(player.z), ha = Math.atan2(Math.sin(player.heading), Math.cos(player.heading));
+  c.fillStyle = '#ff9f2e'; c.strokeStyle = '#5a2c08'; c.lineWidth = 1;
+  c.beginPath();
+  c.moveTo(hx + Math.sin(ha) * 5, hz + Math.cos(ha) * 5);
+  c.lineTo(hx + Math.sin(ha + 2.5) * 4, hz + Math.cos(ha + 2.5) * 4);
+  c.lineTo(hx + Math.sin(ha - 2.5) * 4, hz + Math.cos(ha - 2.5) * 4);
+  c.closePath(); c.fill(); c.stroke();
 }
 miniCv.addEventListener('pointerdown', e => {
+  // 小地圖點下去=放大成全城地圖(市長視角),中心跳到點的位置
   const r = miniCv.getBoundingClientRect();
   const x = ((e.clientX - r.left) / r.width) * 2 * HALF - HALF;
   const z = ((e.clientY - r.top) / r.height) * 2 * HALF - HALF;
-  jumpTo(clamp(x, -HALF, HALF), clamp(z, -HALF, HALF), Math.min(orbit.dist, 260));
+  if (fp.active) toggleFP(false);
+  setMode('sky');
+  jumpTo(clamp(x, -HALF, HALF), clamp(z, -HALF, HALF), 380);
 });
 
 /* ================= 2D systems in 3D: economy / named citizens /
@@ -2339,7 +2320,7 @@ const NAMED_DATA = [
 ];
 const PERSONA_LINE = { foodie: '聞到香味就走不動，市場是他的天堂。',
   grumpy: '嘴巴很壞，心其實不壞。', dancer: '走路都像在跳舞，夜市的燈最配他。',
-  timid: '膽子小，危機掉下來會先躲起來。', showoff: '最愛被看見，誇他一句開心一整天。',
+  timid: '膽子小，車開太快會先躲起來。', showoff: '最愛被看見，誇他一句開心一整天。',
   sleepy: '永遠睡不飽，站著也能打瞌睡。' };
 function textSprite(text, bg, fg = '#fff7e8', scale = [4.4, 1.1]) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
@@ -2474,8 +2455,44 @@ function pathPoint(a, b, t) { // Manhattan commute: home -> corner -> work
 function updateNamed(dt, t) {
   namedClock += dt;
   for (const n of named) {
+    if (n.flyT > 0) { // 被車撞飛翻滾,落地爬起來
+      n.flyT -= dt;
+      n.x += (n.fvx || 0) * dt; n.z += (n.fvz || 0) * dt;
+      n.fvx *= Math.pow(0.12, dt); n.fvz *= Math.pow(0.12, dt);
+      const flyY = Math.sin(Math.max(0, Math.min(1, 1 - n.flyT)) * Math.PI) * 3.2;
+      n.group.position.set(n.x, flyY, n.z);
+      n.group.rotation.x = (1 - Math.max(n.flyT, 0)) * Math.PI * 2;
+      n.bubble.update(dt);
+      if (n.flyT <= 0) { n.group.rotation.x = 0; n.fleeT = 2.5;
+        n.fleeX = n.x - player.x; n.fleeZ = n.z - player.z;
+        const fl = Math.hypot(n.fleeX, n.fleeZ) || 1;
+        n.fleeX /= fl; n.fleeZ /= fl; }
+      continue;
+    }
     const cyc = (namedClock + n.phase) % 84; // 去上班24 工作24 回家24 在家12
     let p, moving = true;
+    // 警察市民建國:通緝2星以上追焗米,抓到罰罐蓋清通緝(GTA式後果)
+    if (n.name === '建國' && game.started && wantedStars(player.offenses) >= 2
+        && player.mode === 'player') {
+      const dx = player.x - n.x, dz = player.z - n.z, d = Math.hypot(dx, dz);
+      if (d < 4.2 && !player.vehicle) {
+        const fine = Math.min(economy.caps, 15);
+        addCaps(-fine); player.offenses = 0; player.wantedT = 0; updateHUD();
+        n.bubble.say(`站住！罰 ${fine} 罐蓋，下次開車小心！`, 3.6);
+        if (catBubble) catBubble.say('被抓到了…', 2.6);
+        p = { x: n.x, z: n.z }; moving = false;
+      } else {
+        const sp = Math.min(d * 1.6, player.vehicle ? 21 : 14.5) * dt;
+        p = d > 0.1 ? { x: n.x + dx / d * sp, z: n.z + dz / d * sp } : { x: n.x, z: n.z };
+        moving = true;
+        if (!n.bubble.talking && d < 60) n.bubble.say('焗米！站住！', 2.2);
+      }
+      n.x = p.x; n.z = p.z;
+      n.group.position.set(p.x, moving ? Math.abs(Math.sin(t * 10 + n.phase)) * 0.18 : 0, p.z);
+      n.group.rotation.y = Math.atan2(dx, dz);
+      n.bubble.update(dt);
+      continue;
+    }
     if (cyc < 24) p = pathPoint(n.homePos, n.jobPos, cyc / 24);
     else if (cyc < 48) { p = n.jobPos; moving = false; }
     else if (cyc < 72) p = pathPoint(n.jobPos, n.homePos, (cyc - 48) / 24);
@@ -2560,7 +2577,7 @@ function refreshQuestMarkers() {
 
 /* ---- quests: 3 shouted on the street, accept by tapping the citizen ---- */
 const QUEST_TYPES = [
-  { type: 'blast', target: 2, reward: 14, text: n => `${n}喊：「天上一直掉東西！幫我炸掉 2 個危機！」` },
+  { type: 'event', target: 2, reward: 14, text: n => `${n}喊：「城裡有活動！去參加 2 次城市事件！」` },
   { type: 'delivery', target: 2, reward: 16, text: n => `${n}喊：「貨車別被炸到，護送 2 台配送貨車送達！」` },
   { type: 'explore', target: 1, reward: 18, text: n => `${n}喊：「城邊霧門後面是什麼？去探索一次回來告訴我！」` },
 ];
@@ -2578,7 +2595,7 @@ function updateQuestHUD() {
   questsEl.innerHTML = '<b>📣 街上委託</b><br>' + quests.map(q => {
     const icon = q.state === 'available' ? '❗' : '🔄';
     const tail = q.state === 'available' ? '（點他接取）' : `（${q.progress}/${q.target}）`;
-    return `${icon} ${named[q.giver].name}：${q.type === 'blast' ? '炸危機' :
+    return `${icon} ${named[q.giver].name}：${q.type === 'event' ? '參加事件' :
       q.type === 'delivery' ? '護送貨車' : '探索霧門'} ${tail}`;
   }).join('<br>');
   refreshQuestMarkers();
@@ -2606,28 +2623,131 @@ function questProgress(type, amount = 1) {
   }
   updateQuestHUD();
 }
-function onCrisisKilled(c) {
-  economy.happiness = clamp(economy.happiness + 1, 0, 100);
-  addCaps(1);
-  questProgress('blast');
-  for (const n of named) // 炸掉危機救到附近市民 -> 感恩
-    if (Math.hypot(n.x - c.x, n.z - c.z) < 36) {
-      n.hearts = clamp(n.hearts + 1, 0, 5); n.grateful++; saveNamed(n);
-      toast(`💗 ${n.name}被你救了，感恩心心 +1`);
-      break;
-    }
-  updateEconHUD();
-}
-function hurtNamedInBlast(x, z, radius, landed = false) {
+function hurtNamedInBlast(x, z, radius) {
   for (const n of named) {
     const d = Math.hypot(n.x - x, n.z - z);
     if (d <= radius) {
       n.hearts = clamp(n.hearts - 1, 0, 5); n.grudge++; saveNamed(n);
       n.fleeT = 2.4;
       n.fleeX = d > 0.1 ? (n.x - x) / d : 1; n.fleeZ = d > 0.1 ? (n.z - z) / d : 0;
-      toast(`😡 ${n.name}${landed ? '被危機砸傷' : '被你炸傷'}，記仇了！心心 −1`);
+      toast(`😡 ${n.name}被你炸傷，記仇了！心心 −1`);
     }
   }
+}
+
+
+/* ---- 邀請型城市事件(2026-12-23 裁決:掉落移除,事件是邀請) ----
+   規則在 app/src/systems/events.ts;這裡只做世界內呈現:光柱+地面圈+
+   市民喊話+小地圖金點。到場完成給獎勵,不去過期散場、零懲罰。 */
+let cityEvent = null, eventT = 14, lastEventKind = null;
+const eventLog = []; // {kind, at, result: spawned|done|expired} QA/誠實紀錄
+function eventSpot(kind) {
+  if (kind === 'delivery-help') return { x: LANDMARKS.market.x + 10, z: LANDMARKS.market.z + 22 };
+  if (kind === 'festival') return { x: LANDMARKS.night.x, z: LANDMARKS.night.z };
+  if (kind === 'market-rush') return { x: LANDMARKS.market.x, z: LANDMARKS.market.z };
+  if (kind === 'shrine-birthday') {
+    const sp = propSpots.find(q => q.kind === 'shrine');
+    return sp ? { x: sp.x, z: sp.z } : { x: LANDMARKS.night.x + 18, z: LANDMARKS.night.z };
+  }
+  const n = named[Math.floor(rand() * named.length)]; // citizen-help
+  return { x: n.x, z: n.z, host: n };
+}
+function spawnCityEvent(forceKind) {
+  if (cityEvent) return cityEvent;
+  const kind = forceKind || pickEventKind(rand(), lastEventKind);
+  lastEventKind = kind;
+  const def = eventDef(kind);
+  const spot = eventSpot(kind);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.6, 1, 10, 1, true),
+    new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.32,
+      depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  beam.position.set(spot.x, 55, spot.z); beam.scale.y = 110;
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: def.color,
+    transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false,
+    depthTest: false }));
+  ring.renderOrder = 7; ring.rotation.x = -Math.PI / 2;
+  ring.position.set(spot.x, 0.55, spot.z); ring.scale.setScalar(11);
+  scene.add(beam, ring);
+  cityEvent = { kind, def, x: spot.x, z: spot.z, host: spot.host || null,
+    ttl: def.ttl, beam, ring, bornAt: game.elapsed };
+  eventLog.push({ kind, at: Math.round(game.elapsed), result: 'spawned' });
+  // 市民喊話邀請:主持市民或離事件最近的市民喊;太遠焗米自己聽見
+  let host = cityEvent.host, bestD = 1e9;
+  if (!host) for (const n of named) {
+    const d = Math.hypot(n.x - spot.x, n.z - spot.z);
+    if (d < bestD) { bestD = d; host = n; }
+  }
+  if (host && bestD < 220) { host.bubble.say(def.shout, 4); host.waveT = 2; cityEvent.host = host; }
+  else if (catBubble) catBubble.say(def.shout, 3.4);
+  return cityEvent;
+}
+function clearCityEvent() {
+  if (!cityEvent) return;
+  scene.remove(cityEvent.beam, cityEvent.ring);
+  cityEvent = null;
+}
+function completeCityEvent() {
+  const ev = cityEvent; if (!ev) return;
+  game.eventsDone++; game.score += 60;
+  addCaps(ev.def.caps);
+  economy.happiness = clamp(economy.happiness + ev.def.happiness, 0, 100);
+  if (ev.host) { ev.host.hearts = clamp(ev.host.hearts + 1, 0, 5);
+    ev.host.grateful++; saveNamed(ev.host); ev.host.bubble.say(ev.def.thanks, 3.6);
+    ev.host.waveT = 2.4; }
+  burst(ev.x, 5, ev.z, ev.def.color, 46, 16);
+  burst(ev.x, 8, ev.z, 0xfff4e2, 26, 12);
+  meowSound(0.7, true);
+  eventLog.push({ kind: ev.kind, at: Math.round(game.elapsed), result: 'done' });
+  clearCityEvent();
+  eventT = rr(24, 40);
+  questProgress('event');
+  updateHUD(); updateEconHUD();
+}
+function updateCityEvent(dt) {
+  if (!cityEvent) {
+    eventT -= dt;
+    if (eventT <= 0) spawnCityEvent();
+    return;
+  }
+  const ev = cityEvent;
+  ev.ttl -= dt;
+  const pulse = 1 + Math.sin(perfNow() * 4) * 0.1;
+  ev.ring.scale.setScalar(11 * pulse);
+  ev.beam.material.opacity = 0.26 + Math.sin(perfNow() * 3) * 0.1;
+  const px = player.vehicle ? player.vehicle.x : player.x;
+  const pz = player.vehicle ? player.vehicle.z : player.z;
+  const arriveR = player.vehicle ? 22 : 15;
+  if (player.mode === 'player' && Math.hypot(px - ev.x, pz - ev.z) < arriveR) {
+    completeCityEvent();
+    return;
+  }
+  if (ev.ttl <= 0) { // 不去沒懲罰,散場
+    eventLog.push({ kind: ev.kind, at: Math.round(game.elapsed), result: 'expired' });
+    if (ev.host) ev.host.bubble.say('活動散場啦，下次再來！', 2.6);
+    clearCityEvent();
+    eventT = rr(18, 32);
+  }
+}
+/* 通緝:撞/炸市民累積,市民躲你、警察市民追;躲一陣淡掉,不扣分不結算 */
+function addOffense(n = 1) {
+  player.offenses += n; player.wantedT = 0;
+  updateHUD();
+  const stars = wantedStars(player.offenses);
+  if (stars >= 2 && catBubble) catBubble.say('市民在追我了！快跑！', 2.6);
+}
+function hornSound() {
+  try {
+    _boomAC = _boomAC || new (window.AudioContext || window.webkitAudioContext)();
+    if (_boomAC.state === 'suspended') _boomAC.resume();
+    const t0 = _boomAC.currentTime;
+    for (const f of [392, 494]) {
+      const o = _boomAC.createOscillator(); o.type = 'square'; o.frequency.value = f;
+      const g = _boomAC.createGain();
+      g.gain.setValueAtTime(0.06, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.42);
+      o.connect(g).connect(_boomAC.destination); o.start(t0); o.stop(t0 + 0.45);
+    }
+  } catch {}
 }
 
 /* ---- delivery trucks: first 10 run market -> night/port ---- */
@@ -2765,11 +2885,9 @@ document.querySelectorAll('#exploreModal [data-choice]').forEach(btn => {
       economy.happiness = clamp(economy.happiness + 4, 0, 100);
       toast('✨ 深入大成功！罐蓋 +24 庫存 +12 幸福 +4');
     } else {
-      economy.happiness = clamp(economy.happiness - 5, 0, 100);
-      const gate = gates.find(g => g.name === exploreState.pending.gate) || gates[0];
-      const c = spawnCrisis(gate.x * 0.92, gate.z * 0.92);
-      c.di = 'port';
-      toast('😱 深入驚動了霧裡的東西，危機跟著你回來了！幸福 −5');
+      const stolen = Math.min(economy.caps, 6);
+      addCaps(-stolen);
+      toast(`😱 霧裡的貓偷走了 ${stolen} 罐蓋，跑得比你還快！`);
     }
     // secret clue: every 3rd exploration (or lucky) points at a landmark
     if (exploreState.seq % 3 === 0 || rand() < 0.25) {
@@ -2973,7 +3091,7 @@ function updateFP(dt) {
   fpOverlay.style.transform = `rotate(${fp.roll * 0.35}rad) scale(1.04)`;
 }
 
-/* ---- postcard start / 120s shift settle / reset ---- */
+/* ---- postcard start / 自願結算 / reset(自由漫遊,無懲罰計時) ---- */
 function startGame() {
   if (game.started && !game.settled) return;
   game.started = true;
@@ -2982,12 +3100,12 @@ function startGame() {
   document.getElementById('postcard').style.display = 'none';
   setMode('player'); // GTA third-person is the default main view
   player.camYaw = Math.PI; player.camPitch = 0.34;
-  game.spawnT = 2.2;
+  eventT = 5; // 第一場邀請事件很快來喊你
   toast('📣 ' + named[quests[0].giver].name + '在喊你 ❗');
   updateQuestHUD(); updateEconHUD(); updateHUD();
 }
 document.getElementById('startBtn').onclick = startGame;
-function settleShift(win) {
+function settleShift() { // 自願結算:想結算才結算,世界不逼你
   if (game.settled) return;
   game.settled = true; game.over = true; cancelCharge();
   try { localStorage.setItem('city3d_shifts', String(shiftsDone() + 1)); } catch {}
@@ -2995,30 +3113,35 @@ function settleShift(win) {
   document.getElementById('settleScore').textContent = game.score + ' 分';
   document.getElementById('settleVerdict').textContent = challengeVs === null ? ''
     : game.score > challengeVs
-      ? `🏆 你贏了戰書：${game.score} > ${challengeVs} 分！下戰書傳給下一個，別讓他躲。`
-      : `😿 戰書沒打贏：${game.score} ≤ ${challengeVs} 分。欠焗米一個罐頭，或再守一班討回來。`;
+      ? `🏆 你贏了戰書：${game.score} > ${challengeVs} 分！下戰書傳給下一個。`
+      : `😿 戰書分數還差一點：${game.score} ≤ ${challengeVs} 分。繼續逛，參加事件賺回來。`;
   document.getElementById('shareStatus').textContent = '';
   const e = economy;
-  document.getElementById('settleTitle').textContent = win
-    ? '🎉 班次守住了！貓城還站著' : '😿 班次結束，貓城被砸得有點慘';
+  document.getElementById('settleTitle').textContent = '📋 市長結算';
   document.getElementById('settleStats').innerHTML =
-    `分數 ${game.score} · 炸掉危機 ${game.killed} · 落地 ${game.landed}<br>` +
+    `逛了 ${Math.floor(game.elapsed / 60)} 分 ${Math.floor(game.elapsed % 60)} 秒 · 分數 ${game.score}<br>` +
+    `🎉 事件參加 ${game.eventsDone} · 📣 委託完成 ${game.questsDone}<br>` +
     `😊 幸福 ${Math.round(e.happiness)} · 📦 庫存 ${Math.round(e.stock)} · 🥫 罐蓋 ${e.caps}<br>` +
-    `🏭 生產 ${Math.round(e.produced)} · 🍜 消費 ${Math.round(e.consumed)}<br>` +
-    `🚚 配送送達 ${e.delivered} · 🚢 出口 ${e.exported} · 📣 委託完成 ${game.questsDone}<br>` +
-    `🏚️ 房子倒了 ${destruction.destroyed} 棟 · 炸傷 ${destruction.damaged} 棟（下一班重建）`;
+    `🚚 配送送達 ${e.delivered} · 🚢 出口 ${e.exported}<br>` +
+    `🏚️ 房子倒了 ${destruction.destroyed} 棟 · 炸傷 ${destruction.damaged} 棟`;
   const speaker = named[Math.floor(rand() * named.length)];
-  document.getElementById('settleQuote').textContent = win
-    ? `${speaker.name}說：「焗米老闆今天有在顧城，我心心都給你了。」`
-    : `${speaker.name}說：「下次危機掉下來，記得先看我們這邊啦……」`;
+  document.getElementById('settleQuote').textContent =
+    `${speaker.name}說：「焗米老闆今天有在城裡逛，我們都看見了。」`;
   document.getElementById('settle').style.display = 'flex';
 }
+document.getElementById('settleBtn').onclick = () => { if (game.started) settleShift(); };
+document.getElementById('settleContinue').onclick = () => {
+  game.settled = false; game.over = false;
+  document.getElementById('settle').style.display = 'none';
+  if (catBubble) catBubble.say('繼續逛！', 2);
+};
 function resetShift() {
-  Object.assign(game, { score: 0, hearts: 5, combo: 0, best: 0, killed: 0, landed: 0,
-    over: false, elapsed: 0, spawnT: 2.6, started: true, timeLeft: shiftDur(),
+  Object.assign(game, { score: 0, combo: 0, best: 0, eventsDone: 0,
+    over: false, elapsed: 0, started: true,
     settled: false, questsDone: 0, modalOpen: false });
+  player.offenses = 0; player.wantedT = 0;
   resetEconomy(economy); // caps persist (city_caps)
-  for (const c of [...crises]) removeCrisis(c);
+  clearCityEvent(); eventT = 6;
   rebuildCity();
   quests = [makeQuest(0, 0), makeQuest(1, 3), makeQuest(2, 8)];
   exploreState.secret = null; secretRing.visible = false;
@@ -3032,7 +3155,7 @@ function resetShift() {
   document.getElementById('settle').style.display = 'none';
   document.getElementById('over').style.display = 'none';
   document.getElementById('postcard').style.display = 'none';
-  toast('📣 新班次！' + named[quests[0].giver].name + '在喊你 ❗');
+  toast('📣 新的一天！' + named[quests[0].giver].name + '在喊你 ❗');
   updateHUD(); updateEconHUD(); updateQuestHUD();
 }
 document.getElementById('settleAgain').onclick = resetShift;
@@ -3044,9 +3167,9 @@ function challengeShare() {
   const url = 'https://jumi-games.pages.dev/city/city3d/?seed=' + citySeed +
     '&vs=' + game.score + '&dur=' + dur +
     '&utm_source=share&utm_medium=result&utm_campaign=city-city3d';
-  const text = '焗米戰書📣 我守貓城 ' + dur + ' 秒拿 ' + game.score + ' 分（炸掉 ' +
-    game.killed + ' 個危機、房子倒 ' + destruction.destroyed + ' 棟）。' +
-    '同一個城市、同一個 seed，換你守：打不贏我，輸了請焗米吃罐頭；贏了，傳給下一個！';
+  const text = '焗米戰書📣 我在貓城逛了 ' + Math.floor(game.elapsed) + ' 秒拿 ' + game.score +
+    ' 分（參加 ' + game.eventsDone + ' 場事件、房子倒 ' + destruction.destroyed + ' 棟）。' +
+    '同一個城市、同一個 seed，換你當市長：打不贏我，輸了請焗米吃罐頭；贏了，傳給下一個！';
   return { url, text, dur };
 }
 async function doShare(via) {
@@ -3072,13 +3195,13 @@ document.getElementById('copyBtn').onclick = () => doShare('copy');
 if (challengeVs !== null) {
   const b = document.getElementById('challengeBanner');
   b.style.display = 'block';
-  b.textContent = '📣 有人向你下戰書：同一個城市守 ' + shiftDur() + ' 秒，打贏 ' +
+  b.textContent = '📣 有人向你下戰書：同一個城市自由逛，打贏 ' +
     challengeVs + ' 分。輸了請焗米吃罐頭，贏了傳給下一個！';
-  document.getElementById('startBtn').textContent = '▶ 接戰書守城';
+  document.getElementById('startBtn').textContent = '▶ 接戰書進城';
 }
 document.getElementById('postcardText').textContent =
-  '守住 ' + shiftDur() + ' 秒班次：按住讓焗米壓低炸毛蓄力，放開他就衝刺撞過去爆炸——' +
-  '房子會倒、市民會記仇，撞牆也會爆。守完下戰書給下一個市長，輸的請罐頭。';
+  '整座貓城自由逛：市民會喊你去參加事件、貨車可以開、夜市可以拜土地公。' +
+  '想衝撞爆炸也可以——房子會倒、市民會記仇、警察會追。逛夠了再結算下戰書。';
 updateEconHUD(); updateQuestHUD();
 
 /* ================= GTA controls: third-person Jumi (default),
@@ -3086,7 +3209,9 @@ updateEconHUD(); updateQuestHUD();
 const player = { mode: 'player', x: cellX(21.5), z: cellZ(21.5) + 34,
   heading: 0, speed: 0, moving: false, running: false, vx: 0, vz: 0,
   camYaw: Math.PI, camPitch: 0.34, walkPhase: 0, vehicle: null, camDistCur: 13.5, camDragT: -10,
-  safeT: 0, stuckT: 0, autoRun: null, carrying: null };
+  safeT: 0, stuckT: 0, autoRun: null, carrying: null,
+  jumpY: 0, jumpVy: 0, rollT: 0, invulnT: 0, offenses: 0, wantedT: 0 };
+updateHUD();
 const joystick = { active: false, x: 0, y: 0, mag: 0, running: false, pointerId: null };
 const vehicle = { current: null, kind: null, speed: 0 }; // QA-facing summary
 
@@ -3306,6 +3431,7 @@ function scanInteract() {
   return best;
 }
 function enterVehicle(v) {
+  if ((v.damage || 0) >= 110) { toast('🔥 這台撞到不能開了，換一台吧'); return; }
   player.vehicle = v; vehicle.current = v;
   vehicle.kind = v.kind || 'truck'; vehicle.speed = 0;
   if (v.delivery) { v.driven = true; v.speed = 0; }
@@ -3365,6 +3491,20 @@ document.getElementById('meowBtn').onclick = () => {
     }
   }
 };
+function doJump() {
+  if (!game.started || game.modalOpen || player.vehicle || player.mode !== 'player') return;
+  if (player.jumpY > 0) return;
+  player.jumpVy = player.moving ? 10.5 : 8.6; // 跑跳=撲
+  if (player.moving) { player.vx += Math.sin(player.heading) * 4.5;
+    player.vz += Math.cos(player.heading) * 4.5; }
+  meowSound(0.35, true);
+}
+document.getElementById('jumpBtn').addEventListener('pointerdown', e => {
+  e.preventDefault(); doJump();
+});
+window.addEventListener('keydown', e => {
+  if (e.key === ' ' && !player.vehicle) { e.preventDefault(); doJump(); }
+});
 interactBtn.onclick = () => {
   const t = scanInteract() || interactTarget; // always fresh, never a stale label target
   if (!t) return;
@@ -3428,20 +3568,108 @@ function updatePlayer(dt, t) {
   const v = player.vehicle;
   const joyF = -joystick.y, joyS = joystick.x;
   if (v && game.started && !game.modalOpen) {
-    // driving: joystick Y = throttle, X = steering
+    // driving GTA 手感:油門曲線/煞車優先/倒車/高速轉向變鈍/車損
     const isTruck = !!v.delivery;
-    const accel = isTruck ? 26 : 34, maxSpeed = isTruck ? 34 : 40;
-    v.speed = clamp((v.speed || 0) + joyF * accel * dt, -12, maxSpeed);
-    if (Math.abs(joyF) < 0.08) v.speed *= Math.pow(0.25, dt); // coast to stop
-    const steer = joyS * clamp(Math.abs(v.speed) / 14, 0, 1) * (isTruck ? 1.15 : 1.9);
+    const accel = isTruck ? 24 : 32, maxSpeed = isTruck ? 36 : 42;
+    v.damage = v.damage || 0;
+    const dead = v.damage >= 110;
+    if (dead) { v.speed *= Math.pow(0.1, dt); }
+    else if (joyF < -0.12 && v.speed > 2) // 前進中拉後=煞車,不是直接倒車滑冰
+      v.speed = Math.max(0, v.speed - 46 * dt);
+    else if (joyF > 0.08) // 加速越接近極速越慢
+      v.speed = clamp(v.speed + joyF * accel * (1 - Math.max(v.speed, 0) / (maxSpeed * 1.25)) * dt, -12, maxSpeed);
+    else if (joyF < -0.12) // 停穩後才倒車
+      v.speed = clamp(v.speed + joyF * accel * 0.55 * dt, -12, maxSpeed);
+    else v.speed *= Math.pow(0.22, dt); // 放油門滑行停
+    if (keys.has(' ')) v.speed *= Math.pow(0.02, dt); // 空白=手煞車
+    const steerGain = (isTruck ? 1.25 : 2.0) / (1 + Math.abs(v.speed) / 26);
+    const steer = joyS * clamp(Math.abs(v.speed) / 10, 0, 1) * steerGain;
     v.heading = (v.heading || 0) - steer * dt * Math.sign(v.speed || 1);
-    if (moveSolid(v, Math.sin(v.heading) * v.speed * dt,
-                  Math.cos(v.heading) * v.speed * dt, isTruck ? 3.4 : 1.3))
-      v.speed *= 0.25; // 撞牆/樹:停下來,不穿模
+    v.lean = clamp(-joyS * Math.abs(v.speed) * 0.006, -0.22, 0.22); // 過彎側傾
+    const speedBefore = v.speed;
+    const blockedDrive = moveSolid(v, Math.sin(v.heading) * v.speed * dt,
+                  Math.cos(v.heading) * v.speed * dt, isTruck ? 3.4 : 1.3);
+    if (blockedDrive && Math.abs(speedBefore) > 3) {
+      // 撞牆/建築/道具:減速彈開+震動傾斜+火花灰塵+撞擊聲+車損,越快越大
+      const impact = Math.abs(speedBefore);
+      v.damage += impact * 1.6;
+      v.tilt = clamp(impact * 0.012, 0.06, 0.4) * (rand() < 0.5 ? -1 : 1);
+      shake = Math.min(0.95, 0.25 + impact / 42);
+      burst(v.x + Math.sin(v.heading) * 3, 1.6, v.z + Math.cos(v.heading) * 3,
+        0xffd23e, Math.round(impact * 1.4), 13);
+      burst(v.x, 1, v.z, 0x9a938a, Math.round(impact), 7);
+      boomSound(10 + impact * 0.5);
+      v.speed = -speedBefore * 0.22; // 彈開
+      if (v.damage >= 110 && !v.deadToast) { v.deadToast = true;
+        toast('🔥 車撞到不能開了！下車用腳跑吧'); }
+      else if (impact > 16 && catBubble) catBubble.say('砰！撞到了！', 2);
+    } else if (blockedDrive) v.speed *= 0.25;
+    v.tilt = (v.tilt || 0) * Math.pow(0.02, dt);
+    // 車損冒煙/起火
+    if (v.damage > 50) {
+      v.smokeT = (v.smokeT || 0) - dt;
+      if (v.smokeT <= 0) { v.smokeT = v.damage > 85 ? 0.08 : 0.22;
+        burst(v.x + Math.sin(v.heading) * 3.4, 2.4, v.z + Math.cos(v.heading) * 3.4,
+          v.damage > 85 ? 0xff7a2e : 0x555049, 5, 3.5); }
+      if (v.damage > 85) v.damage += dt * 2.2;
+    }
+    // 車撞車:兩車彈開損傷+喇叭+對方煞停
+    for (const a of trucks) {
+      if (a === v || a.x === undefined) continue;
+      const d = Math.hypot(a.x - v.x, a.z - v.z);
+      if (d < 6.2 && Math.abs(v.speed) > 3 && (a.hitCd || 0) <= 0) {
+        a.hitCd = 1.6; a.brakeT = 2.6; a.tilt = 0.24;
+        v.damage += Math.abs(v.speed) * 1.1;
+        shake = Math.min(0.9, 0.3 + Math.abs(v.speed) / 45);
+        burst((a.x + v.x) / 2, 1.8, (a.z + v.z) / 2, 0xffd23e, 26, 12);
+        hornSound(); boomSound(16);
+        v.speed = -v.speed * 0.3;
+        if (catBubble) catBubble.say('撞到貨車了！', 2.2);
+      }
+    }
+    // 開車撞市民:先閃避,閃不掉被撞飛翻滾+喊叫+通緝
+    if (Math.abs(v.speed) > 4) {
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      for (const a of citizens) {
+        if (a.x === undefined || a.flyT > 0) continue;
+        const dx = a.x - v.x, dz = a.z - v.z, d = Math.hypot(dx, dz);
+        if (d > 15) continue;
+        const ahead = dx * fx + dz * fz;
+        if (d < 2.6) { // 撞飛
+          a.flyT = 0.95; a.fvx = fx * Math.abs(v.speed) * 0.75 + dx * 2;
+          a.fvz = fz * Math.abs(v.speed) * 0.75 + dz * 2; a.fy = 0;
+          a.flee = 3;
+          v.speed *= 0.72; shake = Math.max(shake, 0.35);
+          hornSound();
+          addOffense(1);
+          if (catBubble) catBubble.say('撞到人了！！', 2.4);
+          for (const n of named) if (Math.hypot(n.x - v.x, n.z - v.z) < 34)
+            { n.bubble.say('撞人了！快報警！', 3); n.waveT = 2; break; }
+        } else if (ahead > 6 && d < 15) { // 閃避:有反應距離才跳得開,太近就撞上
+          const side = (dx * fz - dz * fx) > 0 ? 1 : -1;
+          a.dodgeX = fz * side * 7; a.dodgeZ = -fx * side * 7; a.dodgeT = 0.55;
+          a.flee = Math.max(a.flee, 0.8);
+        }
+      }
+      for (const n of named) {
+        if (n.flyT > 0) continue;
+        const dx = n.x - v.x, dz = n.z - v.z, d = Math.hypot(dx, dz);
+        if (d < 3 && Math.abs(v.speed) > 5) {
+          n.flyT = 1.0; n.fvx = fx * Math.abs(v.speed) * 0.7;
+          n.fvz = fz * Math.abs(v.speed) * 0.7;
+          n.hearts = clamp(n.hearts - 1, 0, 5); n.grudge += 2; saveNamed(n);
+          n.bubble.say('啊——！你撞我！', 3.4);
+          v.speed *= 0.7; shake = Math.max(shake, 0.4); hornSound();
+          addOffense(2);
+        } else if (d < 14 && d >= 3) { n.fleeT = Math.max(n.fleeT, 0.7);
+          n.fleeX = dx / Math.max(d, 0.1); n.fleeZ = dz / Math.max(d, 0.1); }
+      }
+    }
     vehicle.speed = v.speed;
     player.x = v.x; player.z = v.z; player.heading = v.heading;
     player.moving = Math.abs(v.speed) > 1; player.running = Math.abs(v.speed) > 26;
-    if (v.group) { v.group.position.set(v.x, 0, v.z); v.group.rotation.y = v.heading; }
+    if (v.group) { v.group.position.set(v.x, 0, v.z); v.group.rotation.y = v.heading;
+      v.group.rotation.z = (v.tilt || 0) + (v.lean || 0); }
     if (isTruck && v.cargo && game.started && !game.settled) {
       const dest = LANDMARKS[v.destKey];
       if (Math.hypot(v.x - dest.x, v.z - dest.z) < 24) {
@@ -3488,7 +3716,7 @@ function updatePlayer(dt, t) {
     player.moving = mag > 0.02; // 死區已在搖桿層處理,這裡不再疊一層
     player.running = joystick.running || keys.has('shift');
     if (dash.active) {
-      // 衝刺衝撞: gallop into the target; wall/crisis contact = impact blast
+      // 衝刺衝撞: gallop into the target; wall contact = impact blast
       dash.t += dt / dash.dur;
       const k = Math.min(dash.t, 1), ease = k * k * (0.55 + 0.45 * k); // accelerate in
       const wantX = lerp(dash.fromX, dash.toX, ease);
@@ -3499,9 +3727,8 @@ function updatePlayer(dt, t) {
       dash.phase += dt * 30; player.walkPhase = dash.phase;
       burst(player.x - Math.sin(dash.heading) * 1.8, 0.7,
             player.z - Math.cos(dash.heading) * 1.8, 0xf2994a, 2, 2.5); // orange trail behind
-      const crisisHit = crises.some(c => Math.hypot(c.x - player.x, c.z - player.z) < 7.5);
       const stuck = blocked && Math.hypot(wantX - player.x, wantZ - player.z) > 2.2 && k > 0.12;
-      if (k >= 1 || crisisHit || stuck) dashImpact();
+      if (k >= 1 || stuck) dashImpact();
     } else {
       // 類比速度曲線:輕推慢走2.4→中推6.4→推滿11,不再走/跑兩段跳變
       const m = clamp(mag, 0, 1);
@@ -3540,9 +3767,16 @@ function updatePlayer(dt, t) {
       player.running = player.speed > 8.2;
     }
     catGroup.visible = !fp.active;
+    if (player.invulnT > 0) player.invulnT -= dt;
+    if (player.jumpY > 0 || player.jumpVy > 0) { // 跳/撲/被撞飛的拋物線
+      player.jumpY += player.jumpVy * dt;
+      player.jumpVy -= 26 * dt;
+      if (player.jumpY <= 0) { player.jumpY = 0; player.jumpVy = 0;
+        burst(player.x, 0.4, player.z, 0xd8c8a8, 8, 4); }
+    }
     const bob = player.moving ? Math.abs(Math.sin(player.walkPhase)) * (0.04 + player.speed * 0.008)
                               : Math.sin(t * 1.8) * 0.015;
-    catGroup.position.set(player.x, bob, player.z);
+    catGroup.position.set(player.x, bob + player.jumpY, player.z);
     catGroup.rotation.y = player.heading;
     catGroup.rotation.x = player.moving && !dash.active && !charge.active
       ? clamp(player.speed * 0.016, 0, 0.17) : 0; // 跑起來身體前傾
@@ -3604,6 +3838,11 @@ function updatePlayer(dt, t) {
       catParts.tailMeshes.forEach(m => m.scale.set(1 + k * 1.4, 1, 1 + k * 1.4));
       catParts.spikes.forEach(sp => sp.scale.setScalar(Math.max(0.001, k * 0.8)));
     }
+    if (player.rollT > 0) { // 被撞翻滾一圈爬起來
+      player.rollT -= dt;
+      catGroup.rotation.x = (1 - Math.max(player.rollT, 0) / 0.85) * Math.PI * 2;
+      if (player.rollT <= 0) catGroup.rotation.x = 0;
+    }
     if (fp.active) { fp.pos.set(player.x, 0.99, player.z); }
   } else {
     catGroup.visible = !fp.active && !player.vehicle;
@@ -3620,14 +3859,17 @@ function updatePlayer(dt, t) {
   }
   if (game.started && player.mode === 'player' && !fp.active) {
     // 奔跑時鏡頭緩緩跟到貓背後(GTA式),玩家剛拖過就絕不搶
-    if (!player.vehicle && player.running && t - player.camDragT > 2.5 && !charge.active)
-      player.camYaw = angleLerp(player.camYaw, player.heading + Math.PI, 1 - Math.pow(0.55, dt));
-    const want = player.vehicle ? (player.vehicle.delivery ? 42 : 30)
+    // GTA 鏡頭:移動方向自動回正(轉彎預判),剛拖過不搶;速度越快退越遠
+    const camTargetYaw = player.vehicle ? (player.vehicle.heading || 0) + Math.PI
+      : player.heading + Math.PI;
+    if ((player.moving || (player.vehicle && Math.abs(player.vehicle.speed) > 4))
+        && t - player.camDragT > 1.6 && !charge.active)
+      player.camYaw = angleLerp(player.camYaw, camTargetYaw,
+        1 - Math.pow(player.vehicle ? 0.08 : 0.3, dt));
+    const vehSpeed = player.vehicle ? Math.abs(player.vehicle.speed || 0) : 0;
+    const want = player.vehicle ? (player.vehicle.delivery ? 34 : 26) + vehSpeed * 0.55
       : dash.active ? 26 : player.running ? 23 : player.moving ? 18.5 : 13.5;
-    const crisisAhead = crises.some(c => c.alt < 90 &&
-      Math.hypot(c.x - player.x, c.z - player.z) < 78);
-    const effPitch = clamp(player.camPitch + (player.moving ? 0.17 : 0.05)
-      - (crisisAhead ? 0.16 : 0), 0.05, 1.2);
+    const effPitch = clamp(player.camPitch + (player.moving ? 0.17 : 0.05), 0.05, 1.2);
     const cp = Math.cos(effPitch), sp = Math.sin(effPitch);
     const dirX = Math.sin(player.camYaw) * cp, dirY = sp, dirZ = Math.cos(player.camYaw) * cp;
     // 鏡頭防遮擋:射線撞建築/地標就拉到牆前,焗米永遠不被擋住
@@ -3781,7 +4023,7 @@ function animate() {
   // charging: press held still starts the charge (FP: longer, tap = walk-to;
   // citizen/gate taps are noCharge so they never conflict)
   if (press && !press.charging && !press.noCharge && game.started && !game.modalOpen
-      && (fp.active || player.mode === 'sky')
+      && fp.active
       && now - press.t0 > (fp.active ? 0.35 : 0.16)) {
     const p = fp.active ? fpSightPoint() : groundPoint(press.x, press.y);
     if (p) { press.charging = true; startCharge(p); }
@@ -3801,60 +4043,22 @@ function animate() {
     }
   }
 
-  // crisis spawning & falling (only after the postcard start; paused in modals)
-  if (game.started && !game.over && !game.modalOpen) {
+  // 自由漫遊:時間只累計不倒數;邀請事件輪替出現,不去沒懲罰
+  if (game.started && !game.modalOpen) {
     game.elapsed += dt;
-    game.timeLeft -= dt;
-    const tl = Math.max(0, Math.ceil(game.timeLeft));
-    document.getElementById('timer').textContent =
-      `${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}`;
-    if (game.timeLeft <= 0) settleShift(game.hearts > 0 && economy.happiness >= 45);
-    game.spawnT -= dt;
-    if (game.spawnT <= 0 && crises.length < 6) {
-      spawnCrisis();
-      game.spawnT = Math.max(2.4, 6.5 - game.elapsed / 40) * rr(0.75, 1.25);
+    if ((frames & 15) === 0) updateHUD();
+    updateCityEvent(dt);
+    if (player.offenses > 0) { // 通緝隨時間淡掉,躲一陣就沒事
+      player.wantedT += dt;
+      if (player.wantedT > 45) { player.wantedT = 0; player.offenses--;
+        updateHUD();
+        if (player.offenses === 0 && catBubble) catBubble.say('市民不追我了…', 2.4); }
     }
   }
-  for (const c of [...crises]) {
-    if (game.modalOpen || game.settled) { /* frozen while reading a card */ }
-    else {
-      // 冤死歸零: unseen crisis hovers instead of landing; ignoring it drains happiness
-      _v.set(c.x, c.alt, c.z).project(camera);
-      const seen = _v.z <= 1 && Math.abs(_v.x) < 0.96 && Math.abs(_v.y) < 0.94
-        && camera.position.distanceTo(_v.set(c.x, c.alt, c.z)) < 560;
-      c.seen = seen;
-      if (!seen && c.alt <= 17) {
-        c.alt = 17; c.hovering = true;
-        economy.happiness = clamp(economy.happiness - dt * 0.55, 0, 100);
-        if (!c.warned || now - c.warned > 6) { c.warned = now;
-          toast('👀 有危機在你看不到的地方懸著！幸福緩掉，快轉頭看箭頭！');
-          updateEconHUD(); }
-      } else { c.hovering = false; c.alt -= c.vy * dt; }
-    }
-    c.core.position.set(c.x, c.alt, c.z);
-    c.core.rotation.x += dt * c.spin; c.core.rotation.y += dt * c.spin * 0.7;
-    const pulse = 1 + Math.sin(t * 9) * 0.12;
-    c.core.scale.setScalar((c.big ? 1.7 : 1) * pulse);
-    c.glow.position.copy(c.core.position);
-    c.beam.scale.y = Math.max(c.alt, 1);
-    c.beam.position.y = c.alt / 2;
-    c.ring.scale.setScalar(9.5 * (1 + Math.sin(t * 6) * 0.1));
-    c.ring.material.opacity = 0.55 + Math.sin(t * 6) * 0.35;
-    // 影子隨高度落下長大變深;黃內圈收縮=落地倒數,眼睛不用離開世界
-    const fallK = clamp(1 - c.alt / 165, 0, 1);
-    c.shadowDisc.scale.setScalar(4 + fallK * 10);
-    c.shadowDisc.material.opacity = 0.18 + fallK * 0.5;
-    c.innerRing.scale.setScalar(Math.max(9.5 * (1 - fallK), 0.6));
-    c.innerRing.material.opacity = 0.35 + fallK * 0.6;
-    if (rand() < 0.85) burst(c.x + rr(-1.4, 1.4), c.alt + 3.4, c.z + rr(-1.4, 1.4),
-      c.type.color, 2, 2.2); // 拖尾:小顆粒連成線,天上看得到它在掉
-    if (c.alt <= 3.4) crisisLands(c);
-  }
-  // off-screen crisis arrow (nearest one)
+  // 事件方向箭頭(世界外只留這一支,指向邀請光柱)
   let arrowShown = false;
-  if (crises.length) {
-    const c = crises.reduce((a, b) => a.alt < b.alt ? a : b);
-    _v.set(c.x, Math.max(c.alt, 8), c.z).project(camera);
+  if (cityEvent && game.started) {
+    _v.set(cityEvent.x, 10, cityEvent.z).project(camera);
     const behind = _v.z > 1;
     if (behind || Math.abs(_v.x) > 0.92 || Math.abs(_v.y) > 0.88) {
       let nx = clamp(_v.x, -0.92, 0.92), ny = clamp(_v.y, -0.85, 0.85);
@@ -3876,9 +4080,9 @@ function animate() {
   if (carryCan.visible) carryCan.position.set(
     player.x + Math.sin(player.heading) * 1.15, 0.95,
     player.z + Math.cos(player.heading) * 1.15);
-  { const low = crises.reduce((m, c) => Math.min(m, c.alt), 999);
+  { const stars = wantedStars(player.offenses);
     document.getElementById('dangerGlow').style.opacity =
-      low < 42 ? String(clamp((42 - low) / 42, 0, 1) * (0.55 + Math.sin(t * 7) * 0.3)) : 0; }
+      stars ? String(0.18 + stars * 0.12 + Math.sin(t * 6) * 0.08) : 0; }
   miniT += dt;
   if (miniT > 0.12) { miniT = 0; drawMinimap(t); }
 
@@ -3917,14 +4121,15 @@ applyCamera();
 renderer.setAnimationLoop(animate);
 
 // QA / debug hook for headless verification
-window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
-  spawnCrisis, blastAt, jumpTo, applyDayNight,
+window.__city3d = { renderer, scene, camera, orbit, THREE, game,
+  spawnCityEvent, get cityEvent() { return cityEvent; }, eventLog,
+  blastAt, jumpTo, applyDayNight, doJump, addOffense, hornSound,
   start: startGame, economy, named, gates, fp, toggleFP,
   get quests() { return quests; },
   explore: exploreState, openExplore, openCitizenCard, boostDistrict, tickEconomy, addCaps,
   resetShift, settleShift, handleTap, tapTargetAt, challengeShare,
   challenge: () => ({ seed: citySeed, vs: challengeVs, dur: shiftDur(), ...challengeShare() }),
-  deliveryTrucks: trucks.filter(a => a.delivery),
+  deliveryTrucks: trucks.filter(a => a.delivery), trucks, citizens,
   player, vehicle, joystick, bikes, setMode, enterVehicle, exitVehicle,
   scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, camRayT, colliders,
   interactCitizen, interactProp, propSpots, findSafeSpot, toast, get catBubble() { return catBubble; },
@@ -3934,8 +4139,9 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
     trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,
     drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
-    fps: fpsNow, hour: curHour, night: nightF, score: game.score, hearts: game.hearts,
-    killed: game.killed, crisisCount: crises.length,
+    fps: fpsNow, hour: curHour, night: nightF, score: game.score,
+    eventsDone: game.eventsDone, eventActive: cityEvent ? cityEvent.kind : null,
+    wanted: wantedStars(player.offenses),
     destroyed: destruction.destroyed, damaged: destruction.damaged, gnmLoaded: gnmState.loaded,
     dashActive: dash.active, dashImpacts: dash.impacts, chargePower: charge.power,
     propsLoaded: propsState.loaded, propsFailed: propsState.failed,

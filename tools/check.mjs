@@ -312,5 +312,31 @@ console.log('overhaul gates: econ loop + unseen-held + env-art + live citizen ro
     'detonate must dash Jumi himself in player mode, not remote-blast');
   console.log('dash-blast gates: charge crouch/puff, gallop slam, claw marks, meow ok');
 }
+
+// sculta 道具閘門(2026-12-23 使用者:可以做到的不只這些吧)
+// 16 種道具 GLB 必須齊全且非空、live 膠水+propsState 在、
+// sculta 引擎(GPL)不准進 runtime(只當外部製作工具產資產)
+{
+  const c3 = fs.readFileSync(new URL('../city3d/index.html', import.meta.url), 'utf8');
+  for (const marker of ['loadProps', 'propsState', 'heroStalls', 'lantern-arch',
+    'can-tower', 'claw-machine', 'scooterRow'])
+    assert.ok(c3.includes(marker), 'sculta props glue missing: ' + marker);
+  const names = ['stall-red','stall-teal','stall-yellow','lantern-arch','can-tower',
+    'vending','scooter-red','scooter-teal','scooter-cream','bus-stop','bench-planter',
+    'streetlamp','shrine','claw-machine','crate-stack','mailbox-cone'];
+  let totalKB = 0;
+  for (const n of names) {
+    const p = new URL(`../city3d/props/${n}.glb`, import.meta.url);
+    assert.ok(fs.existsSync(p), 'prop glb missing: ' + n);
+    const sz = fs.statSync(p).size;
+    assert.ok(sz > 4000 && sz < 120000, `prop glb size out of range: ${n} ${sz}`);
+    totalKB += sz / 1024;
+    assert.ok(fs.existsSync(new URL(`../assets-src/props/${n}.sculta`, import.meta.url)),
+      'prop source missing: ' + n);
+  }
+  assert.ok(totalKB < 900, 'props total too heavy for phones: ' + totalKB.toFixed(0) + 'KB');
+  assert.ok(!/sculta-3d|sculta\.cc/.test(c3), 'sculta engine must not enter runtime');
+  console.log(`sculta props gates: 16 kinds, ${totalKB.toFixed(0)}KB total, glue+collision ok`);
+}
 console.log('check ALL PASS (M2+M3+M5+M6+M7+M8+M9+M10+M11+M12+SPACE+OVERHAUL systems, emoji retired, no secret, sim+text thresholds)');
 console.log('sim:', JSON.stringify(sim));

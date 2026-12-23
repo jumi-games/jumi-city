@@ -52,8 +52,9 @@ app/
       explore.js        地標發現半徑/獎勵/探索率
       player.js         移動整合/蓄力（輸入以 component 餵入，bot 可重播）
     ui/hud.js           HUD 格式化（純函數）+ DOM 更新分離
-    render/             （待建）城市生成/地標/市民 instanced 渲染；
-                        只讀 ECS 狀態畫圖，不改規則狀態
+    render/             只讀狀態畫圖，不改規則狀態
+      props.ts          sculta 道具渲染（2026-12-23 新建，見下）；
+                        城市生成/地標/市民 instanced 渲染待搬
   test/                 node:test 單元測試（systems + ecs + hud）
 ```
 
@@ -164,6 +165,14 @@ jobs:
   （`tools/check-live-sync.mjs`）泛化驗證兩者同步。測試鎖住各區格數
   快照（home 882/park 220/market 132/night 132/station 72/nest 64/
   vault 126/port 176/water 132）與 reserved 158 格，防空間再退化。
+- **sculta 道具渲染層已新建並真接線（2026-12-23）**：`src/render/props.ts`
+  是唯一實作（GLB part 依自發光/非自發光合併頂點色幾何 + InstancedMesh，
+  一種道具固定 2 draw calls）。16 種台灣街景道具（攤位/牌樓/罐頭塔/
+  販賣機/機車/公車亭/長椅花台/路燈/土地公廟/夾娃娃機/貨箱/郵筒三角錐）
+  由 `assets-src/props/gen_props.py` 用 sculta CLI（GPL-3.0，只當外部
+  製作工具，引擎不進 runtime）量產 GLB 到 `city3d/props/`；live 單檔
+  import 編譯產物 `city3d/props.js`，只留擺放座標+碰撞膠水。
+  `build:live`/`check:live-sync` 已含 props.ts。
 - 未有：舊版城市生成器（建築/樹/攤位資料）/地標造型/市民目的地/
   相機手勢/agent API/rng 段——依上表順序逐段搬，不宣稱已完成遷移。
   live 單檔仍約 3.5k 行。

@@ -293,6 +293,7 @@ import { createEconomy, resetEconomy, addCaps as addCapsPure, refreshDerived,
   from './economy.js'; // 經濟系統唯一實作在 app/src/systems/economy.ts,此為編譯產物
 import { N, P, HALF, cellX, cellZ, roadCoord, DIST, hash2, districtAt, reserved, CENTERS }
   from './world.js'; // 世界地圖資料唯一實作在 app/src/world/world.ts,此為編譯產物
+import { loadProps, createPropsState } from './props.js'; // sculta 道具渲染唯一實作在 app/src/render/props.ts,此為編譯產物
 
 // three r160 vendored locally (no CDN). Hand-rolled orbit/pan/pinch,
 // procedural window shader, everything instanced where it counts.
@@ -350,6 +351,8 @@ function warmLight(x, y, z, intensity, distance) {
   const l = new THREE.PointLight(0xffa04d, intensity, distance, 2);
   l.position.set(x, y, z); scene.add(l); warmLights.push(l); return l;
 }
+
+const propsState = createPropsState(); // sculta 道具載入狀態(膠水在碰撞段後)
 
 /* ================= shared helpers ================= */
 const std = (color, rough = 0.92, metal = 0) =>
@@ -487,6 +490,7 @@ buildingMat.onBeforeCompile = sh => {
 const buildings = [], roofs = [], roofProps = [], waterTowers = [], spires = [];
 const trunks = [], foliage = [], counters = [], awnings = [], containers = [], lanterns = [];
 const clothes = [], buoys = [];
+const heroStalls = []; // 燈籠街+市場廣場攤位改 sculta 道具(見下方 props 膠水),不畫盒子攤
 const LANTERN_COLORS = [0xff4d2e, 0xff7a2e, 0xffb02e, 0xff5a7a, 0xffd23e];
 const CONT_COLORS = [0xc93a2e, 0x2e7ac9, 0x2ea86a, 0xe08a2e, 0x7a4ac9, 0xc9c2b4];
 const TREE_COLORS = [0x2a7a54, 0x33855c, 0x256b4a, 0x3f9a5e, 0x7ab84a];
@@ -597,9 +601,9 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
 // lantern strings over every night-market street + the hero 燈籠街
 for (let j = 31; j <= 42; j++) for (let i = 14; i < 26; i += 2)
   lanternString(cellX(i) - 5, roadCoord(j), cellX(i + 1) + 5, roadCoord(j), 6.6);
-for (let i = 15; i <= 24; i++) { // hero street stalls facing the lanterns
-  addStall(cellX(i), cellZ(36) - 4.4, 0, pick([0xc93a2e, 0xe05a2e, 0xd98a2e]));
-  addStall(cellX(i), cellZ(36) + 4.4, Math.PI, pick([0xc93a2e, 0xe05a2e, 0xd98a2e]));
+for (let i = 15; i <= 24; i++) { // hero street stalls facing the lanterns (sculta 道具)
+  heroStalls.push({ x: cellX(i), z: cellZ(36) - 4.4, ry: 0 });
+  heroStalls.push({ x: cellX(i), z: cellZ(36) + 4.4, ry: Math.PI });
 }
 // avenue street trees
 for (let k = 0; k <= N; k += 8) for (let s = -HALF + 21; s < HALF - 10; s += 28) {
@@ -710,8 +714,7 @@ function drawClock(hourFloat) {
     z: z + 1.6, sx: .42, sy: .52, sz: .42, c: pick(LANTERN_COLORS) });
   // plaza stalls around the arch
   for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2;
-    addStall(x + Math.cos(a) * 20, z + Math.sin(a) * 17, -a + Math.PI / 2,
-      pick([0x2ec4a6, 0xe8e0c8, 0x57c98a])); }
+    heroStalls.push({ x: x + Math.cos(a) * 20, z: z + Math.sin(a) * 17, ry: -a + Math.PI / 2 }); }
 }
 /* --- 公園池塘 park pond + bridge + pavilion --- */
 {
@@ -954,6 +957,7 @@ function applyDayNight(hour) {
   const glow = 0.32 + nightF * 1.35;
   lampGlobeMesh.material.color.setRGB(glow, glow * 0.84, glow * 0.52);
   lanternMesh2.material.color.setScalar(0.42 + nightF * 1.15);
+  for (const m of propsState.glowMats) m.color.setScalar(0.45 + nightF * 1.1); // sculta 道具燈光跟晝夜
   waterMat.emissiveIntensity = 0.12 + nightF * 0.5;
   for (const l of warmLights) l.intensity = l.userData.base * (0.12 + nightF);
   const hh = Math.floor(hour), mm = Math.floor((hour % 1) * 60);
@@ -1345,6 +1349,140 @@ for (const c of colliders) { const k = gkey(c.x, c.z);
   if (!colGrid.has(k)) colGrid.set(k, []); colGrid.get(k).push(c); }
 for (const c of trunkColliders) { const k = gkey(c.x, c.z);
   if (!trunkGrid.has(k)) trunkGrid.set(k, []); trunkGrid.get(k).push(c); }
+
+/* ================= sculta 道具進城 (2026-12-23) =================
+   16 種硬表面道具(assets-src/props/gen_props.py 用 sculta CLI 量產,
+   GPL 引擎不進 runtime)以 InstancedMesh 擺進八區:夜市攤位/牌樓、
+   罐頭塔、販賣機、機車、公車亭、長椅花台、路燈、土地公廟、
+   夾娃娃機、貨箱、郵筒三角錐。渲染合併在 app/src/render/props.ts,
+   這裡只給擺放座標+碰撞(膠水)。獨立 rng,不擾動城市佈局 seed。 */
+{
+  let ps = 20261223;
+  const prand = () => { ps |= 0; ps = ps + 0x6D2B79F5 | 0;
+    let t = Math.imul(ps ^ ps >>> 15, 1 | ps);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const prr = (a, b) => a + prand() * (b - a);
+  const defs = new Map();
+  const place = (name, x, z, ry, scale, col) => {
+    if (!defs.has(name)) defs.set(name, []);
+    defs.get(name).push({ x, z, ry, scale });
+    if (col) { // AABB 近似(旋轉取包絡),進碰撞格
+      const c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry));
+      const entry = { x, z, hw: (c * col[0] + s * col[1]) * scale,
+        hd: (s * col[0] + c * col[1]) * scale, h: col[2] * scale };
+      colliders.push(entry);
+      const k = gkey(x, z);
+      if (!colGrid.has(k)) colGrid.set(k, []);
+      colGrid.get(k).push(entry);
+    }
+  };
+  const C2 = key => [cellX(CENTERS[key][0]), cellZ(CENTERS[key][1])];
+  // 夜市燈籠街+市場廣場:盒子攤換 sculta 攤位(紅/黃夜市、青/黃市場)
+  heroStalls.forEach((st, i) => {
+    const name = i < 20 ? (i % 2 ? 'stall-yellow' : 'stall-red')
+                        : (i % 2 ? 'stall-yellow' : 'stall-teal');
+    place(name, st.x, st.z, st.ry, 1.3, [1.5, 0.95, 2.6]);
+  });
+  // 牌樓:燈籠街兩端迎客+公園東口(碰撞只擋兩根柱,中間要能走過去)
+  const placeArch = (x, z, ry, scale) => {
+    place('lantern-arch', x, z, ry, scale, null);
+    for (const sgn of [-1, 1]) {
+      const px = x + Math.cos(ry) * sgn * 3.0 * scale;
+      const pz = z - Math.sin(ry) * sgn * 3.0 * scale;
+      const entry = { x: px, z: pz, hw: 0.75 * scale, hd: 0.75 * scale, h: 6.2 * scale };
+      colliders.push(entry);
+      const k = gkey(px, pz);
+      if (!colGrid.has(k)) colGrid.set(k, []);
+      colGrid.get(k).push(entry);
+    }
+  };
+  placeArch(cellX(14.5), cellZ(36), Math.PI / 2, 1.55); // 保留街邊界,柱子不進建築地塊
+  placeArch(cellX(24.5), cellZ(36), -Math.PI / 2, 1.55);
+  { const [x, z] = C2('park'); placeArch(x + 44, z, -Math.PI / 2, 1.4); }
+  // 罐頭塔:焗米窩廣場主塔+金庫/夜市小塔(餓的象徵,不是題材中心)
+  { const [x, z] = C2('nest'); place('can-tower', x + 18, z + 15, 0.4, 2.3, [1.9, 1.9, 3.3]); }
+  { const [x, z] = C2('vault'); place('can-tower', x - 24, z + 20, -0.3, 1.7, [1.9, 1.9, 3.3]); }
+  { const [x, z] = C2('night'); place('can-tower', x + 52, z - 30, 0.9, 1.5, [1.9, 1.9, 3.3]); }
+  // 土地公廟:公園/住宅/港邊/市場各一座,市民路過拜一下
+  { const [x, z] = C2('park'); place('shrine', x - 38, z + 30, Math.PI / 4, 1.6, [1.3, 1.1, 3.2]); }
+  { const [x, z] = C2('home'); place('shrine', x + 30, z + 26, -Math.PI / 3, 1.5, [1.3, 1.1, 3.2]); }
+  place('shrine', cellX(38), cellZ(14), -Math.PI / 2, 1.5, [1.3, 1.1, 3.2]);
+  { const [x, z] = C2('market'); place('shrine', x - 34, z - 28, Math.PI / 5, 1.5, [1.3, 1.1, 3.2]); }
+  // 夾娃娃機:夜市騎樓一排+市場/車站
+  for (let k = 0; k < 4; k++)
+    place('claw-machine', cellX(16) + k * 7.5, cellZ(34) - 5.2, 0, 1.3, [0.6, 0.5, 2.2]);
+  { const [x, z] = C2('market'); place('claw-machine', x + 26, z + 12, -Math.PI / 2, 1.3, [0.6, 0.5, 2.2]);
+    place('claw-machine', x + 26, z + 15.5, -Math.PI / 2, 1.3, [0.6, 0.5, 2.2]); }
+  { const [x, z] = C2('station'); place('claw-machine', x - 30, z + 14, 0, 1.3, [0.6, 0.5, 2.2]);
+    place('claw-machine', x - 26.5, z + 14, 0, 1.3, [0.6, 0.5, 2.2]); }
+  // 機車排:車站前/晾衣巷/夜市口/市場邊(台灣街景本體)
+  const scooterNames = ['scooter-red', 'scooter-teal', 'scooter-cream'];
+  const scooterRow = (x, z, ry, n) => {
+    for (let k = 0; k < n; k++) {
+      const dx = Math.cos(ry) * k * 2.1, dz = -Math.sin(ry) * k * 2.1;
+      place(scooterNames[k % 3], x + dx, z + dz, ry + prr(-0.06, 0.06), 1.25, [0.45, 0.95, 1.7]);
+    }
+  };
+  { const [x, z] = C2('station'); scooterRow(x - 18, z + 17, 0, 8); }
+  { const [x, z] = C2('home'); scooterRow(x - 16, z + 14, 0, 6); }
+  scooterRow(cellX(13.6), cellZ(36) + 9, Math.PI / 2, 6);
+  { const [x, z] = C2('market'); scooterRow(x + 24, z - 16, Math.PI / 2, 6); }
+  // 公車亭:大道交叉口
+  for (const [ki, kj] of [[8, 16], [16, 8], [24, 16], [8, 32], [32, 24], [16, 40], [32, 8], [24, 32]])
+    place('bus-stop', roadCoord(ki) + 4.2, roadCoord(kj) + 4.2,
+      (ki + kj) % 16 === 0 ? Math.PI : 0, 1.3, [2.4, 0.8, 3.2]);
+  // 長椅花台:池塘環+焗米窩廣場+車站前
+  { const [x, z] = C2('park');
+    for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + 0.4;
+      place('bench-planter', x + Math.cos(a) * 40, z + Math.sin(a) * 31,
+        -a - Math.PI / 2, 1.3, [1.9, 0.55, 1.1]); } }
+  { const [x, z] = C2('nest');
+    for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + 0.9;
+      if (Math.sin(a) > 0.85) continue; // 南口留空給出生進場
+      place('bench-planter', x + Math.cos(a) * 21, z + Math.sin(a) * 21,
+        -a - Math.PI / 2, 1.3, [1.9, 0.55, 1.1]); } }
+  { const [x, z] = C2('station');
+    for (let k = 0; k < 4; k++)
+      place('bench-planter', x - 15 + k * 10, z + 21, Math.PI, 1.3, [1.9, 0.55, 1.1]); }
+  // 販賣機:大道轉角散布(夜裡亮著的街角)
+  for (let k = 0; k < 24; k++) {
+    const ki = 4 + Math.floor(prand() * 5) * 8, kj = 4 + Math.floor(prand() * 5) * 8;
+    if (ki >= 40) continue;
+    place('vending', roadCoord(ki) + 4.4, roadCoord(kj) - 4.4,
+      Math.floor(prand() * 4) * Math.PI / 2, 1.3, [0.65, 0.45, 2.2]);
+  }
+  // 路燈:大道兩側與既有燈錯開
+  for (let k = 0; k <= N; k += 8) {
+    for (let s = -HALF + 56; s < HALF - 20; s += 84) {
+      place('streetlamp', s, roadCoord(k) - 3.4, 0, 1.35, null);
+      if (k < 40) place('streetlamp', roadCoord(k) - 3.4, s + 28, Math.PI / 2, 1.35, null);
+    }
+  }
+  // 貨箱堆:港邊碼頭+市場廣場+夜市巷口
+  for (const j of [8, 21, 34]) for (let k = 0; k < 3; k++)
+    place('crate-stack', cellX(39) - 6 - k * 4.5, cellZ(j) + prr(-9, 9),
+      prr(0, 3.14), 1.45, [1.1, 1.0, 2.1]);
+  { const [x, z] = C2('market');
+    for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + 0.3;
+      place('crate-stack', x + Math.cos(a) * 27, z + Math.sin(a) * 23,
+        prr(0, 3.14), 1.35, [1.1, 1.0, 2.1]); } }
+  for (let k = 0; k < 6; k++)
+    place('crate-stack', cellX(15 + k * 2), cellZ(38) + 5.4, prr(0, 3.14), 1.25, [1.1, 1.0, 2.1]);
+  // 郵筒+三角錐:車站/金庫/住宅轉角
+  { const [x, z] = C2('station'); place('mailbox-cone', x + 24, z + 15, 0, 1.3, [0.5, 0.45, 1.6]);
+    place('mailbox-cone', x - 34, z + 15, 0.4, 1.3, [0.5, 0.45, 1.6]); }
+  { const [x, z] = C2('vault'); place('mailbox-cone', x + 22, z + 18, -0.5, 1.3, [0.5, 0.45, 1.6]);
+    place('mailbox-cone', x - 22, z - 18, 2.6, 1.3, [0.5, 0.45, 1.6]); }
+  for (let k = 0; k < 8; k++) {
+    const ki = 4 + Math.floor(prand() * 4) * 8, kj = 4 + Math.floor(prand() * 4) * 8;
+    place('mailbox-cone', roadCoord(ki) - 4.4, roadCoord(kj) + 4.4,
+      prr(0, 3.14), 1.25, [0.5, 0.45, 1.6]);
+  }
+  loadProps(scene, [...defs.entries()].map(([name, placements]) =>
+    ({ url: `./props/${name}.glb`, placements })), propsState);
+}
+
 function nearColliders(x, z, grid) {
   const out = [], gx = Math.floor(x / GRID), gz = Math.floor(z / GRID);
   for (let i = gx - 1; i <= gx + 1; i++) for (let j = gz - 1; j <= gz + 1; j++) {
@@ -3448,7 +3586,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
   deliveryTrucks: trucks.filter(a => a.delivery),
   player, vehicle, joystick, bikes, setMode, enterVehicle, exitVehicle,
   scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, camRayT, colliders,
-  buildings, buildingMesh, damageBuildings, destruction, rebuildCity, gnmState,
+  buildings, buildingMesh, damageBuildings, destruction, rebuildCity, gnmState, propsState,
   dash, charge, startCharge, detonate, clawMarks, meowSound, joySet, JOY_DEAD,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
     trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
@@ -3457,7 +3595,9 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
     fps: fpsNow, hour: curHour, night: nightF, score: game.score, hearts: game.hearts,
     killed: game.killed, crisisCount: crises.length,
     destroyed: destruction.destroyed, damaged: destruction.damaged, gnmLoaded: gnmState.loaded,
-    dashActive: dash.active, dashImpacts: dash.impacts, chargePower: charge.power }) };
+    dashActive: dash.active, dashImpacts: dash.impacts, chargePower: charge.power,
+    propsLoaded: propsState.loaded, propsFailed: propsState.failed,
+    propsInstances: propsState.instances }) };
 </script>
 </body>
 </html>

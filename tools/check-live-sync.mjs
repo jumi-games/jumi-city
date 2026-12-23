@@ -15,6 +15,7 @@ const tsc = path.join(root, 'app', 'node_modules', '.bin', 'tsc');
 const PAIRS = [
   ['app/src/systems/economy.ts', 'city3d/economy.js'],
   ['app/src/world/world.ts', 'city3d/world.js'],
+  ['app/src/render/props.ts', 'city3d/props.js'],
 ];
 
 let failed = false;

@@ -1,0 +1,10 @@
+# streetlamp — 焗米貓城道具,公尺 Z-up 正面 -Y,gen_props.py 產生
+p1 = cyl(0.22,0.5, segs=14, at=(0,0,0.25)) | mat("base", color=(0.2,0.3,0.32), roughness=0.6, metallic=0.4)
+p2 = cyl(0.07,4.6, segs=12, at=(0,0,2.55)) | mat("pole", color=(0.2,0.3,0.32), roughness=0.5, metallic=0.5)
+p3 = cyl(0.045,1.15, segs=10, at=(-0.52,0,4.82), rot=(0, -78, 0)) | mat("arm", color=(0.2,0.3,0.32), roughness=0.5, metallic=0.5)
+p4 = cone(r0=0.3, r1=0.08, h=0.28, segs=16, at=(-1.05,0,5.02)) | mat("shade", color=(0.16,0.42,0.4), roughness=0.5)
+p5 = sphere(0.17, segs=12) | scale(1,1,1.0) | move(-1.05,0,4.82) | mat("globe", color=(1.0,0.88,0.6), roughness=0.3, emissive=(0.75,0.58,0.28))
+p6 = cyl(0.045,1.15, segs=10, at=(0.52,0,4.82), rot=(0, 78, 0)) | mat("arm", color=(0.2,0.3,0.32), roughness=0.5, metallic=0.5)
+p7 = cone(r0=0.3, r1=0.08, h=0.28, segs=16, at=(1.05,0,5.02)) | mat("shade", color=(0.16,0.42,0.4), roughness=0.5)
+p8 = sphere(0.17, segs=12) | scale(1,1,1.0) | move(1.05,0,4.82) | mat("globe", color=(1.0,0.88,0.6), roughness=0.3, emissive=(0.75,0.58,0.28))
+p9 = sphere(0.1, segs=12) | scale(1,1,1.0) | move(0,0,5.0) | mat("finial", color=(0.92,0.68,0.2), roughness=0.4, metallic=0.5)

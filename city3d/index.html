@@ -34,10 +34,10 @@
   #score .big{font-size:21px;color:#ffd98a;}
   #hint{left:50%;transform:translateX(-50%);bottom:10px;font-size:12px;font-weight:700;
     text-align:center;white-space:nowrap;max-width:96vw;overflow:hidden;text-overflow:ellipsis;}
-  #toast{bottom:188px;left:50%;transform:translateX(-50%);font-size:15px;font-weight:900;
+  #toast{bottom:calc(272px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);font-size:15px;font-weight:900;
     color:#ffe1d6;background:rgba(120,20,10,.72);border:1px solid rgba(255,180,150,.55);
     border-radius:999px;padding:6px 14px;opacity:0;transition:opacity .25s;white-space:nowrap;}
-  #charge{left:50%;transform:translateX(-50%);bottom:52px;width:min(62vw,300px);opacity:0;transition:opacity .12s;}
+  #charge{left:50%;transform:translateX(-50%);bottom:calc(196px + env(safe-area-inset-bottom,0px));width:min(56vw,280px);opacity:0;transition:opacity .12s;}
   #charge .lab{text-align:center;font-size:12px;font-weight:900;margin-bottom:4px;}
   #chargeBar{height:12px;border-radius:999px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.4);overflow:hidden;}
   #chargeFill{height:100%;width:0%;background:linear-gradient(90deg,#57e6a9,#ffd23e,#ff5a3c);border-radius:999px;}
@@ -76,7 +76,7 @@
     background:#ff9f2e;color:#2a1503;cursor:pointer;}
   /* ---- economy / quests / modals / postcard / first-person cat eyes ---- */
   #econ{left:10px;top:178px;font-size:12px;line-height:1.55;font-weight:800;min-width:118px;}
-  #joy{position:fixed;z-index:7;left:18px;bottom:52px;width:118px;height:118px;border-radius:50%;
+  #joy{position:fixed;z-index:7;left:18px;bottom:calc(52px + env(safe-area-inset-bottom,0px));width:118px;height:118px;border-radius:50%;
     background:rgba(10,14,34,.42);border:2px solid rgba(255,255,255,.35);touch-action:none;
     pointer-events:auto;backdrop-filter:blur(3px);}
   #joyKnob{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;
@@ -87,8 +87,11 @@
     border:2px solid rgba(255,255,255,.5);color:#ffe9c4;font-weight:900;touch-action:none;
     background:rgba(90,45,5,.78);backdrop-filter:blur(3px);}
   .roundBtn:active{transform:scale(.94);}
-  #blastBtn{bottom:104px;width:80px;height:80px;font-size:15px;background:rgba(150,35,15,.82);}
-  #interactBtn{bottom:196px;width:68px;height:68px;font-size:12px;display:none;}
+  #blastBtn{bottom:calc(100px + env(safe-area-inset-bottom,0px));width:88px;height:88px;font-size:15px;background:rgba(150,35,15,.82);}
+  #blastBtn.charging{transform:scale(1.12);background:rgba(220,60,20,.92);}
+  #interactBtn{bottom:calc(200px + env(safe-area-inset-bottom,0px));width:72px;height:72px;font-size:12px;display:none;}
+  #joy::after{content:"";position:absolute;inset:-20px;border-radius:50%;} /* 拇指落點容錯 */
+  #joyKnob.dead{opacity:.45;}
   #skyBtn{position:fixed;z-index:7;right:10px;top:172px;pointer-events:auto;font-size:12px;font-weight:900;
     padding:7px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.45);
     background:rgba(10,14,34,.68);color:#ffe9c4;cursor:pointer;}
@@ -179,14 +182,14 @@
   @media (max-width:480px){
     #econ{font-size:11px;min-width:104px;padding:6px 9px;}
     #quests{font-size:10.5px;max-width:50vw;padding:6px 9px;}
-    #joy{width:108px;height:108px;left:14px;bottom:46px;}
+    #joy{width:112px;height:112px;left:14px;bottom:calc(46px + env(safe-area-inset-bottom,0px));}
     #hint{display:none;}
     #fpBtn{font-size:12px;padding:7px 10px;}
     .paw{width:92px;height:104px;bottom:-38px;}
   }
   @media (max-width:480px){
     #title h1{font-size:17px;} #title p{font-size:11px;}
-    #toast{bottom:178px;font-size:13px;}
+    #toast{bottom:calc(262px + env(safe-area-inset-bottom,0px));font-size:13px;}
     #score{font-size:11.5px;} #score .big{font-size:17px;}
     #hint{font-size:11px;bottom:8px;}
   }
@@ -271,7 +274,7 @@
   <button class="ghostBtn" id="copyBtn">複製戰書連結</button>
 </div></div>
 <div class="hud" id="toast"></div>
-<div class="hud" id="charge"><div class="lab">🐱 焗米壓低炸毛蓄力中…放開就衝撞爆炸！</div>
+<div class="hud" id="charge"><div class="lab">🐱 蓄力中…放開衝撞！</div>
   <div id="chargeBar"><div id="chargeFill"></div></div></div>
 <div class="hud pill" id="hint">🕹️ 走/跑 · 👆 拖鏡頭 · 🐾 互動 · 🐾💥 按住衝撞炸</div>
 <div class="hud" id="mini"><canvas id="miniCv" width="104" height="104"></canvas></div>
@@ -336,7 +339,7 @@ const hemi = new THREE.HemisphereLight(0x8fb4ff, 0x3a2a1a, 0.9);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff2d8, 2.4);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(window.innerWidth < 560 ? 1024 : 2048, window.innerWidth < 560 ? 1024 : 2048); // 手機1024夠銳,省一半陰影填充
 sun.shadow.bias = -0.0006; sun.shadow.normalBias = 1.2;
 scene.add(sun, sun.target);
 // a few warm point lights at hero spots (physical units: candela, decay 2)
@@ -1305,12 +1308,25 @@ el.addEventListener('pointermove', e => {
   }
   if (press) {
     press.moved = Math.max(press.moved, Math.hypot(e.clientX - press.x, e.clientY - press.y));
-    if (press.moved > (press.charging ? 34 : 11)) { press = null; cancelCharge(); }
+    // 跟隨模式拖曳=轉鏡頭,門檻壓到4px且跨門檻時補回累積位移,不吃掉前段拖曳(舊版11px死區=延遲感)
+    const dragThresh = press.charging ? 34 : (game.started && player.mode === 'player' && !fp.active ? 4 : 11);
+    if (press.moved > dragThresh) {
+      const ax = e.clientX - press.x, ay = e.clientY - press.y; // accumulated, not just this event
+      press = null; cancelCharge();
+      if (fp.active) { fp.yaw -= ax * 0.0052; fp.pitch = clamp(fp.pitch - ay * 0.0042, -0.85, 0.95); fp.walkTarget = null; return; }
+      if (game.started && player.mode === 'player') {
+        player.camYaw -= ax * 0.0075; player.camPitch = clamp(player.camPitch + ay * 0.005, 0.08, 1.15);
+        player.camDragT = perfNow(); return;
+      }
+      if (prev.btn === 2 || prev.btn === 1 || e.shiftKey) panBy(ax, ay);
+      else { orbit.az -= ax * 0.005; orbit.pol = clamp(orbit.pol - ay * 0.004, 0.18, 1.42); }
+      return;
+    }
     else if (press.charging) {
       if (!fp.active) { const p = groundPoint(e.clientX, e.clientY); if (p) charge.point = p; }
       return;
     }
-    else return; // still deciding: don't orbit yet, might become a charge
+    else return; // still deciding: don't orbit yet, might become a charge/tap
   }
   if (fp.active) { // drag = look around through Jumi's eyes
     fp.yaw -= dx * 0.0052;
@@ -1319,8 +1335,9 @@ el.addEventListener('pointermove', e => {
     return;
   }
   if (game.started && player.mode === 'player') { // drag = orbit follow camera
-    player.camYaw -= dx * 0.0055;
-    player.camPitch = clamp(player.camPitch + dy * 0.004, 0.08, 1.15);
+    player.camYaw -= dx * 0.0075; // 160px拖曳≈69°,轉180°一根拇指滑得完
+    player.camPitch = clamp(player.camPitch + dy * 0.005, 0.08, 1.15);
+    player.camDragT = perfNow();
     return;
   }
   if (prev.btn === 2 || prev.btn === 1 || e.shiftKey) panBy(dx, dy);
@@ -1392,9 +1409,14 @@ function hitsSolid(x, z, r) {
 }
 // axis-separated move: slide along walls instead of sticking / tunnelling
 function moveSolid(obj, dx, dz, r) {
+  // 子步:每步<=0.45u,衝刺(94u/s)/低幀率也不穿薄牆;軸分離=貼牆滑行不黏牆
   let blocked = false;
-  if (dx && !hitsSolid(obj.x + dx, obj.z, r)) obj.x += dx; else if (dx) blocked = true;
-  if (dz && !hitsSolid(obj.x, obj.z + dz, r)) obj.z += dz; else if (dz) blocked = true;
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.45));
+  const sx = dx / steps, sz = dz / steps;
+  for (let i = 0; i < steps; i++) {
+    if (sx && !hitsSolid(obj.x + sx, obj.z, r)) obj.x += sx; else if (sx) blocked = true;
+    if (sz && !hitsSolid(obj.x, obj.z + sz, r)) obj.z += sz; else if (sz) blocked = true;
+  }
   obj.x = clamp(obj.x, -HALF + 4, HALF - 30);
   obj.z = clamp(obj.z, -HALF + 4, HALF - 4);
   return blocked;
@@ -1865,7 +1887,7 @@ function startDash(point, power) {
   toast(power > 0.75 ? '🐱💨 焗米全速衝撞！喵嗷——！' : '🐱💨 焗米衝了！喵！');
 }
 function dashImpact() {
-  dash.active = false; dash.recoilT = 0.42; dash.coolT = 0.45; dash.impacts++;
+  dash.active = false; player.vx = 0; player.vz = 0; dash.recoilT = 0.42; dash.coolT = 0.45; dash.impacts++;
   const ix = player.x + Math.sin(dash.heading) * 2.2;
   const iz = player.z + Math.cos(dash.heading) * 2.2;
   blastAt(ix, iz, dash.radius);
@@ -2739,8 +2761,8 @@ updateEconHUD(); updateQuestHUD();
 /* ================= GTA controls: third-person Jumi (default),
    joystick walk/run, drag camera, interact, drive truck/bike ======= */
 const player = { mode: 'player', x: cellX(21.5), z: cellZ(21.5) + 34,
-  heading: 0, speed: 0, moving: false, running: false,
-  camYaw: Math.PI, camPitch: 0.34, walkPhase: 0, vehicle: null, camDistCur: 9.5 };
+  heading: 0, speed: 0, moving: false, running: false, vx: 0, vz: 0,
+  camYaw: Math.PI, camPitch: 0.34, walkPhase: 0, vehicle: null, camDistCur: 9.5, camDragT: -10 };
 const joystick = { active: false, x: 0, y: 0, mag: 0, running: false, pointerId: null };
 const vehicle = { current: null, kind: null, speed: 0 }; // QA-facing summary
 
@@ -2881,23 +2903,28 @@ makeBike(centerXZ('station').x + 16, centerXZ('station').z + 16, 2.4, 0x4ac9e0);
 
 /* joystick (left thumb): walk, push to rim = run */
 const joyEl = document.getElementById('joy'), joyKnob = document.getElementById('joyKnob');
+const JOY_DEAD = 0.14; // 死區:拇指微偏不走路;死區外重新縮放,類比量感完整保留
 function joySet(cx, cy) {
   const r = joyEl.getBoundingClientRect();
   let dx = (cx - (r.left + r.width / 2)) / (r.width / 2);
   let dy = (cy - (r.top + r.height / 2)) / (r.height / 2);
-  const mag = Math.hypot(dx, dy);
-  if (mag > 1) { dx /= mag; dy /= mag; }
-  joystick.x = dx; joystick.y = dy;
-  joystick.mag = Math.min(mag, 1);
-  joystick.running = joystick.mag > 0.86;
+  const raw = Math.hypot(dx, dy);
+  if (raw > 1) { dx /= raw; dy /= raw; }
+  const mag = raw <= JOY_DEAD ? 0 : Math.min((raw - JOY_DEAD) / (1 - JOY_DEAD), 1);
+  const k = raw > 0 ? mag / Math.min(raw, 1) : 0; // direction kept, magnitude rescaled
+  joystick.x = dx * k; joystick.y = dy * k;
+  joystick.mag = mag;
+  joystick.running = mag > 0.78;
   joyKnob.style.transform =
-    `translate(calc(-50% + ${dx * 34}px), calc(-50% + ${dy * 34}px))`;
+    `translate(calc(-50% + ${dx * 38}px), calc(-50% + ${dy * 38}px))`;
+  joyKnob.classList.toggle('dead', mag === 0);
   joyKnob.textContent = joystick.running ? '💨' : '🐾';
 }
 function joyReset() {
   joystick.active = false; joystick.x = joystick.y = joystick.mag = 0;
   joystick.running = false; joystick.pointerId = null;
   joyKnob.style.transform = 'translate(-50%,-50%)'; joyKnob.textContent = '🐾';
+  joyKnob.classList.remove('dead');
 }
 joyEl.addEventListener('pointerdown', e => {
   e.preventDefault(); try { joyEl.setPointerCapture(e.pointerId); } catch {}
@@ -2982,11 +3009,16 @@ function facingBlastPoint() {
 }
 blastBtn.addEventListener('pointerdown', e => {
   e.preventDefault(); try { blastBtn.setPointerCapture(e.pointerId); } catch {}
-  if (game.started && !game.modalOpen && !game.settled && !dash.active && dash.coolT <= 0)
-    startCharge(facingBlastPoint());
+  if (game.started && !game.modalOpen && !game.settled && !dash.active && dash.coolT <= 0) {
+    startCharge(facingBlastPoint()); blastBtn.classList.add('charging');
+  }
 });
-for (const ev of ['pointerup', 'pointercancel'])
-  blastBtn.addEventListener(ev, () => { if (charge.active) detonate(); });
+blastBtn.addEventListener('pointerup', () => {
+  blastBtn.classList.remove('charging'); if (charge.active) detonate();
+});
+blastBtn.addEventListener('pointercancel', () => { // 系統打斷(來電/手勢)不該誤爆
+  blastBtn.classList.remove('charging'); cancelCharge();
+});
 
 function setMode(mode) {
   player.mode = mode;
@@ -3057,7 +3089,7 @@ function updatePlayer(dt, t) {
     if (keys.has('a') || keys.has('arrowleft')) { mx -= rightX; mz -= rightZ; }
     if (keys.has('d') || keys.has('arrowright')) { mx += rightX; mz += rightZ; }
     const mag = Math.hypot(mx, mz);
-    player.moving = mag > 0.12;
+    player.moving = mag > 0.02; // 死區已在搖桿層處理,這裡不再疊一層
     player.running = joystick.running || keys.has('shift');
     if (dash.active) {
       // 衝刺衝撞: gallop into the target; wall/crisis contact = impact blast
@@ -3074,28 +3106,48 @@ function updatePlayer(dt, t) {
       const crisisHit = crises.some(c => Math.hypot(c.x - player.x, c.z - player.z) < 7.5);
       const stuck = blocked && Math.hypot(wantX - player.x, wantZ - player.z) > 2.2 && k > 0.12;
       if (k >= 1 || crisisHit || stuck) dashImpact();
-    } else if (player.moving) {
-      mx /= Math.max(mag, 1); mz /= Math.max(mag, 1);
-      let speed = (player.running ? 10.5 : 5.5) * clamp(mag, 0.35, 1);
-      if (charge.active) speed *= 1 - charge.power * 0.78; // crouch-walk while charging
-      player.speed = speed;
-      moveSolid(player, mx * speed * dt, mz * speed * dt, 0.55);
-      if (!charge.active)
-        player.heading = angleLerp(player.heading, Math.atan2(mx, mz), 1 - Math.pow(0.0001, dt));
-      player.walkPhase += dt * speed * 1.9; // 步頻跟速度綁:腳不滑步
-    } else player.speed = 0;
+    } else {
+      // 類比速度曲線:輕推慢走2.4→中推6.4→推滿11,不再走/跑兩段跳變
+      const m = clamp(mag, 0, 1);
+      let target = m < 0.7 ? lerp(2.4, 6.4, m / 0.7) : lerp(6.4, 11, (m - 0.7) / 0.3);
+      if (keys.has('shift')) target = 11;
+      if (!player.moving) target = 0;
+      if (charge.active) target *= 1 - charge.power * 0.78; // crouch-walk while charging
+      const dirx = mag > 0.001 ? mx / mag : 0, dirz = mag > 0.001 ? mz / mag : 0;
+      // 加速度/煞車:0.3秒內到速、放開滑停一小段,有重量不瞬移不黏
+      const accel = target > Math.hypot(player.vx, player.vz) ? 30 : 38;
+      const dvx = dirx * target - player.vx, dvz = dirz * target - player.vz;
+      const dv = Math.hypot(dvx, dvz), maxDv = accel * dt;
+      if (dv > 0.001) { const k = Math.min(1, maxDv / dv); player.vx += dvx * k; player.vz += dvz * k; }
+      player.speed = Math.hypot(player.vx, player.vz);
+      if (player.speed > 0.02) {
+        const px = player.x, pz = player.z;
+        moveSolid(player, player.vx * dt, player.vz * dt, 0.55);
+        // 撞牆時吃掉朝牆的速度分量,滑牆不抖、不累積衝牆速度
+        if (Math.abs(player.x - px) < Math.abs(player.vx * dt) * 0.4) player.vx *= 0.25;
+        if (Math.abs(player.z - pz) < Math.abs(player.vz * dt) * 0.4) player.vz *= 0.25;
+        if (!charge.active && player.speed > 0.6)
+          player.heading = angleLerp(player.heading, Math.atan2(player.vx, player.vz),
+            1 - Math.pow(0.000001, dt)); // 轉身快但看得見弧線
+        player.walkPhase += dt * player.speed * 2.55; // 步頻對齊腳掌弧長,減少滑步
+      }
+      player.moving = player.speed > 0.35;
+      player.running = player.speed > 8.2;
+    }
     catGroup.visible = !fp.active;
-    const bob = player.moving ? Math.abs(Math.sin(player.walkPhase)) * 0.07
+    const bob = player.moving ? Math.abs(Math.sin(player.walkPhase)) * (0.04 + player.speed * 0.008)
                               : Math.sin(t * 1.8) * 0.015;
     catGroup.position.set(player.x, bob, player.z);
     catGroup.rotation.y = player.heading;
-    catGroup.rotation.x = 0;
+    catGroup.rotation.x = player.moving && !dash.active && !charge.active
+      ? clamp(player.speed * 0.016, 0, 0.17) : 0; // 跑起來身體前傾
     catGroup.scale.setScalar(0.42);
     catParts.legs.forEach((leg, i) => {
       const phase = dash.active ? (i < 2 ? 0 : Math.PI) // gallop: front pair / back pair
         : (i === 0 || i === 3) ? 0 : Math.PI; // diagonal gait
       leg.rotation.x = player.moving
-        ? Math.sin(player.walkPhase + phase) * (dash.active ? 1.05 : player.running ? 0.75 : 0.5) : 0;
+        ? Math.sin(player.walkPhase + phase) *
+          (dash.active ? 1.05 : clamp(0.32 + player.speed * 0.055, 0.4, 0.92)) : 0;
     });
     catParts.head.rotation.z = 0.17 + Math.sin(t * 1.3) * 0.05
       + (player.moving ? Math.sin(player.walkPhase) * 0.04 : 0);
@@ -3162,12 +3214,15 @@ function updatePlayer(dt, t) {
     catRing.scale.setScalar(1.25 * (1 + Math.sin(t * 4) * 0.08));
   }
   if (game.started && player.mode === 'player' && !fp.active) {
+    // 奔跑時鏡頭緩緩跟到貓背後(GTA式),玩家剛拖過就絕不搶
+    if (!player.vehicle && player.running && t - player.camDragT > 2.5 && !charge.active)
+      player.camYaw = angleLerp(player.camYaw, player.heading + Math.PI, 1 - Math.pow(0.55, dt));
     const want = player.vehicle ? (player.vehicle.delivery ? 36 : 25) : 9.5;
     const cp = Math.cos(player.camPitch), sp = Math.sin(player.camPitch);
     const dirX = Math.sin(player.camYaw) * cp, dirY = sp, dirZ = Math.cos(player.camYaw) * cp;
     // 鏡頭防遮擋:射線撞建築/地標就拉到牆前,焗米永遠不被擋住
     const tHit = camRayT(player.x, 1.1, player.z, dirX * want, dirY * want, dirZ * want);
-    const clear = Math.max(4, want * tHit - 1.2);
+    const clear = Math.max(2.4, want * tHit - 1.2); // 巷子/撞牆時鏡頭可貼近,不進牆裡
     const target = Math.min(want, clear);
     // 拉近要快(防穿牆),推遠要慢(防抖)
     if (target < player.camDistCur - 1.5) player.camDistCur = target;
@@ -3211,7 +3266,7 @@ const _v = new THREE.Vector3();
 function animate() {
   const now = perfNow();
   const rawDt = now - prevT;
-  const dt = Math.min(rawDt, 0.05);
+  const dt = Math.min(rawDt, 1 / 15); // 15fps以下才慢動作;碰撞有子步不怕大步
   prevT = now;
   const t = now;
 
@@ -3249,16 +3304,18 @@ function animate() {
   }
   // shadow frustum follows the view target so the huge city keeps shadows
   if (sun.userData.dir) {
-    const R = clamp(orbit.dist * 0.62, 110, 300);
+    // 跟隨模式只罩貓周邊(舊版用天空 orbit.dist=415 算出 R=257,整城進陰影圖每幀重畫)
+    const R = (game.started && player.mode === 'player' && !fp.active)
+      ? (player.vehicle ? 85 : 58) : clamp(orbit.dist * 0.62, 110, 300);
     const sc = sun.shadow.camera;
     if (Math.abs(sc.right - R) > 4) {
-      sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 10; sc.far = 1100;
+      sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 10; sc.far = R > 100 ? 1100 : 420;
       sc.updateProjectionMatrix();
     }
     const focus = fp.active ? fp.pos
       : (game.started && player.mode === 'player')
         ? _v.set(player.x, 0, player.z) : orbit.target;
-    sun.position.copy(focus).addScaledVector(sun.userData.dir, 520);
+    sun.position.copy(focus).addScaledVector(sun.userData.dir, R > 100 ? 520 : 190);
     sun.target.position.copy(focus);
   }
 
@@ -3408,13 +3465,18 @@ function animate() {
         `drawCalls=${info.calls} triangles=${info.triangles}`); }
     frames = 0; fpsT = 0;
   }
-  adaptT += dt;
-  if (adaptT > 4 && fpsNow > 0) {
+  adaptT += rawDt; // 用真實幀時判定(舊版 fpsNow 四捨五入成0 時永遠不降級)
+  if (adaptT > 2.5 && logged) {
     adaptT = 0;
-    if (fpsNow < 26 && adaptStep === 0) { adaptStep = 1; pixelCap = 1.15; onResize(); }
-    else if (fpsNow < 22 && adaptStep === 1) { adaptStep = 2; pixelCap = 1; onResize(); }
-    else if (fpsNow < 18 && adaptStep === 2) {
-      adaptStep = 3; renderer.shadowMap.enabled = false;
+    const fpsReal = fpsNow; // 0 也算數:慢到爆更要降
+    if (fpsReal < 30 && adaptStep === 0) { adaptStep = 1; pixelCap = 1.15; onResize(); }
+    else if (fpsReal < 24 && adaptStep === 1) { adaptStep = 2; pixelCap = 1; onResize(); }
+    else if (fpsReal < 20 && adaptStep === 2) {
+      adaptStep = 3;
+      sun.shadow.mapSize.set(512, 512);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    } else if (fpsReal < 15 && adaptStep === 3) {
+      adaptStep = 4; renderer.shadowMap.enabled = false;
       scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
     }
   }
@@ -3428,14 +3490,14 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
   spawnCrisis, blastAt, jumpTo, applyDayNight,
   start: startGame, economy, named, gates, fp, toggleFP,
   get quests() { return quests; },
-  explore: exploreState, openExplore, openCitizenCard, boostDistrict,
+  explore: exploreState, openExplore, openCitizenCard, boostDistrict, tickEconomy, addCaps,
   resetShift, settleShift, handleTap, tapTargetAt, challengeShare,
   challenge: () => ({ seed: citySeed, vs: challengeVs, dur: shiftDur(), ...challengeShare() }),
   deliveryTrucks: trucks.filter(a => a.delivery),
   player, vehicle, joystick, bikes, setMode, enterVehicle, exitVehicle,
   scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, camRayT, colliders,
   buildings, buildingMesh, damageBuildings, destruction, rebuildCity, gnmState,
-  dash, charge, startCharge, detonate, clawMarks, meowSound,
+  dash, charge, startCharge, detonate, clawMarks, meowSound, joySet, JOY_DEAD,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
     trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,

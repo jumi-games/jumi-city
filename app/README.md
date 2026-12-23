@@ -43,6 +43,8 @@ app/
   src/
     main.js             組裝層：renderer/scene/輸入/主迴圈；不放遊戲規則
     ecs/world.js        ECS 核心 + component 工廠；不 import three、不碰 DOM
+    world/
+      world.ts          世界地圖資料層（2026-12-23 自 live 完整搬入，見下）
     systems/            純規則：可 import 進 node 測，不碰 DOM、不建 mesh
       economy.ts        經濟系統（2026-12-23 自 live 完整搬入，見下）
       citizens.js       作息相位/需求/行為決策
@@ -55,7 +57,7 @@ app/
   test/                 node:test 單元測試（systems + ecs + hud）
 ```
 
-邊界檢查方式：`systems/` 與 `ecs/` 出現 `document`、`THREE.`、`window` 即退回；
+邊界檢查方式：`systems/`、`ecs/`、`shared/`、`world/` 出現 `document`、`THREE.`、`window` 即退回；
 render 層寫入 component 即退回。CI 加 grep 閘門（見下）。
 
 ## 如何把 city3d/index.html 逐段搬入（順序）
@@ -63,13 +65,16 @@ render 層寫入 component 即退回。CI 加 grep 閘門（見下）。
 原則：**一次搬一段、每段搬完 build+實機對照、舊版保持可玩**，不做大爆炸重寫。
 
 1. **常數與種子亂數**（舊檔 rng 段、N/P/HALF、DIST 街區表）
-   → `src/world/constants.js`、`src/world/rng.js`（待建）；加種子一致性測試。
+   → N/P/HALF/DIST 已搬入 `src/world/world.ts`（2026-12-23，見現況）；
+   rng 段仍在 live 單檔，待搬 `src/world/rng.ts` 並加種子一致性測試。
 2. **純規則段**（經濟/委託/評級/相位行為等不碰 mesh 的邏輯）
    → 對應 `src/systems/*.js`，公式與 `tools/city-core.mjs` 逐條對帳後，
    tools 改 import app 的 systems，消滅第二份公式。
 3. **城市生成**（grid/districtAt/reserved/建築/樹/攤位/燈籠的資料生成）
-   → `src/world/generate.js` 只產資料（陣列），instanced 建 mesh 進
-   `src/render/city.js`。生成結果用種子快照測試鎖住，避免空間再退化。
+   → grid/districtAt/reserved/CENTERS 已搬入 `src/world/world.ts`
+   （2026-12-23，各區格數快照測試鎖住防空間退化）；建築/樹/攤位/燈籠的
+   資料生成待搬 `src/world/generate.ts` 只產資料（陣列），instanced 建
+   mesh 進 `src/render/city.js`。
 4. **地標**（金庫圓頂/鐘塔/拱門/池塘等 parts 組裝）
    → `src/render/landmarks.js`，地標清單同時註冊 ECS landmark entity。
 5. **市民渲染與移動**（instanced 小人、目的地、疏散）
@@ -149,5 +154,16 @@ jobs:
   `city3d/economy.js`（`npm run build:live` 生成，勿手改），單檔內只剩
   DOM/存檔轉接層。`npm run check` 含 `check:live-sync` 閘門：產物與
   TS 不同步即紅。先前骨架的假金庫壓力系統已刪除。
-- 未有：舊版城市生成器/地標造型/市民目的地/相機手勢/agent API
-  ——依上表順序逐段搬，不宣稱已完成遷移。live 單檔仍約 3.4k 行。
+- **世界地圖資料層已完整搬入並真接線（2026-12-23）**：
+  `src/world/world.ts` 是唯一實作（N=44/P=14/HALF、cellX/cellZ/
+  roadCoord、DIST 八區表、hash2、districtAt 含 'water'、reserved、
+  CENTERS，數值與判定與搬移前 live 逐字相同；零 import、禁 DOM/three
+  由 eslint 邊界擋）。live `city3d/index.html` import 本檔編譯產物
+  `city3d/world.js`，單檔內嵌定義已刪除。`npm run build:live` 同時編譯
+  economy.ts 與 world.ts 到 `city3d/`；`check:live-sync`
+  （`tools/check-live-sync.mjs`）泛化驗證兩者同步。測試鎖住各區格數
+  快照（home 882/park 220/market 132/night 132/station 72/nest 64/
+  vault 126/port 176/water 132）與 reserved 158 格，防空間再退化。
+- 未有：舊版城市生成器（建築/樹/攤位資料）/地標造型/市民目的地/
+  相機手勢/agent API/rng 段——依上表順序逐段搬，不宣稱已完成遷移。
+  live 單檔仍約 3.5k 行。

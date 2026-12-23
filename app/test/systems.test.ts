@@ -20,6 +20,20 @@ import { tickCrisis, minWorkersToContain, crisisLevel } from '../src/systems/cri
 import { scanDiscoveries, explorationRatio } from '../src/systems/explore.js';
 import { stepMovement, stepCharge, blastMultiplier, PLAYER } from '../src/systems/player.js';
 import { formatHud } from '../src/ui/hud.js';
+import {
+  N,
+  P,
+  HALF,
+  cellX,
+  cellZ,
+  roadCoord,
+  DIST,
+  hash2,
+  districtAt,
+  reserved,
+  CENTERS,
+  type LandDistrictKey,
+} from '../src/world/world.js';
 
 void test('ecs query/add/remove', () => {
   const w = createWorld();
@@ -300,4 +314,132 @@ void test('challenge: seed/vs/dur parse, first shift 60s, share url carries all'
   assert.match(verdict(900, 850), /贏了戰書/);
   assert.match(verdict(850, 850), /沒打贏/);
   assert.equal(verdict(900, null), '');
+});
+
+void test('world: grid constants and coordinate boundaries (live parity)', () => {
+  assert.equal(N, 44);
+  assert.equal(P, 14);
+  assert.equal(HALF, 308);
+  assert.equal(cellX(0), -301);
+  assert.equal(cellX(N - 1), 301);
+  assert.equal(cellX(21.5), 0);
+  assert.equal(cellZ(0), -301);
+  assert.equal(cellZ(N - 1), 301);
+  assert.equal(cellZ(21.5), 0);
+  assert.equal(roadCoord(0), -308);
+  assert.equal(roadCoord(N), 308);
+  assert.equal(roadCoord(22), 0);
+  // 相鄰格距恆為 pitch、道路線在格中心之間
+  assert.equal(cellX(1) - cellX(0), P);
+  assert.equal(roadCoord(1) - cellX(0), P / 2);
+});
+
+void test('world: districtAt key cells for every district incl. water', () => {
+  assert.equal(districtAt(43, 0), 'water');
+  assert.equal(districtAt(41, 21), 'water');
+  assert.equal(districtAt(40, 21), 'port');
+  assert.equal(districtAt(37, 0), 'port');
+  assert.equal(districtAt(32, 6), 'vault');
+  assert.equal(districtAt(28, 13), 'vault');
+  assert.equal(districtAt(22, 4), 'station');
+  assert.equal(districtAt(18, 7), 'station');
+  assert.equal(districtAt(21, 21), 'nest');
+  assert.equal(districtAt(18, 18), 'nest');
+  assert.equal(districtAt(19, 36), 'night');
+  assert.equal(districtAt(14, 31), 'night');
+  assert.equal(districtAt(6, 36), 'park');
+  assert.equal(districtAt(0, 43), 'park');
+  assert.equal(districtAt(5, 23), 'market');
+  assert.equal(districtAt(0, 18), 'market');
+  assert.equal(districtAt(8, 7), 'home');
+  assert.equal(districtAt(0, 0), 'home');
+  // hash2 確定性 + 值域（pocket park 判定靠它，漂移會改地圖）
+  assert.equal(hash2(0, 0), 0.0620559249073267);
+  assert.equal(hash2(43, 43), 0.0236838620621711);
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      const h = hash2(i, j);
+      assert.ok(h >= 0 && h < 1, `hash2(${String(i)},${String(j)})=${String(h)}`);
+    }
+  }
+});
+
+void test('world: per-district cell counts snapshot (anti space-degradation)', () => {
+  // 2026-12-23 自 live 內嵌定義實算；改地圖必須有意識更新此快照。
+  const counts: Record<string, number> = {};
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      const d = districtAt(i, j);
+      counts[d] = (counts[d] ?? 0) + 1;
+    }
+  }
+  assert.deepEqual(counts, {
+    home: 882,
+    park: 220,
+    market: 132,
+    night: 132,
+    station: 72,
+    nest: 64,
+    vault: 126,
+    port: 176,
+    water: 132,
+  });
+  assert.equal(
+    Object.values(counts).reduce((a, b) => a + b, 0),
+    N * N,
+  );
+});
+
+void test('world: reserved snapshot and key landmark clearings', () => {
+  let total = 0;
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      if (reserved(i, j)) total++;
+    }
+  }
+  assert.equal(total, 158); // 2026-12-23 自 live 實算
+  assert.equal(reserved(21, 21), true); // nest plaza
+  assert.equal(reserved(32, 6), true); // vault dome
+  assert.equal(reserved(22, 4), true); // station hall + tower
+  assert.equal(reserved(20, 2), true); // rail strip
+  assert.equal(reserved(5, 23), true); // market arch plaza
+  assert.equal(reserved(19, 36), true); // lantern street
+  assert.equal(reserved(6, 36), true); // park pond
+  assert.equal(reserved(40, 21), true); // pier + cranes
+  assert.equal(reserved(8, 7), false); // home center builds normally
+  assert.equal(reserved(38, 21), false); // port builds normally
+  assert.equal(reserved(43, 21), false); // water not reserved
+});
+
+void test('world: DIST table and CENTERS land in their own district', () => {
+  assert.deepEqual(Object.keys(DIST), [
+    'home',
+    'vault',
+    'market',
+    'night',
+    'port',
+    'station',
+    'park',
+    'nest',
+  ]);
+  assert.equal(DIST.home.name, '住宅區');
+  assert.equal(DIST.vault.chip, '#ffd23e');
+  assert.equal(DIST.nest.sub, '貓耳屋');
+  assert.deepEqual(DIST.park.pal, []);
+  assert.deepEqual(CENTERS, {
+    home: [8, 7],
+    vault: [32, 6],
+    station: [22, 4],
+    nest: [21.5, 21.5],
+    market: [5.5, 23],
+    night: [19.5, 36],
+    park: [6, 36],
+    port: [38.5, 21],
+  });
+  for (const [key, [ci, cj]] of Object.entries(CENTERS) as [
+    LandDistrictKey,
+    readonly [number, number],
+  ][]) {
+    assert.equal(districtAt(Math.floor(ci), Math.floor(cj)), key, `CENTERS.${key} 不在自己區內`);
+  }
 });

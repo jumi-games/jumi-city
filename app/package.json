@@ -31,8 +31,8 @@
     "test": "tsc -p tsconfig.test.json && node --test .test-dist/test/systems.test.js",
     "build": "tsc --noEmit && vite build",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build && npm run check:live-sync",
-    "build:live": "tsc src/systems/economy.ts --ignoreConfig --strict --target es2022 --module esnext --moduleResolution bundler --outDir ../city3d --declaration false --sourceMap false",
-    "check:live-sync": "node ../tools/check-economy-sync.mjs"
+    "build:live": "tsc src/systems/economy.ts --ignoreConfig --strict --target es2022 --module esnext --moduleResolution bundler --outDir ../city3d --declaration false --sourceMap false && tsc src/world/world.ts --ignoreConfig --strict --target es2022 --module esnext --moduleResolution bundler --outDir ../city3d --declaration false --sourceMap false",
+    "check:live-sync": "node ../tools/check-live-sync.mjs"
   },
   "type": "module",
   "version": "0.1.0"

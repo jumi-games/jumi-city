@@ -35,8 +35,8 @@ export default tseslint.config(
     ...tseslint.configs.disableTypeChecked,
   },
   {
-    // Anti-pattern boundary: pure systems/ecs/shared must not touch DOM/Three.
-    files: ['src/systems/**/*.ts', 'src/ecs/**/*.ts', 'src/shared/**/*.ts'],
+    // Anti-pattern boundary: pure systems/ecs/shared/world must not touch DOM/Three.
+    files: ['src/systems/**/*.ts', 'src/ecs/**/*.ts', 'src/shared/**/*.ts', 'src/world/**/*.ts'],
     rules: {
       'no-restricted-globals': ['error', 'document', 'window', 'localStorage'],
       'no-restricted-imports': [

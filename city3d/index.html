@@ -34,7 +34,7 @@
   #score .big{font-size:21px;color:#ffd98a;}
   #hint{left:50%;transform:translateX(-50%);bottom:10px;font-size:12px;font-weight:700;
     text-align:center;white-space:nowrap;max-width:96vw;overflow:hidden;text-overflow:ellipsis;}
-  #toast{bottom:calc(272px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);font-size:15px;font-weight:900;
+  #toast{display:none;bottom:calc(272px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);font-size:15px;font-weight:900;
     color:#ffe1d6;background:rgba(120,20,10,.72);border:1px solid rgba(255,180,150,.55);
     border-radius:999px;padding:6px 14px;opacity:0;transition:opacity .25s;white-space:nowrap;}
   #charge{left:50%;transform:translateX(-50%);bottom:calc(196px + env(safe-area-inset-bottom,0px));width:min(56vw,280px);opacity:0;transition:opacity .12s;}
@@ -55,7 +55,7 @@
     box-shadow:inset 0 0 90px 34px rgba(255,40,20,.55);}
   body.started:not(.hud-open) #title,body.started:not(.hud-open) #chips,
   body.started:not(.hud-open) #econ,body.started:not(.hud-open) #quests,
-  body.started:not(.hud-open) #fpBtn,body.started:not(.hud-open) #skyBtn{display:none !important;}
+  body.started:not(.hud-open) #fpBtn{display:none !important;}
   body.hud-open #title{top:64px;} body.hud-open #chips{top:140px;}
   body.hud-open #econ{top:178px;} body.hud-open #quests{top:266px;}
   body.hud-open #fpBtn{top:178px;} body.hud-open #skyBtn{top:222px;}
@@ -90,6 +90,8 @@
   #blastBtn{bottom:calc(100px + env(safe-area-inset-bottom,0px));width:88px;height:88px;font-size:15px;background:rgba(150,35,15,.82);}
   #blastBtn.charging{transform:scale(1.12);background:rgba(220,60,20,.92);}
   #interactBtn{bottom:calc(200px + env(safe-area-inset-bottom,0px));width:72px;height:72px;font-size:12px;display:none;}
+  #meowBtn{bottom:calc(100px + env(safe-area-inset-bottom,0px));right:112px;width:64px;height:64px;font-size:13px;background:rgba(46,90,60,.82);}
+  body:not(.started) #meowBtn,body.mode-sky #meowBtn{display:none;}
   #joy::after{content:"";position:absolute;inset:-20px;border-radius:50%;} /* 拇指落點容錯 */
   #joyKnob.dead{opacity:.45;}
   #skyBtn{position:fixed;z-index:7;right:10px;top:172px;pointer-events:auto;font-size:12px;font-weight:900;
@@ -221,7 +223,8 @@
 <div class="hud pill" id="econ"></div>
 <div class="hud pill" id="quests"></div>
 <button id="fpBtn">🐱 焗米眼睛</button>
-<button id="skyBtn">🏙️ 天空</button>
+<button id="skyBtn">🏙️ 市長視角</button>
+<button id="meowBtn" class="roundBtn">🐱<br>叫</button>
 <button id="fpWalk">🐾<br>按住走</button>
 <div id="joy"><div id="joyKnob">🐾</div></div>
 <button class="roundBtn" id="interactBtn">🐾 互動</button>
@@ -294,6 +297,9 @@ import { createEconomy, resetEconomy, addCaps as addCapsPure, refreshDerived,
 import { N, P, HALF, cellX, cellZ, roadCoord, DIST, hash2, districtAt, reserved, CENTERS }
   from './world.js'; // 世界地圖資料唯一實作在 app/src/world/world.ts,此為編譯產物
 import { loadProps, createPropsState } from './props.js'; // sculta 道具渲染唯一實作在 app/src/render/props.ts,此為編譯產物
+import { crisisSpot, decideInteract, personaLine, relationOf, PARTICLE }
+  from './social.js'; // 社交/落點/粒子尺度規則唯一實作在 app/src/systems/social.ts
+import { SpeechBubble } from './bubbles.js'; // 世界內喊話泡泡唯一實作在 app/src/render/bubbles.ts
 
 // three r160 vendored locally (no CDN). Hand-rolled orbit/pan/pinch,
 // procedural window shader, everything instanced where it counts.
@@ -335,7 +341,7 @@ app.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1026);
-scene.fog = new THREE.Fog(0x0b1026, 420, 1250);
+scene.fog = new THREE.Fog(0x0b1026, 620, 1900);
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 2400);
 
 const hemi = new THREE.HemisphereLight(0x8fb4ff, 0x3a2a1a, 0.9);
@@ -1221,6 +1227,7 @@ const el = renderer.domElement;
 const pointers = new Map();
 let pinchDist = 0, pinchMid = null;
 let press = null; // {x,y,t0,charging,point}
+let lastSkyTap = { t: 0, x: 0, z: 0 };
 const keys = new Set();
 window.addEventListener('keydown', e => keys.add(e.key.toLowerCase()));
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
@@ -1274,8 +1281,10 @@ el.addEventListener('pointermove', e => {
         player.camYaw -= ax * 0.0075; player.camPitch = clamp(player.camPitch + ay * 0.005, 0.08, 1.15);
         player.camDragT = perfNow(); return;
       }
-      if (prev.btn === 2 || prev.btn === 1 || e.shiftKey) panBy(ax, ay);
-      else { orbit.az -= ax * 0.005; orbit.pol = clamp(orbit.pol - ay * 0.004, 0.18, 1.42); }
+      // 俯瞰/市長視角:單指拖曳平移中心,中心不鎖死;Shift/右鍵拖曳才轉角度
+      if (prev.btn === 2 || prev.btn === 1 || e.shiftKey) {
+        orbit.az -= ax * 0.005; orbit.pol = clamp(orbit.pol - ay * 0.004, 0.18, 1.42);
+      } else panBy(ax, ay);
       return;
     }
     else if (press.charging) {
@@ -1296,11 +1305,10 @@ el.addEventListener('pointermove', e => {
     player.camDragT = perfNow();
     return;
   }
-  if (prev.btn === 2 || prev.btn === 1 || e.shiftKey) panBy(dx, dy);
-  else {
+  if (prev.btn === 2 || prev.btn === 1 || e.shiftKey) {
     orbit.az -= dx * 0.005;
     orbit.pol = clamp(orbit.pol - dy * 0.004, 0.18, 1.42);
-  }
+  } else panBy(dx, dy); // 俯瞰拖曳=移動中心
 });
 function endPointer(e) {
   const wasPress = press && pointers.size === 1;
@@ -1315,8 +1323,19 @@ function endPointer(e) {
       if (!handleTap(e.clientX, e.clientY)) {
         const p = groundPoint(e.clientX, e.clientY);
         if (p && fp.active) fp.walkTarget = { x: p.x, z: p.z };
-        else if (p && held < 0.22 && player.mode === 'sky')
-          blastAt(p.x, p.z, 10); // sky mode quick tap = small blast; GTA mode uses 💥 button
+        else if (p && player.mode === 'sky') {
+          // 市長視角:點危機光柱/市民附近=鏡頭跳過去;雙擊地面=焗米跑過去
+          const cr = crises.find(c => Math.hypot(c.x - p.x, c.z - p.z) < 30);
+          const cit = named.find(n => Math.hypot(n.x - p.x, n.z - p.z) < 22);
+          const nowMs = performance.now();
+          if (cr) jumpTo(cr.x, cr.z, 170);
+          else if (cit) jumpTo(cit.x, cit.z, 120);
+          else if (nowMs - lastSkyTap.t < 420 && Math.hypot(p.x - lastSkyTap.x, p.z - lastSkyTap.z) < 40) {
+            player.autoRun = { x: p.x, z: p.z };
+            setMode('player');
+            if (catBubble) catBubble.say('喵！跑過去！', 2);
+          } else lastSkyTap = { t: nowMs, x: p.x, z: p.z };
+        }
       }
     }
     press = null;
@@ -1356,6 +1375,7 @@ for (const c of trunkColliders) { const k = gkey(c.x, c.z);
    罐頭塔、販賣機、機車、公車亭、長椅花台、路燈、土地公廟、
    夾娃娃機、貨箱、郵筒三角錐。渲染合併在 app/src/render/props.ts,
    這裡只給擺放座標+碰撞(膠水)。獨立 rng,不擾動城市佈局 seed。 */
+const propSpots = []; // 可互動物件(拜廟/夾娃娃/販賣機/叼罐頭)世界座標
 {
   let ps = 20261223;
   const prand = () => { ps |= 0; ps = ps + 0x6D2B79F5 | 0;
@@ -1365,6 +1385,8 @@ for (const c of trunkColliders) { const k = gkey(c.x, c.z);
   const prr = (a, b) => a + prand() * (b - a);
   const defs = new Map();
   const place = (name, x, z, ry, scale, col) => {
+    if (['shrine', 'claw-machine', 'vending', 'can-tower'].includes(name))
+      propSpots.push({ kind: name, x, z });
     if (!defs.has(name)) defs.set(name, []);
     defs.get(name).push({ x, z, ry, scale });
     if (col) { // AABB 近似(旋轉取包絡),進碰撞格
@@ -1498,7 +1520,27 @@ function hitsSolid(x, z, r) {
   return false;
 }
 // axis-separated move: slide along walls instead of sticking / tunnelling
+const SAFE_SPOTS = [];
+function findSafeSpot(x, z) {
+  // 保證無碰撞體重疊的落點:由近而遠螺旋找空地
+  for (let ring = 0; ring < 14; ring++) {
+    const rad = ring * 5;
+    const steps = Math.max(1, ring * 6);
+    for (let i = 0; i < steps; i++) {
+      const a = i / steps * Math.PI * 2;
+      const px = clamp(x + Math.cos(a) * rad, -HALF + 8, HALF - 36);
+      const pz = clamp(z + Math.sin(a) * rad, -HALF + 8, HALF - 8);
+      if (!hitsSolid(px, pz, 1.6)) return { x: px, z: pz };
+    }
+  }
+  return { x: cellX(21.5), z: cellZ(21.5) + 34 };
+}
 function moveSolid(obj, dx, dz, r) {
+  if (obj === player && player.safeT > 0) { // 重生保護:短暫無碰撞,不卡模型
+    obj.x = clamp(obj.x + dx, -HALF + 4, HALF - 30);
+    obj.z = clamp(obj.z + dz, -HALF + 4, HALF - 4);
+    return false;
+  }
   // 子步:每步<=0.45u,衝刺(94u/s)/低幀率也不穿薄牆;軸分離=貼牆滑行不黏牆
   let blocked = false;
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.45));
@@ -1568,6 +1610,34 @@ function updateFoliageFade(camX, camY, camZ, catX, catZ, dt) {
   if (any) foliageMesh2.instanceMatrix.needsUpdate = true;
 }
 
+// 鏡頭與焗米之間的建築縮高淡出(2026-12-23 使用者:視角大部分是建築物)
+const buildingFade = new Map(); // bIdx -> 目前 fadeK
+function updateBuildingFade(camX, camZ, catX, catZ, dt) {
+  const targets = new Set();
+  for (let i = 1; i < 8; i++) {
+    const t = i / 8;
+    const px = camX + (catX - camX) * t, pz = camZ + (catZ - camZ) * t;
+    for (const c of nearColliders(px, pz, colGrid)) {
+      if (c.bIdx === undefined || c.dead) continue;
+      const b = buildings[c.bIdx];
+      if (!b || b.sy < 4 || b.state === 2) continue;
+      if (Math.abs(px - c.x) < c.hw + 1.5 && Math.abs(pz - c.z) < c.hd + 1.5)
+        targets.add(c.bIdx);
+    }
+  }
+  for (const idx of targets) if (!buildingFade.has(idx)) buildingFade.set(idx, 1);
+  for (const [idx, cur] of [...buildingFade]) {
+    const want = targets.has(idx) ? 0.16 : 1;
+    const next = cur + clamp(want - cur, -dt * 4.5, dt * 2);
+    if (Math.abs(next - cur) > 0.005 || want === 1 && next >= 0.999) {
+      const b = buildings[idx];
+      if (b) { b.fadeK = next; setBuildingInstance(b); }
+      if (want === 1 && next >= 0.999) buildingFade.delete(idx);
+      else buildingFade.set(idx, next);
+    }
+  }
+}
+
 /* ================= crisis & blast gameplay ================= */
 const game = { score: 0, hearts: 5, combo: 0, best: 0, killed: 0, landed: 0,
   over: false, elapsed: 0, spawnT: 3.5, started: false, timeLeft: shiftDur(), settled: false,
@@ -1584,32 +1654,59 @@ function spawnCrisis(forceX, forceZ) {
   let x, z, di = 'home';
   if (forceX !== undefined) { x = forceX; z = forceZ; }
   else {
-    const keys8 = Object.keys(CENTERS);
-    di = pick(keys8);
-    const [ci, cj] = CENTERS[di];
-    x = clamp(cellX(ci) + rr(-46, 46), -HALF + 16, HALF - 8);
-    z = clamp(cellZ(cj) + rr(-46, 46), -HALF + 16, HALF - 16);
+    // 2026-12-23 使用者:遊玩視角根本看不到掉下來。多數危機落在玩家
+    // 前方視野帶(預警圈+掉落物同框),少數遠處事件靠市民喊+光柱+箭頭。
+    const viewHeading = Math.atan2(-Math.sin(orbit.az), -Math.cos(orbit.az));
+    const spot = game.started && player.mode === 'player' && !player.vehicle
+      ? crisisSpot(player.x, player.z, viewHeading, rand(), rand(), rand()) : null;
+    if (spot) {
+      x = clamp(spot.x, -HALF + 16, HALF - 34);
+      z = clamp(spot.z, -HALF + 16, HALF - 16);
+      di = districtAt(Math.floor((x + HALF) / P), Math.floor((z + HALF) / P));
+      if (!DIST[di]) di = 'home';
+    } else {
+      const keys8 = Object.keys(CENTERS);
+      di = pick(keys8);
+      const [ci, cj] = CENTERS[di];
+      x = clamp(cellX(ci) + rr(-46, 46), -HALF + 16, HALF - 8);
+      z = clamp(cellZ(cj) + rr(-46, 46), -HALF + 16, HALF - 16);
+    }
   }
   const core = new THREE.Mesh(crisisGeo, new THREE.MeshBasicMaterial({
     color: type.color, toneMapped: false, flatShading: true }));
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({
     map: glowTexture(), color: type.color, transparent: true, depthWrite: false,
     blending: THREE.AdditiveBlending }));
-  glow.scale.setScalar(30);
+  glow.scale.setScalar(PARTICLE.crisisGlow);
   const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xff3b2e,
-    transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
-  ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.55, z); ring.scale.setScalar(11);
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 1, 6, 1, true),
-    new THREE.MeshBasicMaterial({ color: type.color, transparent: true, opacity: 0.35,
-      depthWrite: false, blending: THREE.AdditiveBlending }));
+    transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false,
+    depthTest: false })); ring.renderOrder = 7;
+  ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.55, z); ring.scale.setScalar(9.5);
+  // 落點影子:掉落物還在天上,地面先有一團越來越大的黑影+紅圈,視角內可讀
+  const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 28),
+    new THREE.MeshBasicMaterial({ color: 0x0a0605, transparent: true, opacity: 0.25,
+      depthWrite: false, depthTest: false })); shadowDisc.renderOrder = 6;
+  shadowDisc.rotation.x = -Math.PI / 2; shadowDisc.position.set(x, 0.5, z);
+  shadowDisc.scale.setScalar(4);
+  const innerRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffd23e,
+    transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false,
+    depthTest: false })); innerRing.renderOrder = 7;
+  innerRing.rotation.x = -Math.PI / 2; innerRing.position.set(x, 0.6, z);
+  innerRing.scale.setScalar(9.5);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1, 8, 1, true),
+    new THREE.MeshBasicMaterial({ color: type.color, transparent: true, opacity: 0.4,
+      depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   beam.position.set(x, 80, z); beam.scale.y = 160;
-  scene.add(core, glow, ring, beam);
+  scene.add(core, glow, ring, beam, shadowDisc, innerRing);
   const big = game.elapsed > 75 && rand() < 0.3;
   const c = { x, z, alt: 165, vy: rr(13, 17) + Math.min(game.elapsed / 28, 9),
-    type, di, hp: big ? 2 : 1, big, core, glow, ring, beam, spin: rr(1.5, 3) };
+    type, di, hp: big ? 2 : 1, big, core, glow, ring, beam, shadowDisc, innerRing,
+    spin: rr(1.5, 3) };
   core.scale.setScalar(big ? 1.7 : 1);
   crises.push(c);
-  toast(`⚠️ ${DIST[di] ? DIST[di].name : ''}有${type.name}掉下來！`);
+  // 通知進世界:離落點最近的市民頭上喊;沒市民在附近就焗米自己炸毛喊
+  shoutCrisis(c);
+  crisisWhistle(c);
   return c;
 }
 let _glowTex = null;
@@ -1625,19 +1722,20 @@ function glowTexture() {
   return _glowTex;
 }
 function removeCrisis(c) {
-  scene.remove(c.core, c.glow, c.ring, c.beam);
+  scene.remove(c.core, c.glow, c.ring, c.beam, c.shadowDisc, c.innerRing);
   crises.splice(crises.indexOf(c), 1);
 }
 
 // particles (one Points pool)
-const P_N = 900;
+const P_N = PARTICLE.pool;
 const pPos = new Float32Array(P_N * 3), pCol = new Float32Array(P_N * 3);
 const pVel = new Float32Array(P_N * 3), pLife = new Float32Array(P_N);
 pPos.fill(-9999);
 const pGeo = new THREE.BufferGeometry();
 pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
 pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
-const points = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 2.1,
+const points = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: PARTICLE.size,
+  map: glowTexture(), alphaTest: 0.02,
   vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false,
   blending: THREE.AdditiveBlending }));
 points.frustumCulled = false;
@@ -1645,6 +1743,7 @@ scene.add(points);
 let pCursor = 0;
 function burst(x, y, z, colorHex, n, speed) {
   tmpColor.set(colorHex);
+  n = Math.round(n * PARTICLE.countMul); // 小顆粒靠數量補密度
   for (let k = 0; k < n; k++) {
     const i = pCursor; pCursor = (pCursor + 1) % P_N;
     pPos.set([x, y, z], i * 3);
@@ -1710,7 +1809,7 @@ function setBuildingInstance(b) {
   const ease = k * k * (3 - 2 * k);
   const hFrac = b.state === 2 ? lerp(1, clamp(1.6 / b.sy, 0.05, 0.24), ease)
               : b.state === 1 ? 0.86 : 1;
-  const sy = b.sy * hFrac;
+  const sy = b.sy * hFrac * (b.fadeK === undefined ? 1 : b.fadeK);
   _bd.position.set(b.x, sy / 2 + 0.18, b.z);
   _bd.rotation.set(b.tilt * ease, 0, b.tilt * 0.7 * (b.state === 2 ? ease : 0.4));
   _bd.scale.set(b.sx * (1 + 0.16 * ease), sy, b.sz * (1 + 0.16 * ease));
@@ -1747,7 +1846,7 @@ function spawnDebris(x, y, z, color, n, power) {
     const a = rand() * Math.PI * 2, sp = power * rr(0.25, 1);
     Object.assign(d, { life: rr(0.9, 1.8), x: x + rr(-2, 2), y: y * rr(0.3, 1), z: z + rr(-2, 2),
       vx: Math.cos(a) * sp, vy: rr(6, 15), vz: Math.sin(a) * sp,
-      rx: rr(-6, 6), rz: rr(-6, 6), s: rr(0.3, 0.85) });
+      rx: rr(-6, 6), rz: rr(-6, 6), s: rr(PARTICLE.debrisMin, PARTICLE.debrisMax) });
     debrisMesh.setColorAt(di, tmpColor.set(color).multiplyScalar(rr(0.4, 0.9)));
   }
   if (debrisMesh.instanceColor) debrisMesh.instanceColor.needsUpdate = true;
@@ -2075,7 +2174,55 @@ function crisisLands(c) {
 document.getElementById('again').onclick = () => resetShift();
 const toastEl = document.getElementById('toast');
 let toastT = 0;
-function toast(msg) { toastEl.textContent = msg; toastEl.style.opacity = 1; toastT = 2.6; }
+let catBubble = null; // 焗米自己的反應泡(建貓後掛上)
+function toast(msg) {
+  // 2026-12-23 使用者:通知無法回到遊戲體驗。HUD 字牆退役——
+  // 訊息裡點名的市民自己喊,其餘變焗米頭上的反應泡。
+  const clean = String(msg).replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F\s]+/u, '');
+  const speaker = named.find(n => clean.includes(n.name));
+  if (speaker) { speaker.bubble.say(clean, 3.2); return; }
+  if (catBubble) catBubble.say(clean, 3);
+}
+function shoutCrisis(c) {
+  // 離落點最近的市民抬頭喊;太遠沒人喊就焗米炸毛自己喊
+  let best = null, bestD = 130;
+  for (const n of named) {
+    const d = Math.hypot(n.x - c.x, n.z - c.z);
+    if (d < bestD) { bestD = d; best = n; }
+  }
+  if (best) {
+    best.bubble.say(personaLine(best.persona, 'crisis', best.seed++), 3);
+    best.waveT = 1.2;
+  } else if (catBubble) catBubble.say(`${c.type.name}掉下來了！`, 2.6);
+}
+function crisisWhistle(c) {
+  // 掉落哨音:音高隨高度落下,左右聲道依落點相對鏡頭方向,音量依距離
+  try {
+    _boomAC = _boomAC || new (window.AudioContext || window.webkitAudioContext)();
+    if (_boomAC.state === 'suspended') _boomAC.resume();
+    const t0 = _boomAC.currentTime;
+    const dur = clamp(c.alt / c.vy, 2, 10);
+    const o = _boomAC.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(1500, t0);
+    o.frequency.exponentialRampToValueAtTime(420, t0 + dur);
+    const g = _boomAC.createGain();
+    const dist = Math.hypot(c.x - player.x, c.z - player.z);
+    const vol = clamp(0.09 * (90 / Math.max(dist, 30)), 0.012, 0.09);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.3);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    let node = g;
+    if (_boomAC.createStereoPanner) {
+      const pan = _boomAC.createStereoPanner();
+      const viewHeading = Math.atan2(-Math.sin(orbit.az), -Math.cos(orbit.az));
+      let rel = Math.atan2(c.x - player.x, c.z - player.z) - viewHeading;
+      pan.pan.value = clamp(Math.sin(rel), -0.9, 0.9);
+      g.connect(pan); node = pan;
+    }
+    o.connect(g); node.connect(_boomAC.destination);
+    o.start(t0); o.stop(t0 + dur + 0.05);
+  } catch {}
+}
 function updateHUD() {
   document.getElementById('scoreNum').textContent = game.score;
   document.getElementById('hearts').textContent =
@@ -2216,7 +2363,8 @@ const named = NAMED_DATA.map(([name, persona, home, job, color], idx) => {
     jobPos: { x: jobC.x - off, z: jobC.z - off2 },
     x: homeC.x + off, z: homeC.z + off2, phase: idx * 6.1, fleeT: 0, fleeX: 0, fleeZ: 0,
     hearts: clamp(store.get('heart_' + name, 3) | 0, 0, 5),
-    grudge: mem.grudge | 0, grateful: mem.grateful | 0 };
+    grudge: mem.grudge | 0, grateful: mem.grateful | 0,
+    followT: 0, rubCd: 0, greetCd: 0, waveT: 0, reactX: 0, reactZ: 0, seed: idx * 7 + 1 };
   const g = new THREE.Group();
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.62, 1.15, 3, 10), std(color, 0.88));
   body.position.y = 1.45; body.castShadow = true; g.add(body);
@@ -2261,6 +2409,7 @@ const named = NAMED_DATA.map(([name, persona, home, job, color], idx) => {
   n.markerQ.position.y = 3.62; n.markerQ.visible = false; g.add(n.markerQ);
   n.markerA = textSprite('？', 'rgba(46,140,220,.95)', '#fff', [1.0, 1.0]);
   n.markerA.position.y = 3.62; n.markerA.visible = false; g.add(n.markerA);
+  n.bubble = new SpeechBubble(4.6); n.bubble.sprite.position.y = 4.9; g.add(n.bubble.sprite);
   g.position.set(n.x, 0, n.z);
   scene.add(g); n.group = g;
   return n;
@@ -2333,25 +2482,71 @@ function updateNamed(dt, t) {
     else { p = n.homePos; moving = false; }
     if (n.fleeT > 0) { n.fleeT -= dt;
       p = { x: p.x + n.fleeX * n.fleeT * 6, z: p.z + n.fleeZ * n.fleeT * 6 }; moving = true; }
+    if (n.rubCd > 0) n.rubCd -= dt;
+    if (n.greetCd > 0) n.greetCd -= dt;
+    if (n.waveT > 0) n.waveT -= dt;
+    n.bubble.update(dt);
+    { const bd = Math.hypot(player.x - n.x, player.z - n.z);
+      const bs = clamp(bd * 0.34, 2.4, 5.4);
+      n.bubble.sprite.scale.set(bs, bs * 176 / 512, 1); }
+    // 跟隨:被蹭開心後跟著焗米走一段,站在貓側後方
+    if (n.followT > 0) {
+      n.followT -= dt;
+      const bx = player.x - Math.sin(player.heading) * 5 + Math.cos(player.heading) * 3.4;
+      const bz = player.z - Math.cos(player.heading) * 5 - Math.sin(player.heading) * 3.4;
+      const fd = Math.hypot(bx - n.x, bz - n.z);
+      if (fd > 1.2) {
+        const sp = Math.min(fd * 2.2, 26) * dt;
+        p = { x: n.x + (bx - n.x) / fd * sp, z: n.z + (bz - n.z) / fd * sp };
+        moving = true;
+      } else { p = { x: n.x, z: n.z }; moving = false; }
+    }
+    // 靠近反應:轉頭看焗米;記仇的退開、喜歡的湊近;偶爾主動招呼
+    const pd0 = Math.hypot(player.x - n.x, player.z - n.z);
+    let wantRX = 0, wantRZ = 0, faceCat = false;
+    if (game.started && pd0 < 20 && n.followT <= 0) {
+      faceCat = true;
+      const rel = relationOf(n);
+      const ux = (n.x - player.x) / Math.max(pd0, 0.1);
+      const uz = (n.z - player.z) / Math.max(pd0, 0.1);
+      if (rel === 'hostile' && pd0 < 13) { wantRX = ux * 6; wantRZ = uz * 6; }
+      else if (rel === 'warm' && pd0 > 7) { wantRX = -ux * 3.5; wantRZ = -uz * 3.5; }
+      if (n.greetCd <= 0 && pd0 < 16 && !n.bubble.talking) {
+        n.greetCd = 16;
+        n.bubble.say(personaLine(n.persona, rel === 'hostile' ? 'scold' : 'greet', n.seed++), 2.6);
+        if (rel !== 'hostile') n.waveT = 1.6;
+      }
+    }
+    n.reactX += (wantRX - n.reactX) * Math.min(1, dt * 3);
+    n.reactZ += (wantRZ - n.reactZ) * Math.min(1, dt * 3);
+    p = { x: p.x + n.reactX, z: p.z + n.reactZ };
     const dx = p.x - n.x, dz = p.z - n.z;
-    if (Math.hypot(dx, dz) > 0.05) n.group.rotation.y = Math.atan2(dx, dz);
+    if (faceCat && !moving) {
+      const want = Math.atan2(player.x - n.x, player.z - n.z);
+      let d = (want - n.group.rotation.y) % (Math.PI * 2);
+      if (d > Math.PI) d -= Math.PI * 2;
+      if (d < -Math.PI) d += Math.PI * 2;
+      n.group.rotation.y += d * Math.min(1, dt * 6);
+    } else if (Math.hypot(dx, dz) > 0.05) n.group.rotation.y = Math.atan2(dx, dz);
     n.x = p.x; n.z = p.z;
     n.group.position.set(p.x, moving ? Math.abs(Math.sin(t * 8 + n.phase)) * 0.14 : 0, p.z);
     if (n.gnmLoaded) {
-      // smoothed swing: arms/legs ease to a hang at rest instead of snapping
       const target = moving ? Math.sin(t * 8 + n.phase) * 0.62 : 0;
       n.armSwing += (target - n.armSwing) * Math.min(1, dt * (moving ? 18 : 7));
       const swing = n.armSwing;
       n.legs[0].rotation.x = swing; n.legs[1].rotation.x = -swing;
       n.arms[0].rotation.x = -swing * 0.7; n.arms[1].rotation.x = swing * 0.7;
+      if (n.waveT > 0) { // 揮手招呼
+        n.arms[1].rotation.z = 2.5 + Math.sin(t * 14) * 0.45;
+        n.arms[1].rotation.x = 0;
+      } else n.arms[1].rotation.z = 0.27;
       n.gnm.rotation.z = swing * 0.07;
       n.gnm.position.y = 0.88 + Math.abs(swing) * 0.07;
     }
-    // name tag only when the cat is near (fade 26->14 units), never a screen bar
     const pd = Math.hypot(player.x - p.x, player.z - p.z);
     const tagO = clamp((26 - pd) / 12, 0, 1) * 0.92;
     n.nameSp.material.opacity = tagO;
-    n.nameSp.visible = tagO > 0.02;
+    n.nameSp.visible = tagO > 0.02 && !n.bubble.talking;
     const bobY = 3.62 + Math.sin(t * 4 + n.phase) * 0.12;
     n.markerQ.position.y = bobY; n.markerA.position.y = bobY;
   }
@@ -2612,10 +2807,46 @@ function tapTargetAt(cx, cy, suppressOnly = false) {
   }
   return best;
 }
+function interactCitizen(n) {
+  // 2026-12-23 使用者:NPC 互動性很差。互動鍵/點市民 = 世界內真效果:
+  // 記仇躲罵、蹭升好感+跟隨、跟隨中給罐頭;不再跳卡片打斷遊戲。
+  if (player.carrying === 'can' && relationOf(n) !== 'hostile') {
+    player.carrying = null;
+    n.hearts = clamp(n.hearts + 1, 0, 5); n.grateful++; n.followT = 16;
+    n.bubble.say(personaLine(n.persona, 'can', n.seed++), 3.2);
+    n.waveT = 1.8; saveNamed(n);
+    burst(n.x, 3.2, n.z, 0xffb0c8, 16, 7);
+    return 'give-carried-can';
+  }
+  const action = decideInteract({ hearts: n.hearts, grudge: n.grudge,
+    grateful: n.grateful, caps: economy.caps, following: n.followT > 0,
+    rubReady: n.rubCd <= 0 });
+  const dx = n.x - player.x, dz = n.z - player.z, d = Math.max(Math.hypot(dx, dz), 0.1);
+  if (action === 'scold') {
+    n.bubble.say(personaLine(n.persona, 'scold', n.seed++), 3);
+    n.fleeT = 1.4; n.fleeX = dx / d; n.fleeZ = dz / d; n.followT = 0;
+  } else if (action === 'give-can') {
+    addCaps(-3);
+    n.hearts = clamp(n.hearts + 1, 0, 5); n.grateful++; n.followT = 16;
+    n.bubble.say(personaLine(n.persona, 'can', n.seed++), 3.2);
+    n.waveT = 1.8; saveNamed(n);
+    burst(n.x, 3.2, n.z, 0xffb0c8, 16, 7);
+  } else if (action === 'rub') {
+    n.rubCd = 24; n.followT = 14; n.waveT = 1.6;
+    n.hearts = clamp(n.hearts + 1, 0, 5); n.grateful++; saveNamed(n);
+    n.bubble.say(personaLine(n.persona, 'rub', n.seed++), 3.2);
+    burst((n.x + player.x) / 2, 2.2, (n.z + player.z) / 2, 0xff8fab, 14, 6);
+    meowSound(0.45, false);
+  } else {
+    n.bubble.say(personaLine(n.persona, 'greet', n.seed++), 2.8);
+    n.waveT = 1.4;
+  }
+  return action;
+}
 function handleTap(cx, cy) {
   if (!game.started || game.modalOpen) return false;
   const target = tapTargetAt(cx, cy);
-  if (target && target.kind === 'citizen') { openCitizenCard(target.citizen); return true; }
+  if (target && target.kind === 'citizen') { interactCitizen(target.citizen); return true; }
   if (target && target.kind === 'gate') { openExplore(target.gate); return true; }
   const p = groundPoint(cx, cy);
   if (!p) return false;
@@ -2794,7 +3025,9 @@ function resetShift() {
   if (player.vehicle) exitVehicle();
   if (fp.active) toggleFP(false);
   setMode('player');
-  player.x = cellX(21.5) + 18; player.z = cellZ(21.5) + 18;
+  { const safe = findSafeSpot(cellX(21.5) + 18, cellZ(21.5) + 18);
+    player.x = safe.x; player.z = safe.z; player.vx = 0; player.vz = 0;
+    player.safeT = 2; player.stuckT = 0; player.autoRun = null; player.carrying = null; }
   player.heading = -0.785; player.camYaw = Math.PI; player.camPitch = 0.34;
   document.getElementById('settle').style.display = 'none';
   document.getElementById('over').style.display = 'none';
@@ -2852,7 +3085,8 @@ updateEconHUD(); updateQuestHUD();
    joystick walk/run, drag camera, interact, drive truck/bike ======= */
 const player = { mode: 'player', x: cellX(21.5), z: cellZ(21.5) + 34,
   heading: 0, speed: 0, moving: false, running: false, vx: 0, vz: 0,
-  camYaw: Math.PI, camPitch: 0.34, walkPhase: 0, vehicle: null, camDistCur: 9.5, camDragT: -10 };
+  camYaw: Math.PI, camPitch: 0.34, walkPhase: 0, vehicle: null, camDistCur: 13.5, camDragT: -10,
+  safeT: 0, stuckT: 0, autoRun: null, carrying: null };
 const joystick = { active: false, x: 0, y: 0, mag: 0, running: false, pointerId: null };
 const vehicle = { current: null, kind: null, speed: 0 }; // QA-facing summary
 
@@ -2949,6 +3183,15 @@ const catRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xf
   transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
 catRing.rotation.x = -Math.PI / 2; catRing.position.y = 0.12; catRing.scale.setScalar(1.25);
 scene.add(catRing);
+catBubble = new SpeechBubble(3.4);
+scene.add(catBubble.sprite);
+const hintRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x57e6a9,
+  transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+hintRing.rotation.x = -Math.PI / 2; hintRing.position.y = 0.45;
+hintRing.scale.setScalar(3.2); hintRing.visible = false; scene.add(hintRing);
+const carryCan = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.5, 12),
+  std(0xd84a5a, 0.5));
+carryCan.visible = false; scene.add(carryCan);
 
 /* bikes parked around the city (rideable) */
 const bikes = [];
@@ -3035,13 +3278,21 @@ function scanInteract() {
   if (player.vehicle) return { kind: 'exit', label: '🚪 下車' };
   let best = null, bestD = 20;
   for (const n of named) { const d = Math.hypot(n.x - px, n.z - pz);
-    if (d < bestD) { bestD = d; best = { kind: 'citizen', citizen: n, label: `💬 ${n.name}` }; } }
+    if (d < bestD) { bestD = d; best = { kind: 'citizen', citizen: n,
+      label: relationOf(n) === 'hostile' ? `😡 ${n.name}` : n.followT > 0 ? `🥫 給${n.name}罐頭` : `🐾 蹭${n.name}`,
+      x: n.x, z: n.z }; } }
   for (const b of bikes) { const d = Math.hypot(b.x - px, b.z - pz);
     if (d < 13 && d < bestD + 8) { best = { kind: 'vehicle', vehicle: b, label: '🚲 上車' }; bestD = d; } }
   for (const a of trucks) if (a.delivery) {
     const d = Math.hypot(a.x - px, a.z - pz);
     if (d < 17 && d < bestD + 8) {
       best = { kind: 'vehicle', vehicle: a, label: '🚚 上貨車' }; bestD = d; } }
+  for (const sp of propSpots) { const d = Math.hypot(sp.x - px, sp.z - pz);
+    if (d < 15 && d < bestD + 6) {
+      const label = sp.kind === 'shrine' ? '🙏 拜土地公'
+        : sp.kind === 'claw-machine' ? '🧸 夾娃娃（2罐蓋）'
+        : sp.kind === 'vending' ? '🥤 販賣機（3罐蓋）' : '🥫 叼一個罐頭';
+      best = { kind: 'prop', spot: sp, label, x: sp.x, z: sp.z }; bestD = d; } }
   if (!best) for (const g of gates) { const d = Math.hypot(g.x - px, g.z - pz);
     if (d < 34) best = { kind: 'gate', gate: g, label: '🌫️ 霧門' }; }
   if (!best) for (const key of ['market', 'night', 'port']) {
@@ -3073,10 +3324,52 @@ function exitVehicle() {
   catGroup.visible = true;
   toast('🐾 下車，繼續用四隻腳跑。');
 }
+function interactProp(spot) {
+  if (spot.kind === 'shrine') {
+    economy.happiness = clamp(economy.happiness + 3, 0, 100);
+    if (catBubble) catBubble.say('土地公保佑貓城平安', 2.8);
+    burst(spot.x, 4.5, spot.z, 0xffd98a, 22, 6);
+    meowSound(0.35, false); updateEconHUD();
+  } else if (spot.kind === 'claw-machine') {
+    if (economy.caps < 2) { if (catBubble) catBubble.say('罐蓋不夠夾娃娃…', 2.4); return; }
+    addCaps(-2);
+    if (rand() < 0.45) { addCaps(8);
+      if (catBubble) catBubble.say('夾到了！娃娃肚子裡有罐蓋 +8', 3);
+      burst(spot.x, 3.4, spot.z, 0xff8fab, 26, 9);
+    } else if (catBubble) catBubble.say('爪子滑掉……再一次？', 2.6);
+  } else if (spot.kind === 'vending') {
+    if (economy.caps < 3) { if (catBubble) catBubble.say('罐蓋不夠買飲料…', 2.4); return; }
+    addCaps(-3);
+    economy.happiness = clamp(economy.happiness + 2, 0, 100);
+    if (catBubble) catBubble.say('咕嚕咕嚕，冰涼！', 2.6);
+    burst(spot.x, 2.6, spot.z, 0x4ac9e0, 16, 7); updateEconHUD();
+  } else if (spot.kind === 'can-tower') {
+    if (player.carrying) { if (catBubble) catBubble.say('嘴裡已經叼一個了', 2.2); return; }
+    player.carrying = 'can';
+    if (catBubble) catBubble.say('叼到了！拿去送市民', 2.8);
+    meowSound(0.4, true);
+  }
+}
+document.getElementById('meowBtn').onclick = () => {
+  if (!game.started || game.modalOpen) return;
+  meowSound(0.9, true);
+  if (catBubble) catBubble.say('喵——！', 1.8);
+  burst(player.x, 2, player.z, 0xfff4e2, 10, 5);
+  for (const n of named) { // 叫聲引市民回頭,喜歡的湊過來跟隨
+    const d = Math.hypot(n.x - player.x, n.z - player.z);
+    if (d < 38 && relationOf(n) !== 'hostile') {
+      n.waveT = 1.6;
+      if (relationOf(n) === 'warm') n.followT = Math.max(n.followT, 10);
+      if (d < 24 && !n.bubble.talking)
+        n.bubble.say(personaLine(n.persona, 'greet', n.seed++), 2.4);
+    }
+  }
+};
 interactBtn.onclick = () => {
   const t = scanInteract() || interactTarget; // always fresh, never a stale label target
   if (!t) return;
-  if (t.kind === 'citizen') openCitizenCard(t.citizen);
+  if (t.kind === 'citizen') interactCitizen(t.citizen);
+  else if (t.kind === 'prop') interactProp(t.spot);
   else if (t.kind === 'gate') openExplore(t.gate);
   else if (t.kind === 'landmark') boostDistrict(t.key);
   else if (t.kind === 'secret') handleTap(window.innerWidth / 2, window.innerHeight / 2) ||
@@ -3114,13 +3407,13 @@ function setMode(mode) {
   player.mode = mode;
   document.body.classList.toggle('mode-sky', mode === 'sky');
   document.body.classList.toggle('mode-player', mode === 'player');
-  document.getElementById('skyBtn').textContent = mode === 'sky' ? '🐱 跟隨' : '🏙️ 天空';
+  document.getElementById('skyBtn').textContent = mode === 'sky' ? '🐱 回焗米' : '🏙️ 市長視角';
   cancelCharge();
 }
 document.getElementById('skyBtn').onclick = () => {
   if (fp.active) toggleFP(false);
   setMode(player.mode === 'sky' ? 'player' : 'sky');
-  if (player.mode === 'sky') jumpTo(player.x, player.z, 320);
+  if (player.mode === 'sky') jumpTo(player.x, player.z, portrait0 ? 460 : 400);
 };
 setMode('player');
 
@@ -3131,6 +3424,7 @@ function angleLerp(a, b, t) {
   return a + d * t;
 }
 function updatePlayer(dt, t) {
+  if (player.safeT > 0) player.safeT -= dt;
   const v = player.vehicle;
   const joyF = -joystick.y, joyS = joystick.x;
   if (v && game.started && !game.modalOpen) {
@@ -3178,6 +3472,18 @@ function updatePlayer(dt, t) {
     if (keys.has('s') || keys.has('arrowdown')) { mx -= fwdX; mz -= fwdZ; }
     if (keys.has('a') || keys.has('arrowleft')) { mx -= rightX; mz -= rightZ; }
     if (keys.has('d') || keys.has('arrowright')) { mx += rightX; mz += rightZ; }
+    if (player.autoRun && Math.hypot(mx, mz) < 0.05 && !dash.active) {
+      const adx = player.autoRun.x - player.x, adz = player.autoRun.z - player.z;
+      const ad = Math.hypot(adx, adz);
+      if (ad < 4) player.autoRun = null;
+      else { // 雙擊地面後焗米自己跑過去(世界座標轉搖桿方向)
+        const fwdDot = (adx * fwdX + adz * fwdZ) / ad;
+        const rightDot = (adx * rightX + adz * rightZ) / ad;
+        mx = fwdX * fwdDot + rightX * rightDot;
+        mz = fwdZ * fwdDot + rightZ * rightDot;
+        joystick.running = ad > 60;
+      }
+    } else if (Math.hypot(mx, mz) >= 0.05) player.autoRun = null;
     const mag = Math.hypot(mx, mz);
     player.moving = mag > 0.02; // 死區已在搖桿層處理,這裡不再疊一層
     player.running = joystick.running || keys.has('shift');
@@ -3214,6 +3520,15 @@ function updatePlayer(dt, t) {
         const px = player.x, pz = player.z;
         moveSolid(player, player.vx * dt, player.vz * dt, 0.55);
         // 撞牆時吃掉朝牆的速度分量,滑牆不抖、不累積衝牆速度
+        if (mag > 0.35 && Math.hypot(player.x - px, player.z - pz) < dt * 0.6) {
+          player.stuckT += dt;
+          if (player.stuckT > 1.2) { // 卡模型自動脫困到最近空地
+            const safe = findSafeSpot(player.x, player.z);
+            player.x = safe.x; player.z = safe.z;
+            player.vx = 0; player.vz = 0; player.safeT = 1.5; player.stuckT = 0;
+            if (catBubble) catBubble.say('喵！卡住了，鑽出來！', 2.2);
+          }
+        } else player.stuckT = 0;
         if (Math.abs(player.x - px) < Math.abs(player.vx * dt) * 0.4) player.vx *= 0.25;
         if (Math.abs(player.z - pz) < Math.abs(player.vz * dt) * 0.4) player.vz *= 0.25;
         if (!charge.active && player.speed > 0.6)
@@ -3307,8 +3622,13 @@ function updatePlayer(dt, t) {
     // 奔跑時鏡頭緩緩跟到貓背後(GTA式),玩家剛拖過就絕不搶
     if (!player.vehicle && player.running && t - player.camDragT > 2.5 && !charge.active)
       player.camYaw = angleLerp(player.camYaw, player.heading + Math.PI, 1 - Math.pow(0.55, dt));
-    const want = player.vehicle ? (player.vehicle.delivery ? 36 : 25) : 9.5;
-    const cp = Math.cos(player.camPitch), sp = Math.sin(player.camPitch);
+    const want = player.vehicle ? (player.vehicle.delivery ? 42 : 30)
+      : dash.active ? 26 : player.running ? 23 : player.moving ? 18.5 : 13.5;
+    const crisisAhead = crises.some(c => c.alt < 90 &&
+      Math.hypot(c.x - player.x, c.z - player.z) < 78);
+    const effPitch = clamp(player.camPitch + (player.moving ? 0.17 : 0.05)
+      - (crisisAhead ? 0.16 : 0), 0.05, 1.2);
+    const cp = Math.cos(effPitch), sp = Math.sin(effPitch);
     const dirX = Math.sin(player.camYaw) * cp, dirY = sp, dirZ = Math.cos(player.camYaw) * cp;
     // 鏡頭防遮擋:射線撞建築/地標就拉到牆前,焗米永遠不被擋住
     const tHit = camRayT(player.x, 1.1, player.z, dirX * want, dirY * want, dirZ * want);
@@ -3324,6 +3644,8 @@ function updatePlayer(dt, t) {
     camera.lookAt(player.x, 0.95, player.z);
     updateFoliageFade(camera.position.x, camera.position.y, camera.position.z,
                       player.x, player.z, Math.max(dt, 0.001));
+    updateBuildingFade(camera.position.x, camera.position.z, player.x, player.z,
+                       Math.max(dt, 0.001));
   }
   // interact button label refresh (real-time cadence, not capped game dt)
   if (t - interactT > 0.3) {
@@ -3331,6 +3653,10 @@ function updatePlayer(dt, t) {
     interactTarget = game.started && !game.modalOpen ? scanInteract() : null;
     interactBtn.style.display = interactTarget ? 'block' : 'none';
     if (interactTarget) interactBtn.textContent = interactTarget.label;
+    if (interactTarget && interactTarget.x !== undefined) {
+      hintRing.visible = true;
+      hintRing.position.x = interactTarget.x; hintRing.position.z = interactTarget.z;
+    } else hintRing.visible = false;
   }
 }
 
@@ -3338,7 +3664,7 @@ function updatePlayer(dt, t) {
 function onResize() {
   const w = window.innerWidth, h = window.innerHeight;
   camera.aspect = w / h;
-  camera.fov = camera.aspect < 0.75 ? 58 : camera.aspect < 1.1 ? 52 : 47;
+  camera.fov = camera.aspect < 0.75 ? 66 : camera.aspect < 1.1 ? 58 : 52;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelCap));
   renderer.setSize(w, h);
@@ -3439,7 +3765,7 @@ function animate() {
   }
   updatePawPath(t);
   { // dash FOV kick: speed you can feel
-    const baseFov = camera.aspect < 0.75 ? 58 : camera.aspect < 1.1 ? 52 : 47;
+    const baseFov = camera.aspect < 0.75 ? 66 : camera.aspect < 1.1 ? 58 : 52;
     const wantFov = baseFov + (dash.active ? 11 + dash.power * 6 : 0);
     if (Math.abs(camera.fov - wantFov) > 0.15) {
       camera.fov += clamp(wantFov - camera.fov, -dt * 90, dt * 90);
@@ -3512,9 +3838,16 @@ function animate() {
     c.glow.position.copy(c.core.position);
     c.beam.scale.y = Math.max(c.alt, 1);
     c.beam.position.y = c.alt / 2;
-    c.ring.scale.setScalar(11 * (1 + Math.sin(t * 6) * 0.1));
+    c.ring.scale.setScalar(9.5 * (1 + Math.sin(t * 6) * 0.1));
     c.ring.material.opacity = 0.55 + Math.sin(t * 6) * 0.35;
-    if (rand() < 0.55) burst(c.x + rr(-2, 2), c.alt + 3, c.z + rr(-2, 2), c.type.color, 1, 3);
+    // 影子隨高度落下長大變深;黃內圈收縮=落地倒數,眼睛不用離開世界
+    const fallK = clamp(1 - c.alt / 165, 0, 1);
+    c.shadowDisc.scale.setScalar(4 + fallK * 10);
+    c.shadowDisc.material.opacity = 0.18 + fallK * 0.5;
+    c.innerRing.scale.setScalar(Math.max(9.5 * (1 - fallK), 0.6));
+    c.innerRing.material.opacity = 0.35 + fallK * 0.6;
+    if (rand() < 0.85) burst(c.x + rr(-1.4, 1.4), c.alt + 3.4, c.z + rr(-1.4, 1.4),
+      c.type.color, 2, 2.2); // 拖尾:小顆粒連成線,天上看得到它在掉
     if (c.alt <= 3.4) crisisLands(c);
   }
   // off-screen crisis arrow (nearest one)
@@ -3534,7 +3867,15 @@ function animate() {
   }
   if (!arrowShown) arrowEl.style.display = 'none';
 
-  if (toastT > 0) { toastT -= dt; if (toastT <= 0) toastEl.style.opacity = 0; }
+  if (catBubble) {
+    catBubble.sprite.position.set(player.x, 4.3, player.z);
+    catBubble.update(dt);
+  }
+  if (hintRing.visible) hintRing.scale.setScalar(3.2 * (1 + Math.sin(t * 6) * 0.16));
+  carryCan.visible = player.carrying === 'can' && !player.vehicle;
+  if (carryCan.visible) carryCan.position.set(
+    player.x + Math.sin(player.heading) * 1.15, 0.95,
+    player.z + Math.cos(player.heading) * 1.15);
   { const low = crises.reduce((m, c) => Math.min(m, c.alt), 999);
     document.getElementById('dangerGlow').style.opacity =
       low < 42 ? String(clamp((42 - low) / 42, 0, 1) * (0.55 + Math.sin(t * 7) * 0.3)) : 0; }
@@ -3586,6 +3927,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game, crises,
   deliveryTrucks: trucks.filter(a => a.delivery),
   player, vehicle, joystick, bikes, setMode, enterVehicle, exitVehicle,
   scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, camRayT, colliders,
+  interactCitizen, interactProp, propSpots, findSafeSpot, toast, get catBubble() { return catBubble; },
   buildings, buildingMesh, damageBuildings, destruction, rebuildCity, gnmState, propsState,
   dash, charge, startCharge, detonate, clawMarks, meowSound, joySet, JOY_DEAD,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,

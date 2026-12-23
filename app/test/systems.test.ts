@@ -443,3 +443,53 @@ void test('world: DIST table and CENTERS land in their own district', () => {
     assert.equal(districtAt(Math.floor(ci), Math.floor(cj)), key, `CENTERS.${key} 不在自己區內`);
   }
 });
+
+import {
+  crisisSpot,
+  decideInteract,
+  personaLine,
+  relationOf,
+  PARTICLE,
+  type Persona,
+} from '../src/systems/social.js';
+
+void test('social: relation + interact decision', () => {
+  assert.equal(relationOf({ hearts: 3, grudge: 3, grateful: 0 }), 'hostile');
+  assert.equal(relationOf({ hearts: 5, grudge: 0, grateful: 0 }), 'warm');
+  assert.equal(relationOf({ hearts: 3, grudge: 0, grateful: 0 }), 'neutral');
+  const base = { hearts: 3, grudge: 0, grateful: 0, caps: 10, following: false, rubReady: true };
+  assert.equal(decideInteract(base), 'rub');
+  assert.equal(decideInteract({ ...base, following: true }), 'give-can');
+  assert.equal(decideInteract({ ...base, following: true, caps: 2 }), 'rub');
+  assert.equal(decideInteract({ ...base, rubReady: false }), 'chat');
+  assert.equal(decideInteract({ ...base, grudge: 5 }), 'scold');
+});
+
+void test('social: persona lines differ per persona', () => {
+  const personas: Persona[] = ['foodie', 'grumpy', 'dancer', 'timid', 'showoff', 'sleepy'];
+  const greets = new Set(personas.map((p) => personaLine(p, 'greet', 0)));
+  assert.equal(greets.size, personas.length);
+  for (const p of personas) {
+    assert.ok(personaLine(p, 'crisis', 1).length > 0);
+    assert.ok(personaLine(p, 'scold', 2).length > 0);
+  }
+});
+
+void test('social: crisis spot lands in front view band or far', () => {
+  // heading 0 = +Z；近落點必須在前方半平面、距離 34–64
+  for (const r2 of [0, 0.5, 1]) {
+    const s = crisisSpot(0, 0, 0, 0.1, r2, 0.5);
+    assert.ok(s);
+    assert.equal(s.nearPlayer, true);
+    assert.ok(s.z > 20, '落點要在玩家前方看得到');
+    const d = Math.hypot(s.x, s.z);
+    assert.ok(d >= 34 && d <= 64);
+  }
+  assert.equal(crisisSpot(0, 0, 0, 0.9, 0.5, 0.5), null);
+});
+
+void test('social: particle scale smaller than citizen head', () => {
+  assert.equal(PARTICLE.size, 0.55);
+  assert.equal(PARTICLE.countMul, 2.4);
+  assert.equal(PARTICLE.debrisMax, 0.46);
+});

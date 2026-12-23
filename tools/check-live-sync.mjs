@@ -16,6 +16,8 @@ const PAIRS = [
   ['app/src/systems/economy.ts', 'city3d/economy.js'],
   ['app/src/world/world.ts', 'city3d/world.js'],
   ['app/src/render/props.ts', 'city3d/props.js'],
+  ['app/src/systems/social.ts', 'city3d/social.js'],
+  ['app/src/render/bubbles.ts', 'city3d/bubbles.js'],
 ];
 
 let failed = false;

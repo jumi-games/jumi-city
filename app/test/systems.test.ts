@@ -541,3 +541,55 @@ void test('events: wanted stars scale with offenses', () => {
   assert.equal(wantedStars(3), 2);
   assert.equal(wantedStars(9), 3);
 });
+
+import {
+  blocksAt,
+  supportAt,
+  stepVertical,
+  jumpApex,
+  JUMP_VY,
+  POUNCE_VY,
+  type Surface,
+} from '../src/systems/vertical.js';
+
+const carTop: Surface = { x: 0, z: 0, hw: 0.95, hd: 2.3, base: 0, top: 2.04, kind: 'car' };
+const awning: Surface = { x: 10, z: 0, hw: 2, hd: 1.4, base: 2.9, top: 3.1, kind: 'awning' };
+const roof: Surface = { x: 20, z: 0, hw: 2.5, hd: 2.5, base: 0, top: 5.8, kind: 'building' };
+
+void test('vertical: jump apex reaches car/stall, pounce reaches awning/crate', () => {
+  assert.ok(jumpApex(JUMP_VY) > 2.04, '原地跳要上得了車頂');
+  assert.ok(jumpApex(POUNCE_VY) > 3.1, '跑撲要上得了雨棚');
+  assert.ok(jumpApex(POUNCE_VY) < 5.8, '地面一跳不該直上屋頂，要連跳');
+});
+
+void test('vertical: wall blocks at ground, not when feet near top', () => {
+  assert.equal(blocksAt(carTop, 0, 2.6, 0.55, 0), true, '地面撞車是牆');
+  assert.equal(blocksAt(carTop, 0, 2.6, 0.55, 1.6), false, '腳近車頂可攀上');
+  assert.equal(blocksAt(roof, 20, 2.9, 0.55, 3.1), true, '雨棚上跳不到屋頂邊仍是牆');
+  assert.equal(blocksAt(roof, 20, 2.9, 0.55, 5.4), false, '腳近屋頂可站上');
+});
+
+void test('vertical: awning does not block walking underneath', () => {
+  assert.equal(blocksAt(awning, 10, 0, 0.55, 0), false, '雨棚下能走');
+  assert.equal(blocksAt(awning, 10, 0, 0.55, 2.0), true, '站在攤台上頭頂雨棚是牆，要跳');
+});
+
+void test('vertical: support picks highest reachable top, edge drops', () => {
+  const surfaces = [carTop, awning, roof];
+  assert.equal(supportAt(surfaces, 0, 0, 2.4).top, 2.04);
+  assert.equal(supportAt(surfaces, 0, 0, 0).top, 0, '地面腳搆不到車頂支撐');
+  assert.equal(supportAt(surfaces, 10, 0, 3.3).top, 3.1);
+  assert.equal(supportAt(surfaces, 0, 3.5, 2.04).top, 0, '走出車尾邊緣沒支撐');
+});
+
+void test('vertical: land on top, walk off edge falls, no teleport from below', () => {
+  const land = stepVertical(2.2, -6, 2.04, 1 / 30, false);
+  assert.equal(land.state, 'grounded');
+  assert.equal(land.y, 2.04);
+  const edge = stepVertical(2.04, 0, 0, 1 / 30, true);
+  assert.equal(edge.state, 'airborne', '走出邊緣要掉');
+  const stepDown = stepVertical(1.4, 0, 0.7, 1 / 30, true);
+  assert.equal(stepDown.state, 'grounded', '小落差貼地走');
+  const below = stepVertical(2.1, -1, 3.1, 1 / 30, false);
+  assert.equal(below.state, 'airborne', '雨棚下跳不能瞬移上棚');
+});

@@ -320,6 +320,8 @@ import { decideInteract, personaLine, relationOf, PARTICLE }
 import { SpeechBubble } from './bubbles.js'; // 世界內喊話泡泡唯一實作在 app/src/render/bubbles.ts
 import { eventDef, pickEventKind, wantedStars }
   from './events.js'; // 邀請型事件規則唯一實作在 app/src/systems/events.ts
+import { blocksAt, supportAt, stepVertical, JUMP_VY, POUNCE_VY }
+  from './vertical.js'; // 垂直碰撞/站上模型規則唯一實作在 app/src/systems/vertical.ts
 
 // three r160 vendored locally (no CDN). Hand-rolled orbit/pan/pinch,
 // procedural window shader, everything instanced where it counts.
@@ -1242,13 +1244,13 @@ function updateAgents(dt, t) {
     dummy.rotation.set(0, ry, a.tilt || 0);
     // NPC 車撞玩家:焗米擊退翻滾+鏡頭震+叫聲+無敵幀,駕駛煞車按喇叭
     if (game.started && player.mode === 'player' && !player.vehicle && !fp.active
-        && player.invulnT <= 0 && !a.driven) {
+        && player.invulnT <= 0 && !a.driven && player.y < 2.2) { // 站車頂兜風不算被撞
       const truckSpeed = a.delivery ? (a.brakeT > 0 || a.wait > 0 ? 0 : 15)
         : (a.brakeT > 0 ? a.speed * 0.3 : a.speed);
       const pd = Math.hypot(player.x - p.x, player.z - p.z);
       if (pd < 3.6 && truckSpeed > 5) {
         player.vx = fx * truckSpeed * 1.15; player.vz = fz * truckSpeed * 1.15;
-        player.rollT = 0.85; player.invulnT = 2; player.jumpVy = 6.5;
+        player.rollT = 0.85; player.invulnT = 2; player.vy = 8.5; player.grounded = false;
         shake = 0.75; hornSound(); meowSound(1, true);
         a.brakeT = 2.8;
         if (catBubble) catBubble.say('喵嗚！被車撞了！', 3);
@@ -1556,16 +1558,27 @@ el.addEventListener('wheel', e => {
    2026-12-23實機截圖:焗米被樹擋只剩屁股、穿建築。修法:
    ①玩家/載具 AABB+樹幹圓碰撞,軸分離滑牆;②鏡頭射線撞建築/地標就拉近;
    ③擋住貓的樹冠縮小淡出(平滑),離開視線長回來。空間格查詢,不掃全城。 */
-const colliders = []; // {x,z,hw,hd,h} AABB
+const colliders = []; // {x,z,hw,hd,h,base,top,kind} AABB 表面:牆+可站頂面
+const pushables = []; // 可推箱子/三角錐(下方生成):推著走、推倒、站上去
 const trunkColliders = []; // {x,z,r}
-buildings.forEach((b, i) => { b.idx = i; colliders.push({ x: b.x, z: b.z, hw: b.sx / 2, hd: b.sz / 2, h: b.sy, bIdx: i, dead: false }); });
+buildings.forEach((b, i) => { b.idx = i; colliders.push({ x: b.x, z: b.z, hw: b.sx / 2, hd: b.sz / 2,
+  h: b.sy, base: 0, top: b.sy + 0.18, kind: 'building', bIdx: i, dead: false }); });
 for (const b of parts) { if (b.sy < 2.2 || Math.min(b.sx, b.sz) < 0.9) continue;
-  colliders.push({ x: b.x, z: b.z, hw: Math.abs(b.sx) / 2, hd: Math.abs(b.sz) / 2, h: b.sy }); }
+  colliders.push({ x: b.x, z: b.z, hw: Math.abs(b.sx) / 2, hd: Math.abs(b.sz) / 2, h: b.sy,
+    base: Math.max(0, b.y - b.sy / 2), top: b.y + b.sy / 2, kind: 'landmark' }); }
 for (const b of containers) colliders.push({ x: b.x, z: b.z,
-  hw: (b.ry ? b.sz : b.sx) / 2, hd: (b.ry ? b.sx : b.sz) / 2, h: 3.2 });
-for (const b of counters) colliders.push({ x: b.x, z: b.z, hw: 1.9, hd: 1.1, h: 2 });
+  hw: (b.ry ? b.sz : b.sx) / 2, hd: (b.ry ? b.sx : b.sz) / 2, h: b.y + 1.05,
+  base: 0, top: b.y + 1.05, kind: 'container' });
+for (const b of counters) colliders.push({ x: b.x, z: b.z, hw: 1.9, hd: 1.1, h: 2,
+  base: 0, top: 1.78, kind: 'stall' }); // 攤台頂面:跳得上去站
+for (const b of awnings) colliders.push({ x: b.x, z: b.z, hw: Math.abs(b.sx) / 2,
+  hd: Math.abs(b.sz) / 2, h: 3.1, base: 2.86, top: 3.12, kind: 'awning' }); // 雨棚:下能走、上能站
+for (const b of [...roofProps, ...waterTowers]) colliders.push({ x: b.x, z: b.z,
+  hw: b.sx / 2, hd: b.sz / 2, h: b.y + b.sy / 2, base: b.y - b.sy / 2,
+  top: b.y + b.sy / 2, kind: 'roof-prop' }); // 屋頂水塔/冷氣:地面不擋,屋頂上可站可擋
 for (const c of parkedCars) if (!c.drivable) colliders.push({ x: c.x, z: c.z,
-  hw: c.ry ? 2.3 : 0.9, hd: c.ry ? 0.9 : 2.3, h: 2 }); // 裝飾停車;可開的車碰撞由載具自己管
+  hw: c.ry ? 2.3 : 0.95, hd: c.ry ? 0.95 : 2.3, h: 2, base: 0, top: 2.04,
+  kind: 'car' }); // 裝飾停車車頂可站;可開的車碰撞由載具自己管
 for (const t of trunks) trunkColliders.push({ x: t.x, z: t.z, r: 0.42 * (t.sy / 2.2) });
 const GRID = 28, colGrid = new Map(), trunkGrid = new Map();
 const gkey = (x, z) => Math.floor(x / GRID) + ',' + Math.floor(z / GRID);
@@ -1601,7 +1614,9 @@ const propSpots = []; // 可互動物件(拜廟/夾娃娃/販賣機/叼罐頭)�
     if (col) { // AABB 近似(旋轉取包絡),進碰撞格
       const c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry));
       const entry = { x, z, hw: (c * col[0] + s * col[1]) * scale,
-        hd: (s * col[0] + c * col[1]) * scale, h: col[2] * scale };
+        hd: (s * col[0] + c * col[1]) * scale, h: col[2] * scale,
+        base: 0, top: col[2] * scale,
+        kind: name.startsWith('stall') ? 'stall' : name };
       colliders.push(entry);
       const k = gkey(x, z);
       if (!colGrid.has(k)) colGrid.set(k, []);
@@ -1621,7 +1636,8 @@ const propSpots = []; // 可互動物件(拜廟/夾娃娃/販賣機/叼罐頭)�
     for (const sgn of [-1, 1]) {
       const px = x + Math.cos(ry) * sgn * 3.0 * scale;
       const pz = z - Math.sin(ry) * sgn * 3.0 * scale;
-      const entry = { x: px, z: pz, hw: 0.75 * scale, hd: 0.75 * scale, h: 6.2 * scale };
+      const entry = { x: px, z: pz, hw: 0.75 * scale, hd: 0.75 * scale, h: 6.2 * scale,
+        base: 0, top: 6.2 * scale, kind: 'arch' };
       colliders.push(entry);
       const k = gkey(px, pz);
       if (!colGrid.has(k)) colGrid.set(k, []);
@@ -1720,13 +1736,56 @@ function nearColliders(x, z, grid) {
     const arr = grid.get(i + ',' + j); if (arr) out.push(...arr); }
   return out;
 }
-function hitsSolid(x, z, r) {
+function hitsSolid(x, z, r, feetY = 0) {
   if (x > HALF - 30) return true; // 港邊水域不准走進去(東霧門在cellX(40)內側)
   for (const c of nearColliders(x, z, colGrid))
-    if (!c.dead && Math.abs(x - c.x) < c.hw + r && Math.abs(z - c.z) < c.hd + r) return true;
+    if (!c.dead && blocksAt(c, x, z, r, feetY)) return true;
   for (const c of nearColliders(x, z, trunkGrid))
-    if (Math.hypot(x - c.x, z - c.z) < c.r + r) return true;
+    if (feetY < 2.1 && Math.hypot(x - c.x, z - c.z) < c.r + r) return true;
+  // 動態表面:貨車車廂/車頭(以前能穿過去)、市民肩膀、可推箱子三角錐
+  for (const s of dynamicSurfaces(x, z))
+    if (blocksAt(s, x, z, r, feetY)) return true;
   return false;
+}
+/* 動態可站表面:載具/貨車/市民肩膀/可推物。player/named/pushables/trucks
+   在下方才定義,函數呼叫時已就緒(hoisting 靠 typeof 守衛)。 */
+function dynamicSurfaces(x, z) {
+  const out = [];
+  if (typeof trucks !== 'undefined') for (const a of trucks) {
+    if (a.x === undefined || a.driven) continue;
+    if (Math.abs(a.x - x) > 9 || Math.abs(a.z - z) > 9) continue;
+    const h = a.heading ?? (a.axis === 'x' ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2)
+                                           : (a.dir > 0 ? 0 : Math.PI));
+    const fx = Math.sin(h), fz = Math.cos(h);
+    out.push({ x: a.x - fx * 0.9, z: a.z - fz * 0.9, hw: 1.15, hd: 2.8,
+      base: 0.55, top: 3.7, heading: h, kind: 'truck-box', ref: a });
+    out.push({ x: a.x + fx * 2.9, z: a.z + fz * 2.9, hw: 1.1, hd: 1.0,
+      base: 0.4, top: 2.7, heading: h, kind: 'truck-cab', ref: a });
+  }
+  if (typeof rideables !== 'undefined') for (const v of rideables) {
+    if (typeof player !== 'undefined' && player.vehicle === v) continue;
+    if (Math.abs(v.x - x) > 7 || Math.abs(v.z - z) > 7) continue;
+    const top = v.kind === 'car' ? 2.04 : v.kind === 'scooter' ? 1.38 : 2.14;
+    const hw = v.kind === 'car' ? 0.95 : 0.42, hd = v.kind === 'car' ? 2.3 : 1.25;
+    out.push({ x: v.x, z: v.z, hw, hd, base: 0, top, heading: v.heading || 0,
+      kind: v.kind, ref: v });
+  }
+  if (typeof named !== 'undefined') for (const n of named) {
+    if (n.flyT > 0 || Math.abs(n.x - x) > 4 || Math.abs(n.z - z) > 4) continue;
+    out.push({ x: n.x, z: n.z, hw: 0.62, hd: 0.62, base: 2.15, top: 2.78,
+      kind: 'shoulder', ref: n }); // 肩膀:下能走、跳上去站
+  }
+  for (const b of pushables) {
+    if (Math.abs(b.x - x) > 4 || Math.abs(b.z - z) > 4) continue;
+    out.push({ x: b.x, z: b.z, hw: b.hw, hd: b.hd, base: 0,
+      top: b.tipped ? b.tipTop : b.top, kind: b.kind, ref: b });
+  }
+  return out;
+}
+/* 腳下支撐:靜態 collider + 動態表面取最高可搆頂面 */
+function groundSupport(x, z, feetY) {
+  const near = nearColliders(x, z, colGrid).filter(c => !c.dead);
+  return supportAt([...near, ...dynamicSurfaces(x, z)], x, z, feetY);
 }
 // axis-separated move: slide along walls instead of sticking / tunnelling
 const SAFE_SPOTS = [];
@@ -1745,6 +1804,7 @@ function findSafeSpot(x, z) {
   return { x: cellX(21.5), z: cellZ(21.5) + 34 };
 }
 function moveSolid(obj, dx, dz, r) {
+  const feetY = obj === player ? player.y : 0; // 站在車頂/屋頂時牆的判定跟著腳高走
   if (obj === player && player.safeT > 0) { // 重生保護:短暫無碰撞,不卡模型
     obj.x = clamp(obj.x + dx, -HALF + 4, HALF - 30);
     obj.z = clamp(obj.z + dz, -HALF + 4, HALF - 4);
@@ -1755,8 +1815,8 @@ function moveSolid(obj, dx, dz, r) {
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.45));
   const sx = dx / steps, sz = dz / steps;
   for (let i = 0; i < steps; i++) {
-    if (sx && !hitsSolid(obj.x + sx, obj.z, r)) obj.x += sx; else if (sx) blocked = true;
-    if (sz && !hitsSolid(obj.x, obj.z + sz, r)) obj.z += sz; else if (sz) blocked = true;
+    if (sx && !hitsSolid(obj.x + sx, obj.z, r, feetY)) obj.x += sx; else if (sx) blocked = true;
+    if (sz && !hitsSolid(obj.x, obj.z + sz, r, feetY)) obj.z += sz; else if (sz) blocked = true;
   }
   obj.x = clamp(obj.x, -HALF + 4, HALF - 30);
   obj.z = clamp(obj.z, -HALF + 4, HALF - 4);
@@ -3338,7 +3398,9 @@ const player = { mode: 'player', x: cellX(21.5), z: cellZ(21.5) + 34,
   heading: 0, speed: 0, moving: false, running: false, vx: 0, vz: 0,
   camYaw: Math.PI, camPitch: 0.34, walkPhase: 0, vehicle: null, camDistCur: 13.5, camDragT: -10,
   safeT: 0, stuckT: 0, autoRun: null, carrying: null,
-  jumpY: 0, jumpVy: 0, rollT: 0, invulnT: 0, offenses: 0, wantedT: 0 };
+  jumpY: 0, jumpVy: 0, y: 0, vy: 0, grounded: true, support: null,
+  supportRef: null, supportLX: 0, supportLZ: 0, shoulderT: 0, landReactCd: 0,
+  rollT: 0, invulnT: 0, offenses: 0, wantedT: 0 };
 updateHUD();
 const joystick = { active: false, x: 0, y: 0, mag: 0, running: false, pointerId: null };
 const vehicle = { current: null, kind: null, speed: 0 }; // QA-facing summary
@@ -3495,7 +3557,8 @@ for (const key of ['nest', 'home', 'park', 'vault', 'port', 'market', 'night', '
    滿街機車/停車全是裝飾、全城只有4台腳踏車可騎=假的。看到的車要能開。) */
 const scooters = [], cars = [];
 function vehicleCollider(v, hw, hd) {
-  const entry = { x: v.x, z: v.z, hw, hd, h: 2, dead: false };
+  const entry = { x: v.x, z: v.z, hw, hd, h: 2, base: 0,
+    top: v.kind === 'car' ? 2.04 : 1.38, kind: v.kind, dead: false };
   colliders.push(entry);
   const k = gkey(v.x, v.z);
   if (!colGrid.has(k)) colGrid.set(k, []);
@@ -3582,6 +3645,143 @@ function makeCar(c) {
 for (const c of parkedCars) if (c.drivable) makeCar(c);
 const rideables = [...bikes, ...scooters, ...cars];
 
+/* 可推模型 (2026-12-24「跳不到場景上/其他模型互動」):
+   箱子推著走/推倒/站上去,三角錐撞翻滾走。不是裝飾,是物理物件。 */
+{
+  const crateMat = std(0xb07a3e, 0.9), crateEdge = std(0x7a5226, 0.9);
+  const coneMat = std(0xe05a2e, 0.8), coneStripe = std(0xf2f2f2, 0.8);
+  const addCrate = (x, z) => {
+    if (hitsSolid(x, z, 1.1, 0)) return;
+    const g = new THREE.Group();
+    const box = new THREE.Mesh(BOX, crateMat);
+    box.scale.set(1.3, 1.3, 1.3); box.position.y = 0.65; box.castShadow = true; g.add(box);
+    for (const e of [-0.62, 0.62]) {
+      const bar = new THREE.Mesh(BOX, crateEdge);
+      bar.scale.set(1.36, 0.16, 0.16); bar.position.set(0, 1.24, e); g.add(bar);
+      const bar2 = new THREE.Mesh(BOX, crateEdge);
+      bar2.scale.set(0.16, 0.16, 1.36); bar2.position.set(e, 1.24, 0); g.add(bar2);
+    }
+    g.position.set(x, 0, z); scene.add(g);
+    pushables.push({ kind: 'crate', x, z, hw: 0.68, hd: 0.68, top: 1.3,
+      tipTop: 0.72, tipped: false, tipT: 0, vx: 0, vz: 0, group: g });
+  };
+  const addCone = (x, z) => {
+    if (hitsSolid(x, z, 0.7, 0)) return;
+    const g = new THREE.Group();
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.05, 12), coneMat);
+    cone.position.y = 0.55; cone.castShadow = true; g.add(cone);
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.24, 12), coneStripe);
+    stripe.position.y = 0.52; g.add(stripe);
+    const base = new THREE.Mesh(BOX, coneMat);
+    base.scale.set(0.85, 0.1, 0.85); base.position.y = 0.05; g.add(base);
+    g.position.set(x, 0, z); scene.add(g);
+    pushables.push({ kind: 'cone', x, z, hw: 0.42, hd: 0.42, top: 1.08,
+      tipTop: 0.4, tipped: false, tipT: 0, vx: 0, vz: 0, group: g });
+  };
+  // 出生點旁就有箱子可推可站,不用找
+  addCrate(cellX(21.5) + 6, cellZ(21.5) + 24);
+  addCrate(cellX(21.5) + 7.6, cellZ(21.5) + 24.4);
+  addCone(cellX(21.5) - 5, cellZ(21.5) + 22);
+  addCone(cellX(21.5) - 3.4, cellZ(21.5) + 22);
+  for (const key of ['market', 'night', 'station', 'home', 'nest', 'port']) {
+    const c = centerXZ(key);
+    addCrate(c.x + 12, c.z + 10); addCrate(c.x - 14, c.z + 6);
+    addCrate(c.x + 8, c.z - 16);
+    addCone(c.x + 16, c.z + 14); addCone(c.x - 10, c.z - 12);
+  }
+}
+/* 矮樓屋頂連跳階梯:挑低樓層建築,南側疊貨箱 1.5→3.0→4.5,
+   箱子/攤位/車頂之外保證有路徑連跳上屋頂,屋頂可走。 */
+{
+  const stepMat = std(0x9a6a34, 0.92);
+  const low = buildings.filter(b => b.sy > 4.6 && b.sy < 6.4
+    && ['nest', 'market', 'night', 'home'].includes(b.district));
+  let placed = 0;
+  for (let i = 0; i < low.length && placed < 8; i += Math.max(1, Math.floor(low.length / 14))) {
+    const b = low[i];
+    const hd = b.sz / 2;
+    // 沿南牆排在巷子裡(巷寬約1.6,往南疊會插進對面建築)
+    const spots = [[b.x - 3.4, b.z + hd + 0.75, 1.5], [b.x - 1.15, b.z + hd + 0.75, 3.0],
+                   [b.x + 1.1, b.z + hd + 0.75, 4.5]];
+    // 不准疊進大道車行道
+    let bad = false;
+    for (const [x, z] of spots) for (let k = 0; k <= 40; k += 8)
+      if (Math.abs(z - roadCoord(k)) < 8.2 || Math.abs(x - roadCoord(k)) < 8.2) bad = true;
+    if (bad) continue;
+    for (const [x, z, top] of spots) {
+      const m = new THREE.Mesh(BOX, stepMat);
+      m.scale.set(2.2, top, 1.5); m.position.set(x, top / 2, z);
+      m.castShadow = true; m.receiveShadow = true; scene.add(m);
+      const entry = { x, z, hw: 1.1, hd: 0.75, h: top, base: 0, top, kind: 'step' };
+      colliders.push(entry);
+      const k = gkey(x, z);
+      if (!colGrid.has(k)) colGrid.set(k, []);
+      colGrid.get(k).push(entry);
+    }
+    placed++;
+  }
+}
+/* 推箱子/撞三角錐:玩家貼著推,箱子跟著走;推不動又衝太快就推倒 */
+function pushableDestFree(b, nx, nz) {
+  if (nx > HALF - 32 || Math.abs(nx) > HALF - 5 || Math.abs(nz) > HALF - 5) return false;
+  for (const c of nearColliders(nx, nz, colGrid))
+    if (!c.dead && blocksAt(c, nx, nz, 0.6, 0)) return false;
+  for (const o of pushables)
+    if (o !== b && Math.abs(o.x - nx) < 1.25 && Math.abs(o.z - nz) < 1.25) return false;
+  return true;
+}
+function tipPushable(b, dirx, dirz) {
+  if (b.tipped) return;
+  b.tipped = true; b.tipT = 0.0001;
+  b.vx = dirx * (b.kind === 'cone' ? 9 : 3.5);
+  b.vz = dirz * (b.kind === 'cone' ? 9 : 3.5);
+  boomSound(b.kind === 'cone' ? 2 : 5);
+  burst(b.x, 0.7, b.z, 0xd8c8a8, 10, 4);
+  if (catBubble) catBubble.say(b.kind === 'cone' ? '三角錐倒了喵！' : '箱子推倒了！', 2.2);
+  for (const n of named)
+    if (Math.hypot(n.x - b.x, n.z - b.z) < 34 && !n.bubble.talking) {
+      n.bubble.say('市長又在拆家了…', 2.6); n.waveT = 1.6; break;
+    }
+}
+function updatePushables(dt) {
+  for (const b of pushables) {
+    if (b.tipT > 0 && b.tipT < 1) { // 倒下動畫
+      b.tipT = Math.min(1, b.tipT + dt * 3.2);
+      const k = b.tipT;
+      b.group.rotation.x = k * Math.PI / 2 * 0.92;
+      b.group.position.y = Math.sin(k * Math.PI) * 0.22;
+    }
+    if (Math.abs(b.vx) + Math.abs(b.vz) > 0.05) { // 滑行+摩擦,撞牆停
+      const nx = b.x + b.vx * dt, nz = b.z + b.vz * dt;
+      if (pushableDestFree(b, nx, nz)) { b.x = nx; b.z = nz; }
+      else { b.vx *= -0.25; b.vz *= -0.25; }
+      const fr = Math.pow(0.08, dt); b.vx *= fr; b.vz *= fr;
+      b.group.position.x = b.x; b.group.position.z = b.z;
+      if (b.kind === 'cone' && b.tipped) b.group.rotation.y += dt * 6;
+    }
+  }
+  // 推動判定:在地面貼著箱子走,箱子被推著走,貓變慢(有重量)
+  if (!game.started || player.vehicle || player.y > 0.45) return;
+  const speed = Math.hypot(player.vx, player.vz);
+  if (speed < 0.8) return;
+  for (const b of pushables) {
+    const dx = b.x - player.x, dz = b.z - player.z, d = Math.hypot(dx, dz);
+    if (d > 1.85 || d < 0.01) continue;
+    const toward = (player.vx * dx + player.vz * dz) / d;
+    if (toward < speed * 0.45) continue;
+    if (b.kind === 'cone' && speed > 2.6 && !b.tipped) {
+      tipPushable(b, dx / d, dz / d); continue;
+    }
+    if (b.tipped) continue;
+    const nx = b.x + player.vx * dt * 0.82, nz = b.z + player.vz * dt * 0.82;
+    if (pushableDestFree(b, nx, nz)) {
+      b.x = nx; b.z = nz;
+      b.group.position.x = nx; b.group.position.z = nz;
+      player.vx *= 0.62; player.vz *= 0.62; // 推重物變慢
+    } else if (speed > 6.5) tipPushable(b, dx / d, dz / d);
+  }
+}
+
 /* joystick (left thumb): walk, push to rim = run */
 const joyEl = document.getElementById('joy'), joyKnob = document.getElementById('joyKnob');
 const JOY_DEAD = 0.14; // 死區:拇指微偏不走路;死區外重新縮放,類比量感完整保留
@@ -3667,6 +3867,7 @@ function enterVehicle(v) {
   if (v.collider) v.collider.dead = true; // 自己開的車不擋自己
   document.body.classList.add('driving');
   player.x = v.x; player.z = v.z; player.heading = v.heading || 0;
+  player.y = 0; player.vy = 0; player.grounded = true; player.support = null;
   toast(v.delivery ? '🚚 你開上配送貨車！搖桿油門/轉向，🛑煞車，🚪下車'
     : v.kind === 'car' ? '🚗 上車！搖桿油門/轉向，🛑煞車，🚪下車'
     : v.kind === 'scooter' ? '🛵 騎上機車！搖桿油門/轉向，🛑煞車，🚪下車'
@@ -3684,6 +3885,7 @@ function exitVehicle() {
   const side = findSafeSpot(v.x + Math.cos(v.heading || 0) * 5,
     v.z - Math.sin(v.heading || 0) * 5); // 下車落車旁安全點,不卡模型
   player.x = side.x; player.z = side.z;
+  player.y = 0; player.vy = 0; player.grounded = true; player.support = null;
   player.vehicle = null; vehicle.current = null; vehicle.kind = null; vehicle.speed = 0;
   document.body.classList.remove('driving');
   catGroup.visible = true;
@@ -3732,11 +3934,82 @@ document.getElementById('meowBtn').onclick = () => {
 };
 function doJump() {
   if (!game.started || game.modalOpen || player.vehicle || player.mode !== 'player') return;
-  if (player.jumpY > 0) return;
-  player.jumpVy = player.moving ? 10.5 : 8.6; // 跑跳=撲
+  if (!player.grounded) return; // 站在車頂/攤位/屋頂也能再跳(連跳上屋頂)
+  player.vy = player.moving ? POUNCE_VY : JUMP_VY; // 跑跳=撲,apex 3.27 上雨棚
+  player.grounded = false;
   if (player.moving) { player.vx += Math.sin(player.heading) * 4.5;
     player.vz += Math.cos(player.heading) * 4.5; }
   meowSound(0.35, true);
+}
+/* 落地反應:模型不是背景,踩上去世界要有回應 */
+function onLand(surface, fallSpeed) {
+  burst(player.x, player.y + 0.25, player.z, 0xd8c8a8, fallSpeed > 11 ? 14 : 8, 4);
+  if (fallSpeed > 11) boomSound(3);
+  if (!surface || player.landReactCd > 0) return;
+  const kind = surface.kind;
+  if (kind === 'stall' || kind === 'awning') {
+    player.landReactCd = 7;
+    let best = null, bestD = 52;
+    for (const n of named) { const d = Math.hypot(n.x - player.x, n.z - player.z);
+      if (d < bestD) { bestD = d; best = n; } }
+    if (best) { best.bubble.say('市長！不要踩我的攤位啦！', 3); best.waveT = 2; }
+    if (catBubble) catBubble.say('攤位上視野最好喵', 2.4);
+  } else if (kind === 'car') {
+    player.landReactCd = 5; hornSound();
+    if (catBubble) catBubble.say('車頂！警報響了喵', 2.4);
+  } else if (kind === 'scooter' || kind === 'bike') {
+    player.landReactCd = 5;
+    if (surface.ref && surface.ref.group) surface.ref.group.rotation.z = 0.14;
+    if (catBubble) catBubble.say('機車座墊軟軟的', 2.2);
+  } else if (kind === 'truck-box' || kind === 'truck-cab') {
+    player.landReactCd = 6;
+    if (catBubble) catBubble.say('貨車頂！免費兜風喵', 2.6);
+  } else if (kind === 'building' && surface.top > 4) {
+    player.landReactCd = 9;
+    economy.happiness = clamp(economy.happiness + 1, 0, 100); updateEconHUD();
+    if (catBubble) catBubble.say('屋頂！全城都在腳下喵', 3);
+  } else if (kind === 'shoulder') {
+    if (surface.ref) surface.ref.bubble.say('欸？！市長你怎麼在我肩膀上！', 3);
+    meowSound(0.5, true);
+  }
+}
+/* 垂直一步:支撐查詢+重力+落地+移動表面攜帶(貨車/市民/推箱) */
+function updateVertical(dt) {
+  if (player.landReactCd > 0) player.landReactCd -= dt;
+  // 站在移動的東西上:跟著它走(配送貨車兜風、市民肩膀、推著的箱子)
+  if (player.grounded && player.supportRef
+      && player.supportRef.x !== undefined) {
+    const dx = player.supportRef.x - player.supportLX;
+    const dz = player.supportRef.z - player.supportLZ;
+    if (Math.abs(dx) < 6 && Math.abs(dz) < 6) { player.x += dx; player.z += dz; }
+  }
+  const sup = groundSupport(player.x, player.z, player.y);
+  const fallSpeed = -player.vy;
+  const wasAirborne = !player.grounded;
+  const step = stepVertical(player.y, player.vy, sup.top, dt, player.grounded);
+  player.y = step.y; player.vy = step.vy;
+  player.grounded = step.state === 'grounded';
+  player.support = player.grounded ? sup.surface : null;
+  player.supportRef = player.support ? (player.support.ref || null) : null;
+  if (player.supportRef) {
+    player.supportLX = player.supportRef.x; player.supportLZ = player.supportRef.z;
+  }
+  player.jumpY = player.y; player.jumpVy = player.vy; // QA 相容別名
+  if (step.landed && wasAirborne) onLand(sup.surface, fallSpeed);
+  // 肩膀站不久:市民抖肩把貓甩下來,記一筆小仇
+  if (player.grounded && player.support && player.support.kind === 'shoulder') {
+    player.shoulderT += dt;
+    if (player.shoulderT > 1.15) {
+      const n = player.support.ref;
+      player.shoulderT = 0;
+      player.vy = 7.5; player.grounded = false;
+      const dx = player.x - n.x, dz = player.z - n.z, d = Math.hypot(dx, dz) || 1;
+      player.vx = dx / d * 7; player.vz = dz / d * 7;
+      n.grudge += 1; saveNamed(n);
+      n.bubble.say('下來下來！肩膀不是貓窩！', 3);
+      meowSound(0.8, true);
+    }
+  } else player.shoulderT = 0;
 }
 document.getElementById('jumpBtn').addEventListener('pointerdown', e => {
   e.preventDefault(); doJump();
@@ -4016,15 +4289,11 @@ function updatePlayer(dt, t) {
     }
     catGroup.visible = !fp.active;
     if (player.invulnT > 0) player.invulnT -= dt;
-    if (player.jumpY > 0 || player.jumpVy > 0) { // 跳/撲/被撞飛的拋物線
-      player.jumpY += player.jumpVy * dt;
-      player.jumpVy -= 26 * dt;
-      if (player.jumpY <= 0) { player.jumpY = 0; player.jumpVy = 0;
-        burst(player.x, 0.4, player.z, 0xd8c8a8, 8, 4); }
-    }
-    const bob = player.moving ? Math.abs(Math.sin(player.walkPhase)) * (0.04 + player.speed * 0.008)
-                              : Math.sin(t * 1.8) * 0.015;
-    catGroup.position.set(player.x, bob + player.jumpY, player.z);
+    updateVertical(dt); // 跳/撲/被撞飛/站車頂攤位屋頂/走出邊緣掉落
+    const bob = player.moving && player.grounded
+      ? Math.abs(Math.sin(player.walkPhase)) * (0.04 + player.speed * 0.008)
+      : Math.sin(t * 1.8) * 0.015;
+    catGroup.position.set(player.x, bob + player.y, player.z);
     catGroup.rotation.y = player.heading;
     catGroup.rotation.x = player.moving && !dash.active && !charge.active
       ? clamp(player.speed * 0.016, 0, 0.17) : 0; // 跑起來身體前傾
@@ -4032,10 +4301,14 @@ function updatePlayer(dt, t) {
     catParts.legs.forEach((leg, i) => {
       const phase = dash.active ? (i < 2 ? 0 : Math.PI) // gallop: front pair / back pair
         : (i === 0 || i === 3) ? 0 : Math.PI; // diagonal gait
-      leg.rotation.x = player.moving
+      leg.rotation.x = !player.grounded && !dash.active
+        ? (i < 2 ? -0.85 : 0.75) // 騰空:前腳前伸後腳蹬,貓跳姿勢
+        : player.moving
         ? Math.sin(player.walkPhase + phase) *
           (dash.active ? 1.05 : clamp(0.32 + player.speed * 0.055, 0.4, 0.92)) : 0;
     });
+    if (!player.grounded && !dash.active && !charge.active)
+      catGroup.rotation.x = clamp(-player.vy * 0.02, -0.32, 0.38); // 上升抬頭下落低頭
     catParts.head.rotation.z = 0.17 + Math.sin(t * 1.3) * 0.05
       + (player.moving ? Math.sin(player.walkPhase) * 0.04 : 0);
     catParts.head.rotation.x = 0;
@@ -4050,7 +4323,7 @@ function updatePlayer(dt, t) {
       // 蓄力姿勢:壓低、屁股扭、尾巴炸毛豎起、背毛全站、耳朵壓平、抖
       const pw = charge.power;
       catGroup.scale.set(0.42 * (1 + pw * 0.16), 0.42 * (1 - pw * 0.3), 0.42 * (1 + pw * 0.12));
-      catGroup.position.y = bob - pw * 0.16;
+      catGroup.position.y = player.y + bob - pw * 0.16;
       catGroup.position.x += Math.sin(t * 46) * 0.035 * pw; // trembling
       catGroup.rotation.y += Math.sin(t * 13) * 0.09 * pw; // butt wiggle before pounce
       catGroup.rotation.x = pw * 0.22; // nose down, butt up
@@ -4069,7 +4342,7 @@ function updatePlayer(dt, t) {
       // 衝刺姿勢:身體拉長、低伏、背毛豎、尾巴炸直拖在後面
       const pw = 0.45 + dash.power * 0.55;
       catGroup.scale.set(0.42 * 0.92, 0.42 * 0.9, 0.42 * (1.22 + dash.power * 0.18));
-      catGroup.position.y = Math.abs(Math.sin(dash.phase)) * 0.22; // gallop bound
+      catGroup.position.y = player.y + Math.abs(Math.sin(dash.phase)) * 0.22; // gallop bound
       catGroup.rotation.x = -0.1 + Math.sin(dash.phase) * 0.13;
       catParts.head.rotation.x = -0.18;
       catParts.ears.forEach(ear => ear.rotation.x = -0.9);
@@ -4079,7 +4352,7 @@ function updatePlayer(dt, t) {
     } else if (dash.recoilT > 0) {
       // 撞完反彈:彈起來、甩頭、毛還炸著慢慢消
       const k = dash.recoilT / 0.42;
-      catGroup.position.y = Math.sin((1 - k) * Math.PI) * 0.55;
+      catGroup.position.y = player.y + Math.sin((1 - k) * Math.PI) * 0.55;
       catGroup.scale.set(0.42 * (1 + k * 0.1), 0.42 * (1 - k * 0.12), 0.42);
       catGroup.rotation.x = -k * 0.3;
       catParts.head.rotation.z = 0.17 + Math.sin(t * 34) * 0.24 * k;
@@ -4091,16 +4364,17 @@ function updatePlayer(dt, t) {
       catGroup.rotation.x = (1 - Math.max(player.rollT, 0) / 0.85) * Math.PI * 2;
       if (player.rollT <= 0) catGroup.rotation.x = 0;
     }
-    if (fp.active) { fp.pos.set(player.x, 0.99, player.z); }
+    if (fp.active) { fp.pos.set(player.x, player.y + 0.99, player.z); }
   } else {
     catGroup.visible = !fp.active && !player.vehicle;
-    catGroup.position.set(player.x, Math.sin(t * 1.8) * 0.015, player.z);
+    catGroup.position.set(player.x, player.y + Math.sin(t * 1.8) * 0.015, player.z);
     catGroup.rotation.y = player.heading;
     catParts.tail.forEach((seg, i) => seg.rotation.z = Math.sin(t * 2.6 - i * 0.7) * 0.28);
   }
   // third-person follow camera (default main view after start)
   catRing.visible = game.started && !fp.active && !player.vehicle;
   catRing.position.x = player.x; catRing.position.z = player.z;
+  catRing.position.y = player.y + 0.07;
   if (!charge.active) {
     catRing.material.color.set(0xffb02e);
     catRing.scale.setScalar(1.25 * (1 + Math.sin(t * 4) * 0.08));
@@ -4115,13 +4389,14 @@ function updatePlayer(dt, t) {
       player.camYaw = angleLerp(player.camYaw, camTargetYaw,
         1 - Math.pow(player.vehicle ? 0.08 : 0.3, dt));
     const vehSpeed = player.vehicle ? Math.abs(player.vehicle.speed || 0) : 0;
-    const want = player.vehicle ? (player.vehicle.delivery ? 34 : 26) + vehSpeed * 0.55
-      : dash.active ? 26 : player.running ? 23 : player.moving ? 18.5 : 13.5;
+    const want = (player.vehicle ? (player.vehicle.delivery ? 34 : 26) + vehSpeed * 0.55
+      : dash.active ? 26 : player.running ? 23 : player.moving ? 18.5 : 13.5)
+      + (player.y > 3 ? 7 : 0); // 屋頂/車頂上鏡頭退遠看全城,不貼貓屁股
     const effPitch = clamp(player.camPitch + (player.moving ? 0.17 : 0.05), 0.05, 1.2);
     const cp = Math.cos(effPitch), sp = Math.sin(effPitch);
     const dirX = Math.sin(player.camYaw) * cp, dirY = sp, dirZ = Math.cos(player.camYaw) * cp;
     // 鏡頭防遮擋:射線撞建築/地標就拉到牆前,焗米永遠不被擋住
-    const tHit = camRayT(player.x, 1.1, player.z, dirX * want, dirY * want, dirZ * want);
+    const tHit = camRayT(player.x, player.y + 1.1, player.z, dirX * want, dirY * want, dirZ * want);
     const clear = Math.max(2.4, want * tHit - 1.2); // 巷子/撞牆時鏡頭可貼近,不進牆裡
     const target = Math.min(want, clear);
     // 拉近要快(防穿牆),推遠要慢(防抖)
@@ -4129,9 +4404,9 @@ function updatePlayer(dt, t) {
     else player.camDistCur += clamp(target - player.camDistCur,
       -dt * 60, dt * 14);
     const dist = player.camDistCur;
-    camera.position.set(player.x + dirX * dist, 1.05 + dirY * dist,
+    camera.position.set(player.x + dirX * dist, player.y + 1.05 + dirY * dist,
                         player.z + dirZ * dist);
-    camera.lookAt(player.x, 0.95, player.z);
+    camera.lookAt(player.x, player.y + 0.95, player.z);
     updateFoliageFade(camera.position.x, camera.position.y, camera.position.z,
                       player.x, player.z, Math.max(dt, 0.001));
     updateBuildingFade(camera.position.x, camera.position.z, player.x, player.z,
@@ -4226,6 +4501,7 @@ function animate() {
   }
 
   updateAgents(dt, t);
+  updatePushables(dt); // 推箱子/三角錐物理
   updateNamed(dt, t);
   tickEconomy(dt);
   for (const g of gates) g.fogDisc.material.opacity = 0.42 + Math.sin(t * 1.7 + g.x) * 0.14;
@@ -4384,6 +4660,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
   interactCitizen, interactProp, propSpots, findSafeSpot, toast, get catBubble() { return catBubble; },
   buildings, buildingMesh, damageBuildings, destruction, rebuildCity, gnmState, propsState,
   dash, charge, startCharge, detonate, clawMarks, meowSound, joySet, JOY_DEAD,
+  pushables, groundSupport, dynamicSurfaces, updateVertical,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
     trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,

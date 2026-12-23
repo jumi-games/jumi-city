@@ -19,6 +19,7 @@ const PAIRS = [
   ['app/src/systems/social.ts', 'city3d/social.js'],
   ['app/src/render/bubbles.ts', 'city3d/bubbles.js'],
   ['app/src/systems/events.ts', 'city3d/events.js'],
+  ['app/src/systems/vertical.ts', 'city3d/vertical.js'],
 ];
 
 let failed = false;

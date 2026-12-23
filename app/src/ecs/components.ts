@@ -19,11 +19,6 @@ export interface InputComponent {
   z: number;
   charging: boolean;
 }
-export interface VaultComponent {
-  pressure: number;
-  bombs: number;
-  bustP: number;
-}
 export interface CrisisComponent {
   active: boolean;
   severity: number;
@@ -46,7 +41,6 @@ export interface ComponentMap {
   velocity: VelocityComponent;
   player: PlayerComponent;
   input: InputComponent;
-  vault: VaultComponent;
   crisis: CrisisComponent;
   citizen: CitizenComponent;
   landmark: LandmarkComponent;

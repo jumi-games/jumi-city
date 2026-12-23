@@ -44,7 +44,7 @@ app/
     main.js             組裝層：renderer/scene/輸入/主迴圈；不放遊戲規則
     ecs/world.js        ECS 核心 + component 工廠；不 import three、不碰 DOM
     systems/            純規則：可 import 進 node 測，不碰 DOM、不建 mesh
-      economy.js        金庫壓力/引爆機率/EV（與 tools/city-core.mjs 對齊）
+      economy.ts        經濟系統（2026-12-23 自 live 完整搬入，見下）
       citizens.js       作息相位/需求/行為決策
       crisis.js         危機升級/壓制/災變判定
       explore.js        地標發現半徑/獎勵/探索率
@@ -137,10 +137,17 @@ jobs:
 閘門誠實 FAIL 就報 FAIL，不准紙面綠燈；build 產物由 artifact/鏡像同步，
 不把產物 commit 回 repo。
 
-## 現況（骨架交付）
+## 現況
 
-- 已有：ECS 核心、五個 systems（真常數+可測純函數，非空殼）、HUD、
-  main 組裝（種子 instanced 樓塊、120 市民、5 地標、玩家移動/蓄力、
-  固定步長主迴圈）、node:test 測試、Vite 設定。
-- 未有：舊版城市生成器/地標造型/市民目的地/相機手勢/戰書圖卡/agent API
-  ——依上表順序逐段搬，不宣稱已完成遷移。
+- 已有：ECS 核心、五個 systems、HUD、main 組裝（種子 instanced 樓塊、
+  120 市民、5 地標、玩家移動/蓄力、固定步長主迴圈）、node:test、Vite。
+- **經濟系統已完整搬入並真接線（2026-12-23）**：`src/systems/economy.ts`
+  是唯一實作（生產/消費/幸福/出口換罐蓋/加速/倒塌壓產/物價人口推導，
+  與搬移前 live 公式逐條相同，parity 測試鎖住）。app 的 main 直接
+  import 並在主迴圈 tick、HUD 顯示、1/2/3 鍵加速、罐蓋錢包與 live
+  共用 `city_caps`；live `city3d/index.html` import 本檔編譯產物
+  `city3d/economy.js`（`npm run build:live` 生成，勿手改），單檔內只剩
+  DOM/存檔轉接層。`npm run check` 含 `check:live-sync` 閘門：產物與
+  TS 不同步即紅。先前骨架的假金庫壓力系統已刪除。
+- 未有：舊版城市生成器/地標造型/市民目的地/相機手勢/agent API
+  ——依上表順序逐段搬，不宣稱已完成遷移。live 單檔仍約 3.4k 行。

@@ -1,7 +1,11 @@
 export interface HudState {
   coins?: number;
-  pressure?: number;
-  bustP?: number;
+  happiness?: number;
+  stock?: number;
+  price?: number;
+  population?: number;
+  caps?: number;
+  boostLabel?: string;
   discovered?: number;
   totalLandmarks?: number;
   hour?: number;
@@ -9,8 +13,12 @@ export interface HudState {
 export function formatHud(state: HudState = {}): string {
   const {
     coins = 0,
-    pressure = 0,
-    bustP = 0,
+    happiness = 0,
+    stock = 0,
+    price = 0,
+    population = 0,
+    caps = 0,
+    boostLabel = '',
     discovered = 0,
     totalLandmarks = 0,
     hour = 0,
@@ -19,8 +27,9 @@ export function formatHud(state: HudState = {}): string {
   const mm = String(Math.floor((hour % 1) * 60)).padStart(2, '0');
   return [
     `🐱 焗米貓城 ${hh}:${mm}`,
-    `罐頭幣 ${String(Math.floor(coins))}｜金庫壓力 ${String(Math.floor(pressure))}（爆掉機率 ${String(Math.round(bustP * 100))}%）`,
-    `地標 ${String(discovered)}/${String(totalLandmarks)}｜WASD/方向鍵移動，空白鍵蓄力`,
+    `😊 幸福 ${String(Math.round(happiness))}｜📦 庫存 ${String(Math.round(stock))}｜💰 物價 ${String(price)}`,
+    `👥 人口 ${String(population)}｜🥫 罐蓋 ${String(caps)}｜罐頭幣 ${String(Math.floor(coins))}${boostLabel === '' ? '' : `｜⚡ ${boostLabel}`}`,
+    `地標 ${String(discovered)}/${String(totalLandmarks)}｜WASD 移動，空白蓄力，1/2/3 加速市場/夜市/港邊（8 罐蓋）`,
   ].join('\n');
 }
 export interface Hud {

@@ -1,7 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, Position, Velocity } from '../src/ecs/world.js';
-import { vaultBustP, vaultEV, bombCost, tickEconomy } from '../src/systems/economy.js';
+import {
+  addCaps,
+  boostedDistricts,
+  crateCount,
+  createEconomy,
+  derivePopulation,
+  derivePrice,
+  refreshDerived,
+  resetEconomy,
+  rubbleCut,
+  tickEconomy,
+  tryBoostDistrict,
+  type EconomyState,
+} from '../src/systems/economy.js';
 import { phaseAtHour, decideAction, tickNeeds } from '../src/systems/citizens.js';
 import { tickCrisis, minWorkersToContain, crisisLevel } from '../src/systems/crisis.js';
 import { scanDiscoveries, explorationRatio } from '../src/systems/explore.js';
@@ -24,13 +37,166 @@ void test('ecs query/add/remove', () => {
   assert.equal(ran, 1);
 });
 
-void test('economy formulas bounded & monotonic', () => {
-  assert.ok(vaultBustP(0) >= 0.02 && vaultBustP(600, 5) <= 0.85);
-  assert.ok(vaultBustP(300) > vaultBustP(100));
-  assert.ok(vaultEV(100) > 0);
-  assert.equal(bombCost(10), 5);
-  const s = tickEconomy({ pressure: 599, bombs: 0, bustP: 0 }, 10);
-  assert.equal(s.pressure, 600);
+void test('economy: live defaults, derived price/population, caps floor', () => {
+  const e = createEconomy();
+  assert.equal(e.happiness, 72);
+  assert.equal(e.stock, 60);
+  assert.equal(e.caps, 40);
+  assert.equal(createEconomy(-5).caps, 0);
+  assert.equal(createEconomy(41.9).caps, 41);
+  assert.equal(derivePrice(60), 11);
+  assert.equal(derivePrice(0), 19);
+  assert.equal(derivePrice(200), 4);
+  assert.equal(derivePopulation(72), 277);
+  assert.equal(derivePopulation(50), 274);
+  assert.equal(derivePopulation(0), 268);
+  refreshDerived(e);
+  assert.equal(e.price, 11);
+  assert.equal(e.population, 277);
+  assert.equal(addCaps(e, -999), 0);
+  assert.equal(crateCount(60, 90), 54);
+  assert.equal(crateCount(150, 90), 90);
+  assert.equal(rubbleCut(0), 1);
+  assert.ok(Math.abs(rubbleCut(10) - 0.55) < 1e-9);
+  assert.equal(rubbleCut(100), 0.25);
+});
+
+void test('economy: tick gating, 0.5s step, production/consumption/happiness', () => {
+  const e = createEconomy();
+  e.boost.market = 5;
+  assert.deepEqual(tickEconomy(e, 1, { running: false }), { stepped: false, capsEarned: 0 });
+  assert.equal(e.stock, 60);
+  assert.equal(e.boost.market, 5); // 未開班連 boost 都不衰減（live 行為）
+  e.boost.market = 0;
+  assert.equal(tickEconomy(e, 0.4, { running: true }).stepped, false);
+  assert.equal(tickEconomy(e, 0.1, { running: true }).stepped, true);
+  // step=0.5：生產 (2.1+1.5)*0.5=1.8，消費 3.3*0.5=1.65，健康庫存幸福 +0.16
+  assert.ok(Math.abs(e.stock - 60.15) < 1e-9);
+  assert.ok(Math.abs(e.produced - 1.8) < 1e-9);
+  assert.ok(Math.abs(e.consumed - 1.65) < 1e-9);
+  assert.ok(Math.abs(e.happiness - 72.16) < 1e-9);
+  const poor = createEconomy();
+  poor.stock = 10;
+  tickEconomy(poor, 1, { running: true });
+  assert.ok(Math.abs(poor.stock - 10.3) < 1e-9);
+  assert.ok(Math.abs(poor.happiness - 70.9) < 1e-9); // 缺貨 -1.1/s
+});
+
+void test('economy: export surplus converts to caps, boost costs and doubles', () => {
+  const e = createEconomy();
+  e.stock = 100;
+  const r = tickEconomy(e, 2, { running: true });
+  assert.equal(r.capsEarned, 4);
+  assert.equal(e.caps, 44);
+  assert.equal(e.exported, 6);
+  assert.ok(Math.abs(e.stock - 94.2) < 1e-9);
+  const broke = createEconomy(7);
+  assert.equal(tryBoostDistrict(broke, 'market').ok, false);
+  assert.equal(broke.caps, 7);
+  assert.equal(broke.boost.market, 0);
+  assert.equal(tryBoostDistrict(e, 'market').ok, true);
+  assert.equal(e.caps, 36);
+  assert.equal(e.boost.market, 20);
+  assert.deepEqual(boostedDistricts(e), ['market']);
+  const before = e.produced;
+  tickEconomy(e, 0.5, { running: true });
+  // boost 先衰減 0.5 仍生效：生產 (2.1*2+1.5)*0.5=2.85
+  assert.ok(Math.abs(e.produced - before - 2.85) < 1e-9);
+  assert.equal(e.boost.market, 19.5);
+});
+
+void test('economy: rubble cuts production, reset keeps caps wallet', () => {
+  const e = createEconomy();
+  tickEconomy(e, 1, { running: true, destroyedByDistrict: { market: 100, port: 100 } });
+  assert.ok(Math.abs(e.produced - 0.9) < 1e-9); // (2.1+1.5)*0.25*1
+  e.caps = 33;
+  e.happiness = 10;
+  e.stock = 5;
+  e.exported = 12;
+  resetEconomy(e);
+  assert.equal(e.caps, 33);
+  assert.equal(e.happiness, 72);
+  assert.equal(e.stock, 60);
+  assert.equal(e.exported, 0);
+  assert.deepEqual(e.boost, { market: 0, night: 0, port: 0 });
+});
+
+void test('economy: parity with pre-move live tick over a scripted shift', () => {
+  // Oracle = 搬移前 city3d/index.html 內嵌 tickEconomy 的逐行公式。
+  const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+  const oracle = {
+    happiness: 72,
+    stock: 60,
+    caps: 40,
+    produced: 0,
+    consumed: 0,
+    exported: 0,
+    boost: { market: 0, night: 0, port: 0 },
+    exportAcc: 0,
+    econT: 0,
+  };
+  const byDistrict: Record<string, number> = { market: 3, port: 20 };
+  const oracleTick = (dt: number): void => {
+    for (const k of Object.keys(oracle.boost) as (keyof typeof oracle.boost)[]) {
+      oracle.boost[k] = Math.max(0, oracle.boost[k] - dt);
+    }
+    oracle.econT += dt;
+    if (oracle.econT < 0.5) return;
+    const step = oracle.econT;
+    oracle.econT = 0;
+    const rubble = (k: string): number => clamp(1 - (byDistrict[k] ?? 0) * 0.045, 0.25, 1);
+    const prodRate =
+      2.1 * (oracle.boost.market > 0 ? 2 : 1) * rubble('market') +
+      1.5 * (oracle.boost.port > 0 ? 2 : 1) * rubble('port');
+    const consRate = 3.3 * (oracle.boost.night > 0 ? 1.35 : 1);
+    const produced = prodRate * step;
+    oracle.stock = clamp(oracle.stock + produced, 0, 110);
+    oracle.produced += produced;
+    const consumed = Math.min(oracle.stock, consRate * step);
+    oracle.stock -= consumed;
+    oracle.consumed += consumed;
+    if (oracle.stock < 15) oracle.happiness -= step * 1.1;
+    else if (oracle.stock > 28 && oracle.stock < 86) oracle.happiness += step * 0.32;
+    if (oracle.stock > 88) {
+      const ex = Math.min(oracle.stock - 84, step * 3.2);
+      oracle.stock -= ex;
+      oracle.exportAcc += ex;
+      while (oracle.exportAcc >= 6) {
+        oracle.exportAcc -= 6;
+        oracle.exported += 6;
+        oracle.caps = Math.max(0, oracle.caps + 4);
+      }
+    }
+    oracle.happiness = clamp(oracle.happiness, 0, 100);
+  };
+  const e: EconomyState = createEconomy();
+  e.stock = 108; // 先進出口區，再被消費拉回
+  oracle.stock = 108;
+  for (let i = 0; i < 60 * 180; i++) {
+    if (i === 600) {
+      assert.equal(tryBoostDistrict(e, 'night').ok, true);
+      oracle.caps -= 8;
+      oracle.boost.night = 20;
+    }
+    if (i === 3600) {
+      e.stock = 12; // 危機落地砸庫存的劇本
+      oracle.stock = 12;
+    }
+    tickEconomy(e, 1 / 60, { running: true, destroyedByDistrict: byDistrict });
+    oracleTick(1 / 60);
+  }
+  for (const k of [
+    'happiness',
+    'stock',
+    'caps',
+    'produced',
+    'consumed',
+    'exported',
+    'exportAcc',
+  ] as const) {
+    assert.ok(Math.abs(e[k] - oracle[k]) < 1e-9, `${k}: ${String(e[k])} vs ${String(oracle[k])}`);
+  }
+  assert.ok(e.exported > 0); // 劇本真的走過出口換罐蓋，不是空轉
 });
 
 void test('citizens phase & decisions', () => {
@@ -86,14 +252,20 @@ void test('player movement clamped, charge multiplier', () => {
 void test('hud format human-readable', () => {
   const text = formatHud({
     coins: 12.7,
-    pressure: 40,
-    bustP: 0.1,
+    happiness: 72.4,
+    stock: 60.2,
+    price: 11,
+    population: 277,
+    caps: 40,
+    boostLabel: '市場加速',
     discovered: 1,
     totalLandmarks: 5,
     hour: 9.5,
   });
   assert.match(text, /09:30/);
-  assert.match(text, /爆掉機率 10%/);
+  assert.match(text, /幸福 72/);
+  assert.match(text, /罐蓋 40/);
+  assert.match(text, /市場加速/);
 });
 
 import { clamp, createRng } from '../src/shared/index.js';

@@ -3,7 +3,14 @@
 import * as THREE from 'three';
 import { createWorld, Position, Velocity } from './ecs/world.js';
 import { createRng } from './shared/rng.js';
-import { createEconomySystem } from './systems/economy.js';
+import {
+  boostedDistricts,
+  createEconomy,
+  refreshDerived,
+  tickEconomy,
+  tryBoostDistrict,
+  type BoostDistrict,
+} from './systems/economy.js';
 import { createCitizensSystem, hourOfDay, type Clock } from './systems/citizens.js';
 import { createCrisisSystem } from './systems/crisis.js';
 import { createExploreSystem } from './systems/explore.js';
@@ -79,13 +86,30 @@ scene.add(cityMesh);
 
 const world = createWorld();
 const clock: Clock = { elapsed: 0 };
+// 經濟系統（與 live 同一實作）：罐蓋錢包與 live 共用 city_caps。
+function loadCaps(): number {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem('city_caps') ?? 'null');
+    return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v | 0) : 40;
+  } catch {
+    return 40;
+  }
+}
+const economy = createEconomy(loadCaps());
+function saveCaps(): void {
+  try {
+    localStorage.setItem('city_caps', JSON.stringify(economy.caps));
+  } catch {
+    /* 存檔失敗不擋遊戲 */
+  }
+}
+saveCaps();
 const playerId = world.addEntity({
   player: { coins: 0, charge: 0 },
   position: Position(0, 60),
   velocity: Velocity(),
   input: { x: 0, z: 0, charging: false },
 });
-world.addEntity({ vault: { pressure: 40, bombs: 0, bustP: 0 } });
 world.addEntity({ crisis: { active: false, severity: 0, level: 'none' } });
 
 const LANDMARKS: readonly { name: string; x: number; z: number }[] = [
@@ -132,7 +156,6 @@ scene.add(playerMarker);
 world
   .addSystem(createPlayerSystem())
   .addSystem(createCitizensSystem(clock))
-  .addSystem(createEconomySystem())
   .addSystem(createCrisisSystem())
   .addSystem(
     createExploreSystem((lm) => {
@@ -141,8 +164,15 @@ world
   );
 
 const keys = new Set<string>();
+const BOOST_KEYS: Readonly<Record<string, BoostDistrict>> = {
+  Digit1: 'market',
+  Digit2: 'night',
+  Digit3: 'port',
+};
 window.addEventListener('keydown', (e: KeyboardEvent) => {
   keys.add(e.code);
+  const district = BOOST_KEYS[e.code];
+  if (district !== undefined && tryBoostDistrict(economy, district).ok) saveCaps();
 });
 window.addEventListener('keyup', (e: KeyboardEvent) => {
   keys.delete(e.code);
@@ -178,6 +208,8 @@ function frame(now: number): void {
   while (acc >= STEP) {
     clock.elapsed += STEP;
     world.step(STEP);
+    const econ = tickEconomy(economy, STEP, { running: true });
+    if (econ.capsEarned > 0) saveCaps();
     for (const [, citizen, pos] of world.query('citizen', 'position')) {
       const wander = citizen.action === 'sleep' ? 0 : 3.2;
       pos.x += Math.sin(clock.elapsed * 0.4 + pos.z * 0.05) * wander * STEP;
@@ -201,14 +233,23 @@ function frame(now: number): void {
   });
   citizenMesh.instanceMatrix.needsUpdate = true;
 
-  const vaultRow = world.query('vault')[0];
-  if (!vaultRow) throw new Error('vault entity missing');
-  const vault = vaultRow[1];
+  refreshDerived(economy);
   const landmarks = world.query('landmark').map(([, l]) => l);
+  const boostNames: Readonly<Record<BoostDistrict, string>> = {
+    market: '市場加速',
+    night: '夜市加速',
+    port: '港邊加速',
+  };
   hud.update({
     coins: player.coins,
-    pressure: vault.pressure,
-    bustP: vault.bustP,
+    happiness: economy.happiness,
+    stock: economy.stock,
+    price: economy.price,
+    population: economy.population,
+    caps: economy.caps,
+    boostLabel: boostedDistricts(economy)
+      .map((k) => boostNames[k])
+      .join(' '),
     discovered: landmarks.filter((l) => l.discovered).length,
     totalLandmarks: landmarks.length,
     hour: hourOfDay(clock.elapsed),

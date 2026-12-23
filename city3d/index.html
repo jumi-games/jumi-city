@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>焗米貓城 3D 超級大城市</title>
+<meta name="description" content="焗米戰書：同一個城市、同一個 seed，守 60 秒打贏下戰書的人。輸了請焗米吃罐頭，贏了傳給下一個！">
+<meta property="og:type" content="website">
+<meta property="og:title" content="📣 焗米戰書：貓城 3D 守城">
+<meta property="og:description" content="同一個城市守 60 秒，打贏我的分數。輸了請焗米吃罐頭，贏了傳給下一個市長！">
+<meta property="og:image" content="https://jumi-games.pages.dev/assets/og-jumi.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0b1026;
     font-family:"PingFang TC","Microsoft JhengHei",system-ui,sans-serif;color:#fff7e8;
@@ -122,18 +128,18 @@
     text-shadow:0 3px 14px rgba(0,0,0,.85);}
   #postcard p{margin:0 0 14px;font-size:15px;font-weight:700;color:#ffe9c4;max-width:560px;line-height:1.6;
     text-shadow:0 2px 10px rgba(0,0,0,.9);}
-  #startBtn{font-size:19px;font-weight:900;padding:14px 42px;border:0;border-radius:999px;
+  #startBtn{font-size:20px;font-weight:900;padding:16px 48px;min-height:60px;min-width:min(84vw,320px);border:0;border-radius:999px;
     background:#ff9f2e;color:#2a1503;cursor:pointer;box-shadow:0 8px 26px rgba(0,0,0,.5);}
   #startBtn:active{transform:scale(.96);}
   #citImg{width:132px;height:132px;object-fit:cover;border-radius:18px;border:3px solid #ffd98a;
     background:#2a2f45;}
   #citHearts{font-size:20px;letter-spacing:2px;}
   .choiceRow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;}
-  #settleStats{text-align:left;display:inline-block;font-size:14px;line-height:1.8;color:#ffe9c4;}
+  #settleStats{text-align:left;display:inline-block;font-size:13px;line-height:1.55;color:#ffe9c4;}
   #settle .card{max-width:min(94vw,430px);}
-  #settleCat{width:168px;height:168px;margin:0 auto;background:url(../cat.png) -84px -6px/2688px 2688px no-repeat;
+  #settleCat{width:112px;height:112px;margin:0 auto;background:url(../cat.png) -56px -4px/1792px 1792px no-repeat;
     filter:drop-shadow(0 10px 22px rgba(0,0,0,.6));}
-  #settleScore{font-size:44px;font-weight:900;line-height:1.1;color:#ffd98a;margin:2px 0;}
+  #settleScore{font-size:38px;font-weight:900;line-height:1.1;color:#ffd98a;margin:2px 0;}
   #settleVerdict{font-size:15px;font-weight:900;color:#ffb3c8;}
   #shareBtn{display:block;width:100%;min-height:58px!important;font-size:18px;font-weight:900;border:0;
     border-radius:999px;background:#ff5d8f;color:#fff;cursor:pointer;margin:12px 0 4px;
@@ -279,6 +285,9 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createEconomy, resetEconomy, addCaps as addCapsPure, refreshDerived,
+  crateCount, boostedDistricts, tryBoostDistrict, tickEconomy as tickEconomyPure }
+  from './economy.js'; // 經濟系統唯一實作在 app/src/systems/economy.ts,此為編譯產物
 
 // three r160 vendored locally (no CDN). Hand-rolled orbit/pan/pinch,
 // procedural window shader, everything instanced where it counts.
@@ -2009,19 +2018,17 @@ const centerXZ = key => { const [ci, cj] = CENTERS[key];
   return { x: cellX(ci), z: cellZ(cj) }; };
 const LANDMARKS = { market: centerXZ('market'), night: centerXZ('night'), port: centerXZ('port') };
 
-const economy = { happiness: 72, stock: 60, price: 10, population: 274,
-  caps: Math.max(0, store.get('city_caps', 40) | 0),
-  produced: 0, consumed: 0, delivered: 0, exported: 0,
-  boost: { market: 0, night: 0, port: 0 }, districtDamage: {}, exportAcc: 0 };
+/* 經濟規則已搬入 app/src/systems/economy.ts(TS strict,node:test 覆蓋),
+   live import 其編譯產物 ./economy.js;此處只剩 DOM/存檔轉接層。 */
+const economy = createEconomy(Math.max(0, store.get('city_caps', 40) | 0));
 store.set('city_caps', economy.caps); // shared wallet with the 2D city, persisted from boot
-function addCaps(n) { economy.caps = Math.max(0, economy.caps + n);
+function addCaps(n) { addCapsPure(economy, n);
   store.set('city_caps', economy.caps); updateEconHUD(); }
 const econEl = document.getElementById('econ');
 function updateEconHUD() {
   const e = economy;
-  e.price = Math.round(clamp(19 - e.stock * 0.13, 4, 22));
-  e.population = 274 + clamp(Math.round((e.happiness - 50) / 8), -18, 12);
-  const boost = Object.keys(e.boost).filter(k => e.boost[k] > 0)
+  refreshDerived(e); // 物價/人口推導式在 TS 系統內
+  const boost = boostedDistricts(e)
     .map(k => DIST[k].name.replace('區', '') + '加速').join(' ');
   document.getElementById('capsNum').textContent = e.caps;
   document.getElementById('happyNum').textContent = Math.round(e.happiness);
@@ -2030,34 +2037,14 @@ function updateEconHUD() {
     `📦 庫存 <span class="${e.stock < 15 ? 'warn' : ''}">${Math.round(e.stock)}</span> · 💰 物價 ${e.price}<br>` +
     `👥 人口 ${e.population} · 🥫 罐蓋 ${e.caps}` +
     (boost ? `<br><span class="good">⚡ ${boost}</span>` : '');
-  crateMesh.count = Math.round(clamp(e.stock, 0, 100) / 100 * crateItems.length);
+  crateMesh.count = crateCount(e.stock, crateItems.length);
 }
-let econT = 0;
 function tickEconomy(dt) {
-  if (!game.started || game.settled || game.modalOpen) return;
-  for (const k in economy.boost) economy.boost[k] = Math.max(0, economy.boost[k] - dt);
-  econT += dt;
-  if (econT < 0.5) return;
-  const step = econT; econT = 0;
-  const rubbleCut = k => clamp(1 - (destruction.byDistrict[k] || 0) * 0.045, 0.25, 1);
-  const prodRate = 2.1 * (economy.boost.market > 0 ? 2 : 1) * rubbleCut('market')
-                 + 1.5 * (economy.boost.port > 0 ? 2 : 1) * rubbleCut('port');
-  const consRate = 3.3 * (economy.boost.night > 0 ? 1.35 : 1);
-  const produced = prodRate * step;
-  economy.stock = clamp(economy.stock + produced, 0, 110);
-  economy.produced += produced;
-  const consumed = Math.min(economy.stock, consRate * step);
-  economy.stock -= consumed; economy.consumed += consumed;
-  if (economy.stock < 15) economy.happiness -= step * 1.1;       // 缺貨：物價漲、幸福掉
-  else if (economy.stock > 28 && economy.stock < 86) economy.happiness += step * 0.32;
-  if (economy.stock > 88) {                                       // 盈餘：港邊出口換罐蓋
-    const ex = Math.min(economy.stock - 84, step * 3.2);
-    economy.stock -= ex; economy.exportAcc += ex;
-    while (economy.exportAcc >= 6) { economy.exportAcc -= 6;
-      economy.exported += 6; addCaps(4); }
-  }
-  economy.happiness = clamp(economy.happiness, 0, 100);
-  updateEconHUD();
+  const r = tickEconomyPure(economy, dt, {
+    running: game.started && !game.settled && !game.modalOpen,
+    destroyedByDistrict: destruction.byDistrict });
+  if (r.capsEarned > 0) store.set('city_caps', economy.caps);
+  if (r.stepped) updateEconHUD();
 }
 // cargo crate piles at market / night market / port, height follows stock
 const crateItems = [];
@@ -2070,8 +2057,9 @@ for (const [key, ox, oz] of [['market', 17, 10], ['night', -18, 9], ['port', -13
 }
 const crateMesh = instanced(BOX, std(0xffffff, 0.9), crateItems, { shadow: true });
 function boostDistrict(key) {
-  if (economy.caps < 8) { toast(`🥫 罐蓋不夠！加速${DIST[key].name}要 8 個（現有 ${economy.caps}）`); return; }
-  addCaps(-8); economy.boost[key] = 20;
+  const r = tryBoostDistrict(economy, key); // 扣 8 罐蓋/加速 20 秒的規則在 TS 系統
+  if (!r.ok) { toast(`🥫 罐蓋不夠！加速${DIST[key].name}要 8 個（現有 ${economy.caps}）`); return; }
+  store.set('city_caps', economy.caps);
   const c = LANDMARKS[key];
   burst(c.x, 8, c.z, 0x57e6a9, 46, 20);
   toast(`⚡ ${DIST[key].name}加速 20 秒！（−8 罐蓋）`);
@@ -2686,9 +2674,7 @@ function resetShift() {
   Object.assign(game, { score: 0, hearts: 5, combo: 0, best: 0, killed: 0, landed: 0,
     over: false, elapsed: 0, spawnT: 2.6, started: true, timeLeft: shiftDur(),
     settled: false, questsDone: 0, modalOpen: false });
-  Object.assign(economy, { happiness: 72, stock: 60, produced: 0, consumed: 0,
-    delivered: 0, exported: 0, boost: { market: 0, night: 0, port: 0 },
-    districtDamage: {}, exportAcc: 0 }); // caps persist (city_caps)
+  resetEconomy(economy); // caps persist (city_caps)
   for (const c of [...crises]) removeCrisis(c);
   rebuildCity();
   quests = [makeQuest(0, 0), makeQuest(1, 3), makeQuest(2, 8)];
@@ -2710,7 +2696,7 @@ document.getElementById('settleAgain').onclick = resetShift;
    core 沒載到（standalone）退 navigator.share → clipboard。 */
 function challengeShare() {
   const dur = shiftDur();
-  const url = 'https://jumi-games.pages.dev/city/?seed=' + citySeed +
+  const url = 'https://jumi-games.pages.dev/city/city3d/?seed=' + citySeed +
     '&vs=' + game.score + '&dur=' + dur +
     '&utm_source=share&utm_medium=result&utm_campaign=city-city3d';
   const text = '焗米戰書📣 我守貓城 ' + dur + ' 秒拿 ' + game.score + ' 分（炸掉 ' +

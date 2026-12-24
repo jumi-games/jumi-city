@@ -21,6 +21,7 @@ const PAIRS = [
   ['app/src/systems/events.ts', 'city3d/events.js'],
   ['app/src/systems/vertical.ts', 'city3d/vertical.js'],
   ['app/src/systems/police.ts', 'city3d/police.js'],
+  ['app/src/systems/traffic.ts', 'city3d/traffic.js'],
 ];
 
 let failed = false;

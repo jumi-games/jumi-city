@@ -327,6 +327,9 @@ import { policePlan, fineFor, arrestReady, sirenFreq, copSpawnPoint,
   gatherLine, fleeLine, queueScoldLine, driverDecision, plateFor,
   driverApologyLine, driverFleeShoutLine }
   from './police.js'; // 警車/群體/司機規則唯一實作在 app/src/systems/police.ts
+import { signalAt, vehicleDecision, pedDecision, queueDischargeDelay,
+  honkChance, redLightWitnessChance, TRAFFIC_LINES }
+  from './traffic.js'; // 交通號誌/斑馬線/闖紅燈目擊規則唯一實作在 app/src/systems/traffic.ts
 
 // three r160 vendored locally (no CDN). Hand-rolled orbit/pan/pinch,
 // procedural window shader, everything instanced where it counts.
@@ -1212,7 +1215,10 @@ function updateAgents(dt, t) {
       return;
     }
     if (a.crowd) { crowdCitizenStep(a, i, dt, t); return; } // 群體行為接管移動
+    const citBase = a.speed, citF = trafficCitizenFactor(a, dt, t);
+    a.speed = citBase * citF; // 等小綠人=0,趕路/闖紅燈加速,退回負值
     stepAgent(a, dt, 0.4);
+    a.speed = citBase;
     const p = agentPos(a, a.side * ROAD[roadClass(a.line)].citizenLane); // 人行道
     // 轉彎換人行道側:平滑斜切路口(斑馬線區),不瞬移
     if (a.vx === undefined || Math.hypot(p.x - a.vx, p.z - a.vz) < 2) { a.vx = p.x; a.vz = p.z; }
@@ -1220,7 +1226,7 @@ function updateAgents(dt, t) {
       p.x = a.vx; p.z = a.vz; }
     if (a.dodgeT > 0) { a.dodgeT -= dt; p.x += (a.dodgeX || 0) * a.dodgeT;
       p.z += (a.dodgeZ || 0) * a.dodgeT; }
-    const bob = Math.abs(Math.sin(t * 7 + a.phase)) * 0.14;
+    const bob = citF > 0 ? Math.abs(Math.sin(t * 7 + a.phase)) * 0.14 : 0; // 等燈不原地踏步
     const ry = a.axis === 'x' ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2)
                               : (a.dir > 0 ? 0 : Math.PI);
     dummy.rotation.set(0, ry, Math.sin(t * 7 + a.phase) * 0.07);
@@ -1246,9 +1252,15 @@ function updateAgents(dt, t) {
       p = { x: a.x, z: a.z }; ry = a.heading || 0;
     } else {
       const sp0 = a.speed;
-      if (a.driverHold) a.speed = 0; // 司機下車查看:整台停住
-      else if (a.brakeT > 0) a.speed = sp0 * 0.3;
-      else if (a.fleeT > 0) a.speed = sp0 * 1.9; // 肇事逃逸加速
+      let target = sp0 * (a.fleeT > 0 ? 1.9 : 1); // 肇事逃逸加速
+      if (a.driverHold) target = 0; // 司機下車查看:整台停住
+      else if (a.brakeT > 0) target = sp0 * 0.3;
+      else target = Math.min(target, trafficTruckCap(a, dt, t, sp0)); // 守號誌/排隊
+      if (a.curSpeed === undefined) a.curSpeed = sp0;
+      const rate = target < a.curSpeed ? 17 : 6.5; // 煞車快、起步慢(platoon 感)
+      a.curSpeed += clamp(target - a.curSpeed, -rate * dt, rate * dt);
+      if (target === 0 && a.curSpeed < 0.03) a.curSpeed = 0;
+      a.speed = a.curSpeed;
       stepAgent(a, dt, a.fleeT > 0 ? 0.75 : 0.3);
       a.speed = sp0;
       p = agentPos(a, ROAD[roadClass(a.line)].truckLane); // 靠右車道(大道外側4.8/次要1.45)
@@ -1746,6 +1758,313 @@ const propSpots = []; // 可互動物件(拜廟/夾娃娃/販賣機/叼罐頭)�
   }
   loadProps(scene, [...defs.entries()].map(([name, placements]) =>
     ({ url: `./props/${name}.glb`, placements })), propsState);
+}
+
+/* ================= 交通號誌進城 (2026-12-24 GTA 輪) =================
+   規則唯一實作在 app/src/systems/traffic.ts(時相/停線/小綠人/目擊),
+   這裡只做呈現與膠水:144 個號誌路口(雙向皆大道/次要路)燈桿+
+   行人號誌 instanced、貨車/配送守停止線排隊放行按喇叭、市民路邊
+   等小綠人/少數闖紅燈退回、玩家開車闖紅燈目擊→通緝。燈號本身
+   說話,聲光少字:不跳 HUD 字牆,喊話走市民泡泡。 */
+const trafficLog = { truckStops: 0, discharges: 0, honks: 0, pedWaits: 0,
+  pedJaywalks: 0, pedRetreats: 0, redLightRuns: 0, witnessed: 0, events: [] };
+let trafficClockOffset = 0; // QA 可注入時鐘偏移驗證完整相位(不改規則)
+let trafTime = 0; // 號誌走遊戲時間(dt 累積),慢裝置上車與燈同步,不用牆鐘
+const trafNow = () => trafTime + trafficClockOffset;
+function junctionKind(ki, kj) {
+  if (ki % 4 !== 0 || kj % 4 !== 0) return null; // 巷弄路口無號誌,讓行/看車
+  return (ki % 8 === 0 || kj % 8 === 0) ? 'avenue' : 'secondary';
+}
+const signalJunctions = [];
+for (let ki = 0; ki <= 44; ki += 4) for (let kj = 0; kj <= 44; kj += 4)
+  signalJunctions.push({ ki, kj, kind: junctionKind(ki, kj),
+    x: roadCoord(ki), z: roadCoord(kj) });
+const SIG_POLES = signalJunctions.length * 4;
+const sigPoleMesh = new THREE.InstancedMesh(BOX, std(0x2b2f3a, 0.65, 0.3), SIG_POLES);
+const sigHeadMesh = new THREE.InstancedMesh(BOX, std(0x171a22, 0.6, 0.2), SIG_POLES);
+const sigLampMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.46, 10, 8),
+  new THREE.MeshBasicMaterial({ toneMapped: false }), SIG_POLES * 3);
+const sigPedMesh = new THREE.InstancedMesh(BOX,
+  new THREE.MeshBasicMaterial({ toneMapped: false }), SIG_POLES);
+for (const m of [sigPoleMesh, sigHeadMesh, sigLampMesh, sigPedMesh]) {
+  m.frustumCulled = false; scene.add(m);
+}
+const sigPoleMeta = []; // {j: junction, axis} 每根桿管一個軸向
+signalJunctions.forEach((j, ji) => {
+  const ox = faceDist(j.ki) - 0.85, oz = faceDist(j.kj) - 0.85;
+  [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([sx, sz], ci) => {
+    const idx = ji * 4 + ci, px = j.x + sx * ox, pz = j.z + sz * oz;
+    const axis = sx * sz > 0 ? 'ns' : 'ew'; // 對角兩桿管南北、另兩桿管東西
+    sigPoleMeta.push({ j, axis });
+    dummy.rotation.set(0, 0, 0); dummy.position.set(px, 2.9, pz);
+    dummy.scale.set(0.3, 5.8, 0.3); dummy.updateMatrix();
+    sigPoleMesh.setMatrixAt(idx, dummy.matrix);
+    const face = Math.atan2(j.x - px, j.z - pz); // 燈面朝路口中心
+    dummy.rotation.set(0, face, 0); dummy.position.set(px, 5.35, pz);
+    dummy.scale.set(1.3, 2.9, 0.95); dummy.updateMatrix();
+    sigHeadMesh.setMatrixAt(idx, dummy.matrix);
+    const fx = Math.sin(face), fz = Math.cos(face);
+    [6.15, 5.35, 4.55].forEach((ly, li) => { // 紅黃綠由上而下
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(px + fx * 0.48, ly, pz + fz * 0.48);
+      dummy.scale.setScalar(1); dummy.updateMatrix();
+      sigLampMesh.setMatrixAt(idx * 3 + li, dummy.matrix);
+      sigLampMesh.setColorAt(idx * 3 + li, tmpColor.set(0x222222));
+    });
+    dummy.rotation.set(0, face, 0);
+    dummy.position.set(px + fx * 0.3, 2.75, pz + fz * 0.3);
+    dummy.scale.set(0.82, 0.82, 0.2); dummy.updateMatrix();
+    sigPedMesh.setMatrixAt(idx, dummy.matrix);
+    sigPedMesh.setColorAt(idx, tmpColor.set(0x222222));
+    const entry = { x: px, z: pz, hw: 0.24, hd: 0.24, h: 5.8, base: 0,
+      top: 5.8, kind: 'signal-pole' };
+    colliders.push(entry);
+    const k = gkey(px, pz);
+    if (!colGrid.has(k)) colGrid.set(k, []);
+    colGrid.get(k).push(entry);
+  });
+});
+let sigLightT = 0;
+function updateTrafficLights(dt, t, force = false) {
+  trafTime += dt;
+  sigLightT -= dt;
+  if (!force && sigLightT > 0) return;
+  sigLightT = 0.22;
+  const boost = 1 + nightF * 0.9; // 夜裡燈更亮,白天也看得清
+  const focus = force ? orbit.target : player; // init 時 player 尚在 TDZ,用 orbit
+  signalJunctions.forEach((j, ji) => {
+    if (!force && Math.hypot(j.x - focus.x, j.z - focus.z) > 300) return;
+    const sig = signalAt(j.kind, j.ki, j.kj, trafNow(t));
+    for (let ci = 0; ci < 4; ci++) {
+      const idx = ji * 4 + ci, axis = sigPoleMeta[idx].axis;
+      const state = sig[axis];
+      const cols = [state === 'red' ? 0xff2a1e : 0x3a1512,
+        state === 'yellow' ? 0xffc21e : 0x3a2f10,
+        state === 'green' ? 0x2eff6a : 0x0f3319];
+      cols.forEach((c, li) => sigLampMesh.setColorAt(idx * 3 + li,
+        tmpColor.set(c).multiplyScalar(boost)));
+      const ped = axis === 'ns' ? sig.pedNs : sig.pedEw;
+      const pedCol = ped === 'walk' ? 0x2eff6a
+        : ped === 'flashing' ? ((t * 2) % 1 < 0.55 ? 0x2eff6a : 0x7a4a10)
+        : 0xff5a1e; // 小綠人/閃爍/紅手掌
+      sigPedMesh.setColorAt(idx, tmpColor.set(pedCol).multiplyScalar(boost));
+    }
+  });
+  if (sigLampMesh.instanceColor) sigLampMesh.instanceColor.needsUpdate = true;
+  if (sigPedMesh.instanceColor) sigPedMesh.instanceColor.needsUpdate = true;
+}
+updateTrafficLights(0, 0, true);
+let trafficLineCd = 0;
+function trafficShout(x, z, lines, dt) {
+  trafficLineCd -= dt;
+  if (trafficLineCd > 0 || typeof named === 'undefined') return;
+  for (const n of named) {
+    if (Math.hypot(n.x - x, n.z - z) < 44 && !n.bubble.talking) {
+      n.bubble.say(pick(lines), 2.8); n.waveT = 1.6;
+      trafficLineCd = 14; return;
+    }
+  }
+}
+/* 貨車守號誌:回傳速度上限(Infinity=不限)。排隊/放行/喇叭都在這。 */
+function trafficTruckCap(a, dt, t, base) {
+  if (a.fleeT > 0) return Infinity; // 肇事逃逸不守法(那是他的選擇)
+  const kNext = a.dir > 0 ? Math.ceil((a.s + 0.01) / P + N / 2)
+                          : Math.floor((a.s - 0.01) / P + N / 2);
+  if (kNext < 0 || kNext > 44) return Infinity;
+  const ki = a.axis === 'x' ? kNext : a.line;
+  const kj = a.axis === 'x' ? a.line : kNext;
+  const kind = junctionKind(ki, kj);
+  if (!kind) return Infinity;
+  const centerDist = (roadCoord(kNext) - a.s) * a.dir;
+  const distStop = centerDist - ROAD[roadClass(kNext)].corridor / 2 - 3.2;
+  if (distStop > 36) { a.trafSig = null; a.trafStopped = false; return Infinity; }
+  const axis = a.axis === 'x' ? 'ew' : 'ns';
+  const sig = signalAt(kind, ki, kj, trafNow(t))[axis];
+  const cur = a.curSpeed ?? base;
+  if (a.trafSig && a.trafSig !== 'green' && sig === 'green' && cur < 1
+      && distStop > -2 && distStop < 32) { // 綠燈放行:排隊車頭時距一波波走
+    let pos = 0;
+    for (const o of trucks) if (o !== a && !o.delivery && o.axis === a.axis
+        && o.line === a.line && o.dir === a.dir) {
+      const gap = (o.s - a.s) * a.dir;
+      if (gap > 0 && gap < distStop + 7 && (o.curSpeed ?? o.speed) < 1.5) pos++; // 只算停線前同隊
+    }
+    a.dischargeT = queueDischargeDelay(pos);
+    trafficLog.discharges++;
+  }
+  a.trafSig = sig; a.trafDist = distStop; a.trafJunction = [ki, kj];
+  if (a.dischargeT > 0) { a.dischargeT -= dt; return 0; }
+  let gapAhead = Infinity;
+  for (const o of trucks) if (o !== a && !o.delivery && o.axis === a.axis
+      && o.line === a.line && o.dir === a.dir) {
+    const gap = (o.s - a.s) * a.dir;
+    if (gap > 0) gapAhead = Math.min(gapAhead, gap);
+  }
+  let ped = false;
+  if (distStop < 18 && distStop > -4) {
+    const jx = roadCoord(ki), jz = roadCoord(kj);
+    const hx = ROAD[roadClass(ki)].corridor / 2, hz = ROAD[roadClass(kj)].corridor / 2;
+    for (const c of citizens) if (c.x !== undefined && !c.crowd
+        && Math.abs(c.x - jx) < hx && Math.abs(c.z - jz) < hz) { ped = true; break; }
+  }
+  const act = vehicleDecision({ signal: sig, distToStopLine: distStop,
+    speed: cur, gapAhead, pedOnCrosswalk: ped });
+  a.trafAct = act;
+  if (act === 'go') { a.waited = 0; a.trafStopped = false; return Infinity; }
+  let cap = act === 'creep' ? Math.max(0.8, Math.min(base * 0.45, distStop * 0.55))
+    : act === 'stop' ? 0 : Math.max(0, distStop * 0.7);
+  if (gapAhead < 11) cap = Math.min(cap, Math.max(0, (gapAhead - 3.6) * 0.85));
+  if (cur < 0.6 && distStop > -2) {
+    if (!a.trafStopped) { a.trafStopped = true; trafficLog.truckStops++; }
+    a.waited = (a.waited || 0) + dt;
+    a.honkT = (a.honkT || 0) - dt;
+    if (a.honkT <= 0) { // 等太久/前車綠燈不走:喇叭(只在玩家聽得到範圍出聲)
+      a.honkT = 1;
+      if (rand() < honkChance(a.waited, sig === 'green', gapAhead < 9)) {
+        trafficLog.honks++;
+        if (typeof player !== 'undefined'
+            && Math.hypot((a.x || 0) - player.x, (a.z || 0) - player.z) < 78) {
+          hornSound();
+          trafficShout(a.x || 0, a.z || 0, TRAFFIC_LINES.honk, dt);
+        }
+      }
+    }
+  } else a.trafStopped = false;
+  return cap;
+}
+/* 配送貨車走大道網(自由座標):找前方號誌路口守停止線。 */
+function trafficDeliveryCap(a, dt, t) {
+  if (a.fleeT > 0 || a.driven) return Infinity;
+  const fx = Math.sin(a.heading || 0), fz = Math.cos(a.heading || 0);
+  const axis = Math.abs(fx) > Math.abs(fz) ? 'ew' : 'ns';
+  const ki0 = Math.round(a.x / P + N / 2), kj0 = Math.round(a.z / P + N / 2);
+  let best = null;
+  for (const [ki, kj] of [[ki0, kj0], [ki0 + Math.sign(fx), kj0],
+      [ki0, kj0 + Math.sign(fz)], [ki0 + Math.sign(fx), kj0 + Math.sign(fz)]]) {
+    const kind = junctionKind(ki, kj);
+    if (!kind || ki < 0 || ki > 44 || kj < 0 || kj > 44) continue;
+    const jx = roadCoord(ki), jz = roadCoord(kj);
+    const dot = (jx - a.x) * fx + (jz - a.z) * fz;
+    const lat = Math.abs((jx - a.x) * fz - (jz - a.z) * fx);
+    if (dot > 0 && dot < 44 && lat < faceDist(axis === 'ew' ? kj : ki) + 5
+        && (!best || dot < best.dot)) best = { ki, kj, kind, dot };
+  }
+  if (!best) return Infinity;
+  const distStop = best.dot
+    - ROAD[roadClass(axis === 'ew' ? best.ki : best.kj)].corridor / 2 - 3.4;
+  const sig = signalAt(best.kind, best.ki, best.kj, trafNow(t))[axis];
+  const cur = a.curSpeed ?? 15;
+  const act = vehicleDecision({ signal: sig, distToStopLine: distStop,
+    speed: cur, gapAhead: Infinity });
+  a.trafAct = act; a.trafDist = distStop; a.trafJunction = [best.ki, best.kj];
+  if (act === 'go') { a.trafStopped = false; return Infinity; }
+  if (cur < 0.6 && distStop > -2 && !a.trafStopped) {
+    a.trafStopped = true; trafficLog.truckStops++;
+  } else if (cur >= 0.6) a.trafStopped = false;
+  return act === 'creep' ? Math.max(0.8, Math.min(7, distStop * 0.55))
+    : act === 'stop' ? 0 : Math.max(0, distStop * 0.7);
+}
+/* 市民過馬路:路邊等小綠人、閃爍趕路、等太久少數闖、車太近退回。
+   無號誌路口也要看車(nearestCarEta),不是閉眼走。回傳步速倍率。 */
+function trafficCitizenFactor(a, dt, t) {
+  if (a.flee > 0) return 1; // 逃命不看燈(stepAgent 另乘逃跑倍率)
+  const kNext = a.dir > 0 ? Math.ceil((a.s + 0.01) / P + N / 2)
+                          : Math.floor((a.s - 0.01) / P + N / 2);
+  if (kNext < 0 || kNext > 44) return 1;
+  const ki = a.axis === 'x' ? kNext : a.line;
+  const kj = a.axis === 'x' ? a.line : kNext;
+  const crossCorridor = ROAD[roadClass(kNext)].corridor;
+  const centerDist = (roadCoord(kNext) - a.s) * a.dir;
+  const curbDist = centerDist - crossCorridor / 2 - 0.7;
+  if (curbDist > 7.5) { a.pedWaited = 0; a.pedStopped = false; a.jayLogged = false; return 1; }
+  if (curbDist < -(crossCorridor + 2)) return 1; // 已過完馬路
+  const kind = junctionKind(ki, kj);
+  const axis = a.axis === 'x' ? 'ew' : 'ns';
+  const ped = kind ? signalAt(kind, ki, kj, trafNow(t))[axis === 'ns' ? 'pedNs' : 'pedEw']
+                   : 'walk';
+  const jx = roadCoord(ki), jz = roadCoord(kj);
+  let eta = Infinity;
+  for (const o of trucks) {
+    if (o.delivery) {
+      if (o.x === undefined) continue;
+      const fx = Math.sin(o.heading || 0), fz = Math.cos(o.heading || 0);
+      const dot = (jx - o.x) * fx + (jz - o.z) * fz;
+      const lat = Math.abs((jx - o.x) * fz - (jz - o.z) * fx);
+      if (dot > 0 && lat < crossCorridor / 2 + 4)
+        eta = Math.min(eta, dot / Math.max(o.curSpeed ?? 12, 1));
+    } else if (o.axis !== a.axis && o.line === kNext) {
+      const dist = (roadCoord(a.line) - o.s) * o.dir;
+      if (dist > 0) eta = Math.min(eta, dist / Math.max(o.curSpeed ?? o.speed, 1));
+    }
+  }
+  a.pedRollT = (a.pedRollT || 0) - dt;
+  if (a.pedRollT <= 0) { a.pedRollT = 1; a.pedRoll = rand(); }
+  if (a.hurry === undefined) a.hurry = rand();
+  const act = pedDecision({ ped, onCrosswalk: curbDist < 0,
+    secondsToCross: (crossCorridor + 2) / Math.max(a.speed, 0.5),
+    nearestCarEta: eta, waitedSec: a.pedWaited || 0,
+    hurry: a.hurry, roll: a.pedRoll ?? 0.5 });
+  a.pedAct = act; a.pedState = ped;
+  if (act === 'wait') {
+    if (curbDist > 1.2) return Math.min(1, curbDist * 0.5); // 走到路邊停
+    if (!a.pedStopped) {
+      a.pedStopped = true; trafficLog.pedWaits++;
+      trafficShout(jx, jz, TRAFFIC_LINES.waiting, dt);
+    }
+    a.pedWaited = (a.pedWaited || 0) + dt;
+    return 0;
+  }
+  a.pedStopped = false;
+  if (act === 'jaywalk') {
+    if (!a.jayLogged) {
+      a.jayLogged = true; trafficLog.pedJaywalks++;
+      trafficShout(jx, jz, TRAFFIC_LINES.jaywalkScold, dt);
+    }
+    return 1.55;
+  }
+  if (act === 'hurry') return 1.7;
+  if (act === 'retreat') {
+    a.retreatCd = (a.retreatCd || 0) - dt;
+    if (a.retreatCd <= 0) { a.retreatCd = 3; trafficLog.pedRetreats++; }
+    return -1.3;
+  }
+  return 1;
+}
+/* 玩家開車闖紅燈:沒人看見不算,有人看見喊出來+通緝+1(GTA 目擊制)。 */
+let redLightCd = 0;
+function checkPlayerRedLight(dt, t) {
+  redLightCd -= dt;
+  const v = player.vehicle;
+  if (!v || !game.started || redLightCd > 0 || Math.abs(v.speed) < 6) return;
+  const ki = Math.round(v.x / P + N / 2), kj = Math.round(v.z / P + N / 2);
+  const kind = junctionKind(ki, kj);
+  if (!kind || ki < 0 || ki > 44 || kj < 0 || kj > 44) return;
+  const jx = roadCoord(ki), jz = roadCoord(kj);
+  if (Math.abs(v.x - jx) > faceDist(ki) + 1 || Math.abs(v.z - jz) > faceDist(kj) + 1)
+    return; // 還沒進路口盒
+  const axis = Math.abs(Math.sin(v.heading || 0)) > Math.abs(Math.cos(v.heading || 0))
+    ? 'ew' : 'ns';
+  if (signalAt(kind, ki, kj, trafNow(t))[axis] !== 'red') return;
+  redLightCd = 9;
+  trafficLog.redLightRuns++;
+  let citizensNear = 0;
+  for (const c of citizens) if (c.x !== undefined
+      && Math.hypot(c.x - v.x, c.z - v.z) < 45) citizensNear++;
+  if (typeof named !== 'undefined') for (const n of named)
+    if (Math.hypot(n.x - v.x, n.z - v.z) < 45) citizensNear += 2;
+  const policeNear = police.cars.some(c => Math.hypot(c.x - v.x, c.z - v.z) < 65);
+  const chance = redLightWitnessChance(citizensNear, policeNear, nightF > 0.6);
+  const witnessed = rand() < chance;
+  trafficLog.events.push({ ki, kj, citizensNear, policeNear,
+    chance: Math.round(chance * 100) / 100, witnessed });
+  if (trafficLog.events.length > 40) trafficLog.events.shift();
+  if (witnessed) {
+    trafficLog.witnessed++;
+    addOffense(1);
+    trafficLineCd = 0;
+    trafficShout(v.x, v.z, TRAFFIC_LINES.redLightRunner, dt);
+    if (catBubble) catBubble.say('闖紅燈被看到了！', 2.6);
+  }
 }
 
 function nearColliders(x, z, grid) {
@@ -3015,7 +3334,13 @@ function stepDeliveryTruck(a, dt) {
   const target = a.wp[a.wpI];
   if (!target) return;
   const dx = target.x - a.x, dz = target.z - a.z, d = Math.hypot(dx, dz);
-  const step = 15 * (a.fleeT > 0 ? 1.85 : 1) * dt; // 肇逃加速
+  const dBase = 15 * (a.fleeT > 0 ? 1.85 : 1); // 肇逃加速
+  const dTarget = Math.min(dBase, trafficDeliveryCap(a, dt, perfNow()));
+  if (a.curSpeed === undefined) a.curSpeed = dBase;
+  const dRate = dTarget < a.curSpeed ? 16 : 6;
+  a.curSpeed += clamp(dTarget - a.curSpeed, -dRate * dt, dRate * dt);
+  if (dTarget === 0 && a.curSpeed < 0.03) a.curSpeed = 0;
+  const step = a.curSpeed * dt; // 紅燈停線、綠燈起步,配送也守號誌
   if (d < Math.max(step, 1.2)) {
     a.x = target.x; a.z = target.z; a.wpI++;
     if (a.wpI >= a.wp.length) {
@@ -5236,6 +5561,8 @@ function animate() {
   }
 
   updateAgents(dt, t);
+  updateTrafficLights(dt, t); // 號誌燈色(0.22s 節流,近處路口)
+  if (game.started) checkPlayerRedLight(dt, t); // 闖紅燈目擊→通緝
   updatePushables(dt); // 推箱子/三角錐物理
   updateNamed(dt, t);
   updatePolice(dt, t); // 警車追逐/路障/逮捕
@@ -5402,6 +5729,10 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
   dash, charge, startCharge, detonate, clawMarks, meowSound, joySet, JOY_DEAD,
   pushables, groundSupport, dynamicSurfaces, updateVertical,
   police, crowdLog, driverLog, queues, startGather, startFlee, crowdCounts,
+  trafficLog, signalJunctions, junctionKind, signalAt,
+  setTrafficClock: off => { trafficClockOffset = off; },
+  get trafficClockOffset() { return trafficClockOffset; },
+  get trafficTime() { return trafTime; },
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
     trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,
@@ -5411,6 +5742,8 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
     wanted: wantedStars(player.offenses),
     policeCars: police.cars.length, roadblock: !!police.roadblock,
     crowd: crowdCounts(),
+    traffic: { junctions: signalJunctions.length, ...trafficLog,
+      events: trafficLog.events.length },
     destroyed: destruction.destroyed, damaged: destruction.damaged, gnmLoaded: gnmState.loaded,
     dashActive: dash.active, dashImpacts: dash.impacts, chargePower: charge.power,
     propsLoaded: propsState.loaded, propsFailed: propsState.failed,

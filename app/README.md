@@ -173,6 +173,13 @@ jobs:
   製作工具，引擎不進 runtime）量產 GLB 到 `city3d/props/`；live 單檔
   import 編譯產物 `city3d/props.js`，只留擺放座標+碰撞膠水。
   `build:live`/`check:live-sync` 已含 props.ts。
+- **警察/群體/司機規則已新建並真接線（2026-12-24）**：
+  `src/systems/police.ts` 是唯一實作（警力編制/路網追逐轉向/攔截預判/
+  路障落點/逮捕罰款、圍觀半圓/成群逃跑推擠/排隊站位、司機下車查看
+  vs 肇逃決策與車牌，零 import 純規則有單元測試）。live
+  `city3d/index.html` import 編譯產物 `city3d/police.js`，只留
+  警車/警員/司機身體、警燈警笛、市民群體移動呈現膠水。
+  `build:live`/`check:live-sync` 已含 police.ts。
 - 未有：舊版城市生成器（建築/樹/攤位資料）/地標造型/市民目的地/
   相機手勢/agent API/rng 段——依上表順序逐段搬，不宣稱已完成遷移。
   live 單檔仍約 3.5k 行。

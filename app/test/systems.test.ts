@@ -593,3 +593,140 @@ void test('vertical: land on top, walk off edge falls, no teleport from below', 
   const below = stepVertical(2.1, -1, 3.1, 1 / 30, false);
   assert.equal(below.state, 'airborne', '雨棚下跳不能瞬移上棚');
 });
+
+import {
+  policePlan,
+  fineFor,
+  arrestReady,
+  sirenFreq,
+  copSpawnPoint,
+  copDriveTarget,
+  stepCop,
+  roadblockSpot,
+  gatherSlots,
+  fleeStep,
+  queueSlots,
+  driverDecision,
+  plateFor,
+  driverFleeShoutLine,
+  type CopState,
+} from '../src/systems/police.js';
+
+void test('police: plan scales with stars, fine grows, siren two-tone', () => {
+  assert.equal(policePlan(0).chaseCars, 0);
+  assert.equal(policePlan(1).chaseCars, 0, '1 星還不出警車');
+  assert.equal(policePlan(2).chaseCars, 1, '2 星一台追');
+  assert.equal(policePlan(2).roadblocks, 1, '2 星就有路障');
+  assert.equal(policePlan(3).chaseCars, 2, '3 星第二台加入');
+  assert.ok(policePlan(3).conesPerBlock > policePlan(2).conesPerBlock, '3 星路障升級');
+  assert.ok(fineFor(3) > fineFor(2) && fineFor(2) > fineFor(1) && fineFor(0) === 0);
+  assert.notEqual(sirenFreq(0), sirenFreq(0.4), '警笛雙音切換');
+  assert.equal(sirenFreq(0), sirenFreq(0.72), '警笛週期回原音');
+});
+
+void test('police: arrest only on foot, close, slow', () => {
+  assert.equal(arrestReady(3, 0, false), true);
+  assert.equal(arrestReady(3, 10, false), false, '跑太快抓不到');
+  assert.equal(arrestReady(3, 0, true), false, '開車中不能直接逮捕，要先逼停');
+  assert.equal(arrestReady(9, 0, false), false, '太遠不算抓到');
+});
+
+void test('police: spawn snaps to road behind player', () => {
+  const p = copSpawnPoint({ x: 10, z: 10 }, 0, 18, 80, 0);
+  assert.ok(p.z < -50, '出生在玩家後方');
+  assert.ok(Math.abs(p.x % 18) < 0.01 || Math.abs(p.z % 18) < 0.01, '吸附道路中心線');
+});
+
+void test('police: far cop follows road grid, near cop intercepts ahead', () => {
+  // 警車在水平大道 z=0、玩家在 (90, 90)：遠距離目標是路口不是直線穿樓
+  const far = copDriveTarget({ x: 0, z: 4.8 }, { x: 90, z: 90 }, 0, 0, 18, 'chase');
+  assert.equal(far.mode, 'road');
+  assert.ok(Math.abs(far.z - 4.8) < 0.01 || Math.abs(far.x % 18) < 5.6, '沿路走不抄捷徑');
+  // 近距離 + 玩家高速往 +z：攔截點在玩家前方
+  const near = copDriveTarget({ x: 0, z: -14 }, { x: 0, z: 0 }, 0, 30, 18, 'chase');
+  assert.equal(near.mode, 'direct');
+  assert.ok(near.z > 4, '瞄玩家前方預判，不追車尾');
+  // block 角色已在前方：去玩家正前方煞停封路
+  const block = copDriveTarget({ x: 0, z: 24 }, { x: 0, z: 0 }, 0, 28, 18, 'block');
+  assert.equal(block.mode, 'block-ahead');
+  assert.ok(block.z > 8 && block.z < 16, '停在玩家正前方逼停');
+});
+
+void test('police: stepCop closes distance, brakes to arrive, reverses when target behind', () => {
+  let cop: CopState = { x: 0, z: -70, heading: 0, speed: 0 };
+  let prev = 70;
+  for (let i = 0; i < 240; i++) {
+    const s = stepCop(cop, { x: 0, z: 0 }, 1 / 30, 36, 6);
+    cop = s;
+    assert.ok(s.dist <= prev + 0.01, '距離單調縮短');
+    prev = s.dist;
+  }
+  assert.ok(prev < 9, `抵達玩家旁邊停穩 dist=${prev.toFixed(1)}`);
+  assert.ok(Math.abs(cop.speed) < 3, 'arrive 減速停穩不撞人');
+  // 目標在正後方近距離：倒車貼過去
+  const back = stepCop({ x: 0, z: 0, heading: 0, speed: 0 }, { x: 0, z: -8 }, 0.5, 36, 4);
+  assert.ok(back.speed < 0 && back.z < 0, '倒車朝目標移動');
+});
+
+void test('police: roadblock ahead at intersection, car across road', () => {
+  const rb = roadblockSpot({ x: 3, z: 10 }, 0, 18, 54); // 玩家往 +z
+  assert.equal(rb.axis, 'z');
+  assert.ok(rb.z > 50, '路障在玩家前方');
+  assert.ok(Math.abs(rb.x % 18) < 0.01 && Math.abs(rb.z % 18) < 0.01, '吸附路口');
+  assert.equal(rb.carHeading, Math.PI / 2, '警車橫停封垂直路');
+});
+
+void test('crowd: gather semicircle faces center, two rows', () => {
+  const slots = gatherSlots(100, 100, 8, 7, 0);
+  assert.equal(slots.length, 8);
+  for (const s of slots) {
+    const d = Math.hypot(s.x - 100, s.z - 100);
+    assert.ok(d >= 6.9 && d <= 8.8, '圍在半徑帶上');
+    assert.ok(s.z > 100 - 2.5, '半圓在指定側，不整圈包圍');
+    const facing = Math.atan2(100 - s.x, 100 - s.z);
+    assert.ok(Math.abs(facing - s.heading) < 0.01, '面向事件中心');
+  }
+});
+
+void test('crowd: flee moves away from threat and separates neighbors', () => {
+  const a = fleeStep({ x: 5, z: 0 }, { x: 0, z: 0 }, [], 0.5, 9);
+  assert.ok(a.x > 5 && a.moved > 4, '往反方向跑且有位移');
+  // 兩人疊在一起逃：推擠讓他們分開
+  const p1 = { x: 5, z: 0 };
+  const p2 = { x: 5.4, z: 0.2 };
+  const s1 = fleeStep(p1, { x: 0, z: 0 }, [p2], 0.5, 9);
+  const s2 = fleeStep(p2, { x: 0, z: 0 }, [p1], 0.5, 9);
+  const before = Math.hypot(p1.x - p2.x, p1.z - p2.z);
+  const after = Math.hypot(s1.x - s2.x, s1.z - s2.z);
+  assert.ok(after > before, `互相推擠散開 ${before.toFixed(2)} -> ${after.toFixed(2)}`);
+});
+
+void test('crowd: queue slots line up behind anchor and advance', () => {
+  const q0 = queueSlots({ x: 0, z: 0 }, Math.PI, 5, 2.1, 0); // 隊伍往 -z 排
+  assert.equal(q0.length, 5);
+  assert.ok(q0[4] !== undefined && q0[4].z < -8, '隊尾在後方');
+  const q1 = queueSlots({ x: 0, z: 0 }, Math.PI, 5, 2.1, 0.5);
+  assert.ok(
+    q1[2] !== undefined && q0[2] !== undefined && q1[2].z > q0[2].z,
+    'advance 讓整隊往前挪',
+  );
+});
+
+void test('driver: both stop-check and flee really happen, speed raises flee odds', () => {
+  assert.equal(driverDecision(0.99, 10, 0), 'stop-check', '慢速多半下車查看');
+  assert.equal(driverDecision(0.01, 10, 0), 'flee', '也有人肇逃');
+  // 同一 roll：慢速停車、高速逃逸（機率隨車速上升）
+  assert.equal(driverDecision(0.45, 9, 0), 'stop-check');
+  assert.equal(driverDecision(0.45, 24, 0), 'flee');
+  assert.equal(driverDecision(0.44, 9, 0), 'stop-check');
+  assert.equal(driverDecision(0.44, 9, 2), 'flee', '通緝中更怕被攔');
+  let flees = 0;
+  for (let i = 0; i < 100; i++) if (driverDecision(i / 100, 14, 0) === 'flee') flees++;
+  assert.ok(flees >= 25 && flees <= 65, `兩種結果都有實質機率 flee=${String(flees)}/100`);
+});
+
+void test('driver: plate format and flee shout carries plate', () => {
+  assert.match(plateFor(42), /^[A-Z]{3}-\d{4}$/);
+  assert.equal(plateFor(42), plateFor(42), '同種子同車牌');
+  assert.ok(driverFleeShoutLine(1, plateFor(42)).includes(plateFor(42)), '喊話帶車牌');
+});

@@ -322,6 +322,11 @@ import { eventDef, pickEventKind, wantedStars }
   from './events.js'; // 邀請型事件規則唯一實作在 app/src/systems/events.ts
 import { blocksAt, supportAt, stepVertical, JUMP_VY, POUNCE_VY }
   from './vertical.js'; // 垂直碰撞/站上模型規則唯一實作在 app/src/systems/vertical.ts
+import { policePlan, fineFor, arrestReady, sirenFreq, copSpawnPoint,
+  copDriveTarget, stepCop, roadblockSpot, gatherSlots, fleeStep, queueSlots,
+  gatherLine, fleeLine, queueScoldLine, driverDecision, plateFor,
+  driverApologyLine, driverFleeShoutLine }
+  from './police.js'; // 警車/群體/司機規則唯一實作在 app/src/systems/police.ts
 
 // three r160 vendored locally (no CDN). Hand-rolled orbit/pan/pinch,
 // procedural window shader, everything instanced where it counts.
@@ -1145,6 +1150,14 @@ for (const m of [truckBox, truckCab, truckLamp]) { m.frustumCulled = false; scen
 trucks.forEach((a, i) => { truckBox.setColorAt(i, tmpColor.set(a.color));
   truckCab.setColorAt(i, tmpColor.set(0x2e3a52)); });
 
+/* 警察/群體/司機狀態(2026-12-24 GTA 輪):狀態先宣告,膠水在載具段後;
+   dynamicSurfaces 要讀警車做碰撞/站車頂,故不能等到膠水段才宣告。 */
+const police = { cars: [], roadblock: null, log: [], fleeCd: 0,
+  blockCd: 0, siren: null };
+const crowdLog = [], driverLog = [];
+const crowdState = { gatherCd: 0, pendingGather: null };
+const queues = [];
+
 // cats wandering the nest plaza + park (body + 2 ears, instanced)
 const CAT_N = 18;
 const cats = Array.from({ length: CAT_N }, (_, i) => {
@@ -1198,6 +1211,7 @@ function updateAgents(dt, t) {
       citHead.setMatrixAt(i, dummy.matrix);
       return;
     }
+    if (a.crowd) { crowdCitizenStep(a, i, dt, t); return; } // 群體行為接管移動
     stepAgent(a, dt, 0.4);
     const p = agentPos(a, a.side * ROAD[roadClass(a.line)].citizenLane); // 人行道
     // 轉彎換人行道側:平滑斜切路口(斑馬線區),不瞬移
@@ -1224,14 +1238,18 @@ function updateAgents(dt, t) {
     let p, ry;
     if (a.hitCd > 0) a.hitCd -= dt;
     if (a.brakeT > 0) a.brakeT -= dt;
+    if (a.fleeT > 0) a.fleeT -= dt; // 肇逃加速中
+    if (a.driverCd > 0) a.driverCd -= dt;
     a.tilt = (a.tilt || 0) * Math.pow(0.03, dt);
     if (a.delivery) { // market -> night/port delivery subset (see systems below)
-      if (!(a.brakeT > 0)) stepDeliveryTruck(a, dt); // 撞後/撞人後煞停
+      if (!(a.brakeT > 0) && !a.driverHold) stepDeliveryTruck(a, dt); // 撞後/司機下車查看時停住
       p = { x: a.x, z: a.z }; ry = a.heading || 0;
     } else {
       const sp0 = a.speed;
-      if (a.brakeT > 0) a.speed = sp0 * 0.3;
-      stepAgent(a, dt, 0.3);
+      if (a.driverHold) a.speed = 0; // 司機下車查看:整台停住
+      else if (a.brakeT > 0) a.speed = sp0 * 0.3;
+      else if (a.fleeT > 0) a.speed = sp0 * 1.9; // 肇事逃逸加速
+      stepAgent(a, dt, a.fleeT > 0 ? 0.75 : 0.3);
       a.speed = sp0;
       p = agentPos(a, ROAD[roadClass(a.line)].truckLane); // 靠右車道(大道外側4.8/次要1.45)
       if (a.vx === undefined || Math.hypot(p.x - a.vx, p.z - a.vz) < 2.5) { a.vx = p.x; a.vz = p.z; }
@@ -1252,7 +1270,7 @@ function updateAgents(dt, t) {
         player.vx = fx * truckSpeed * 1.15; player.vz = fz * truckSpeed * 1.15;
         player.rollT = 0.85; player.invulnT = 2; player.vy = 8.5; player.grounded = false;
         shake = 0.75; hornSound(); meowSound(1, true);
-        a.brakeT = 2.8;
+        driverReact(a, truckSpeed); // 司機下車查看或肇事逃逸(規則在 police.ts)
         if (catBubble) catBubble.say('喵嗚！被車撞了！', 3);
         for (const n of named) if (Math.hypot(n.x - player.x, n.z - player.z) < 36)
           { n.bubble.say('焗米被撞了！駕駛你停下！', 3.2); n.waveT = 2; break; }
@@ -1736,15 +1754,17 @@ function nearColliders(x, z, grid) {
     const arr = grid.get(i + ',' + j); if (arr) out.push(...arr); }
   return out;
 }
-function hitsSolid(x, z, r, feetY = 0) {
+function hitsSolid(x, z, r, feetY = 0, ignoreKinds = null) {
   if (x > HALF - 30) return true; // 港邊水域不准走進去(東霧門在cellX(40)內側)
   for (const c of nearColliders(x, z, colGrid))
-    if (!c.dead && blocksAt(c, x, z, r, feetY)) return true;
+    if (!c.dead && !(ignoreKinds && ignoreKinds.includes(c.kind))
+        && blocksAt(c, x, z, r, feetY)) return true;
   for (const c of nearColliders(x, z, trunkGrid))
     if (feetY < 2.1 && Math.hypot(x - c.x, z - c.z) < c.r + r) return true;
   // 動態表面:貨車車廂/車頭(以前能穿過去)、市民肩膀、可推箱子三角錐
   for (const s of dynamicSurfaces(x, z))
-    if (blocksAt(s, x, z, r, feetY)) return true;
+    if (!(ignoreKinds && ignoreKinds.includes(s.kind))
+        && blocksAt(s, x, z, r, feetY)) return true;
   return false;
 }
 /* 動態可站表面:載具/貨車/市民肩膀/可推物。player/named/pushables/trucks
@@ -1774,6 +1794,18 @@ function dynamicSurfaces(x, z) {
     if (n.flyT > 0 || Math.abs(n.x - x) > 4 || Math.abs(n.z - z) > 4) continue;
     out.push({ x: n.x, z: n.z, hw: 0.62, hd: 0.62, base: 2.15, top: 2.78,
       kind: 'shoulder', ref: n }); // 肩膀:下能走、跳上去站
+  }
+  for (const c of police.cars) {
+    if (c.selfSkip) continue; // 警車移動時不撞自己(同玩家載具 collider dead)
+    if (Math.abs(c.x - x) > 7 || Math.abs(c.z - z) > 7) continue;
+    out.push({ x: c.x, z: c.z, hw: 0.95, hd: 2.3, base: 0, top: 2.04,
+      heading: c.heading || 0, kind: 'police-car', ref: c });
+  }
+  if (police.roadblock) {
+    const c = police.roadblock;
+    if (Math.abs(c.x - x) <= 7 && Math.abs(c.z - z) <= 7)
+      out.push({ x: c.x, z: c.z, hw: 0.95, hd: 2.3, base: 0, top: 2.04,
+        heading: c.carHeading, kind: 'police-car', ref: c });
   }
   for (const b of pushables) {
     if (Math.abs(b.x - x) > 4 || Math.abs(b.z - z) > 4) continue;
@@ -1823,13 +1855,13 @@ function moveSolid(obj, dx, dz, r) {
   return blocked;
 }
 // 載具膠囊碰撞:車頭/車尾雙圓(半寬1.35),不再用 r3.4 大圓把車道吃掉
-function moveVehicleSolid(v, dx, dz, kindOrTruck) {
+function moveVehicleSolid(v, dx, dz, kindOrTruck, ignoreKinds = null) {
   const kind = kindOrTruck === true ? 'truck' : kindOrTruck === false ? 'bike' : kindOrTruck;
   const r = kind === 'truck' ? 1.15 : kind === 'car' ? 1.05 : kind === 'scooter' ? 0.8 : 1.0;
   const half = kind === 'truck' ? 2.4 : kind === 'car' ? 1.6 : kind === 'scooter' ? 0.7 : 0;
   const fx = Math.sin(v.heading || 0), fz = Math.cos(v.heading || 0);
-  const hitAt = (x, z) => hitsSolid(x + fx * half, z + fz * half, r)
-    || hitsSolid(x - fx * half, z - fz * half, r);
+  const hitAt = (x, z) => hitsSolid(x + fx * half, z + fz * half, r, 0, ignoreKinds)
+    || hitsSolid(x - fx * half, z - fz * half, r, 0, ignoreKinds);
   let blocked = false;
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.45));
   const sx = dx / steps, sz = dz / steps;
@@ -2350,6 +2382,8 @@ function blastAt(x, z, radius) {
     if (a.delivery && a.cargo) loseCargo(a, '爆風');
   }
   hurtNamedInBlast(x, z, radius);
+  startFlee(x, z, radius + 20, 14); // 爆炸:附近市民成群往反方向跑
+  crowdState.pendingGather = { x, z, t: 4.5 }; // 塵埃落定後圍過來看熱鬧
   if (hitCitizens) addOffense(hitCitizens); // 炸市民=通緝上升,市民躲你/警察追
   if (hitCitizens || hitTrucks) {
     const penalty = hitCitizens * 40 + hitTrucks * 25;
@@ -2410,6 +2444,10 @@ function drawMinimap(t) {
   }
   c.fillStyle = 'rgba(255,255,255,.85)';
   for (const n of named) { c.beginPath(); c.arc(px(n.x), pz(n.z), 1.5, 0, 7); c.fill(); }
+  c.fillStyle = Math.sin(t * 9) > 0 ? '#ff3b30' : '#2e7ac9'; // 警車紅藍閃爍點
+  for (const car of police.cars) { c.beginPath(); c.arc(px(car.x), pz(car.z), 2.6, 0, 7); c.fill(); }
+  if (police.roadblock) { c.fillStyle = '#ffd23e';
+    c.fillRect(px(police.roadblock.x) - 2.4, pz(police.roadblock.z) - 2.4, 4.8, 4.8); }
   // 焗米:橘色三角朝向
   const hx = px(player.x), hz = pz(player.z), ha = Math.atan2(Math.sin(player.heading), Math.cos(player.heading));
   c.fillStyle = '#ff9f2e'; c.strokeStyle = '#5a2c08'; c.lineWidth = 1;
@@ -2876,6 +2914,7 @@ function completeCityEvent() {
   if (ev.host) { ev.host.hearts = clamp(ev.host.hearts + 1, 0, 5);
     ev.host.grateful++; saveNamed(ev.host); ev.host.bubble.say(ev.def.thanks, 3.6);
     ev.host.waveT = 2.4; }
+  startGather(ev.x, ev.z, 8); // 活動現場市民圍過來慶祝
   burst(ev.x, 5, ev.z, ev.def.color, 46, 16);
   burst(ev.x, 8, ev.z, 0xfff4e2, 26, 12);
   meowSound(0.7, true);
@@ -2915,7 +2954,7 @@ function addOffense(n = 1) {
   player.offenses += n; player.wantedT = 0;
   updateHUD();
   const stars = wantedStars(player.offenses);
-  if (stars >= 2 && catBubble) catBubble.say('市民在追我了！快跑！', 2.6);
+  if (stars >= 2 && catBubble) catBubble.say('警車來了！快跑！', 2.6);
 }
 function hornSound() {
   try {
@@ -2976,7 +3015,7 @@ function stepDeliveryTruck(a, dt) {
   const target = a.wp[a.wpI];
   if (!target) return;
   const dx = target.x - a.x, dz = target.z - a.z, d = Math.hypot(dx, dz);
-  const step = 15 * dt;
+  const step = 15 * (a.fleeT > 0 ? 1.85 : 1) * dt; // 肇逃加速
   if (d < Math.max(step, 1.2)) {
     a.x = target.x; a.z = target.z; a.wpI++;
     if (a.wpI >= a.wp.length) {
@@ -3742,6 +3781,7 @@ function tipPushable(b, dirx, dirz) {
     if (Math.hypot(n.x - b.x, n.z - b.z) < 34 && !n.bubble.talking) {
       n.bubble.say('市長又在拆家了…', 2.6); n.waveT = 1.6; break;
     }
+  startGather(b.x, b.z, 6); // 推倒箱子/三角錐:附近市民圍半圓看+拍照
 }
 function updatePushables(dt) {
   for (const b of pushables) {
@@ -3780,6 +3820,700 @@ function updatePushables(dt) {
       player.vx *= 0.62; player.vz *= 0.62; // 推重物變慢
     } else if (speed > 6.5) tipPushable(b, dx / d, dz / d);
   }
+}
+
+/* ================= 警察系統 + 市民群體 + 司機反應 (2026-12-24 GTA 輪) =================
+   規則唯一實作在 app/src/systems/police.ts;這裡只做世界內呈現膠水:
+   警車/路障/警員與司機的身體、警燈警笛、市民圍觀拍照/成群逃跑/排隊。
+   通緝≥2 警車沿路網追+攔截逼停+路口路障,3 星第二台+路障升級;
+   逮捕罰款沿用通緝消退(警車看得到就不淡)。 */
+const phoneMesh = new THREE.InstancedMesh(BOX, std(0x22242e, 0.6), CIT_N);
+phoneMesh.frustumCulled = false; scene.add(phoneMesh);
+for (let i = 0; i < CIT_N; i++) {
+  dummy.position.set(0, -99, 0); dummy.scale.setScalar(0.001);
+  dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+  phoneMesh.setMatrixAt(i, dummy.matrix);
+}
+const shoutPool = Array.from({ length: 6 }, () => {
+  const bubble = new SpeechBubble(4.4);
+  scene.add(bubble.sprite);
+  return { bubble, x: 0, z: 0, ref: null };
+});
+let shoutIdx = 0;
+function crowdShout(x, z, text, ref = null) {
+  const s = shoutPool[shoutIdx++ % shoutPool.length];
+  s.x = x; s.z = z; s.ref = ref;
+  s.bubble.sprite.position.set(x, 4.6, z);
+  s.bubble.say(text, 3);
+}
+function citizenPos(a) {
+  if (a.x !== undefined) return { x: a.x, z: a.z };
+  return agentPos(a, a.side * ROAD[roadClass(a.line)].citizenLane);
+}
+function crowdCounts() {
+  const c = { gather: 0, flee: 0, queue: 0 };
+  for (const a of citizens) if (a.crowd) c[a.crowd.kind]++;
+  return c;
+}
+function releaseCitizen(a) {
+  // 群體行為結束:市民接回路網作息(吸附最近道路,不瞬移)
+  const xv = Math.round(a.x / P) * P, zh = Math.round(a.z / P) * P;
+  if (Math.abs(a.x - xv) < Math.abs(a.z - zh)) {
+    a.axis = 'z'; a.line = clamp(Math.round(a.x / P) + 22, 1, 40);
+    a.s = a.z; a.side = Math.sign(a.x - xv) || 1;
+  } else {
+    a.axis = 'x'; a.line = clamp(Math.round(a.z / P) + 22, 1, 40);
+    a.s = a.x; a.side = Math.sign(a.z - zh) || 1;
+  }
+  a.vx = a.x; a.vz = a.z; a.crowd = null;
+}
+/* 圍觀聚集:附近市民走過來圍半圓、指指點點、舉手機拍照閃光 */
+function startGather(cx, cz, count = 7) {
+  if (crowdState.gatherCd > 0) return 0;
+  const cand = citizens
+    .filter(a => !a.crowd && !(a.flyT > 0))
+    .map(a => ({ a, p: citizenPos(a) }))
+    .filter(o => Math.hypot(o.p.x - cx, o.p.z - cz) < 56)
+    .sort((u, v) => Math.hypot(u.p.x - cx, u.p.z - cz)
+                  - Math.hypot(v.p.x - cx, v.p.z - cz))
+    .slice(0, count);
+  if (cand.length < 2) return 0;
+  crowdState.gatherCd = 7;
+  const dPlayer = Math.hypot(player.x - cx, player.z - cz);
+  const sideAngle = dPlayer < 8 ? player.camYaw + Math.PI
+    : Math.atan2(cx - player.x, cz - player.z); // 站遠側面向玩家+事件
+  const slots = gatherSlots(cx, cz, cand.length, 6.8, sideAngle);
+  cand.forEach((o, i) => {
+    o.a.x = o.p.x; o.a.z = o.p.z;
+    o.a.crowd = { kind: 'gather', slot: slots[i], cx, cz,
+      t: 10 + rand() * 3, arrived: false, flashT: rr(0.3, 2), seed: i * 3 + 1 };
+  });
+  crowdShout(slots[0].x, slots[0].z, gatherLine(Math.floor(rand() * 9)), cand[0].a);
+  crowdLog.push({ kind: 'gather', at: Math.round(game.elapsed), count: cand.length,
+    x: Math.round(cx), z: Math.round(cz) });
+  return cand.length;
+}
+/* 成群逃跑:爆炸/警車/撞人時附近市民往反方向跑、互相推擠散開 */
+function startFlee(cx, cz, radius, count, source = 'blast') {
+  const cand = citizens
+    .filter(a => !(a.flyT > 0) && (!a.crowd || a.crowd.kind === 'gather'))
+    .map(a => ({ a, p: citizenPos(a) }))
+    .filter(o => Math.hypot(o.p.x - cx, o.p.z - cz) < radius)
+    .sort((u, v) => Math.hypot(u.p.x - cx, u.p.z - cz)
+                  - Math.hypot(v.p.x - cx, v.p.z - cz))
+    .slice(0, count);
+  if (!cand.length) return 0;
+  for (const o of cand) {
+    o.a.x = o.p.x; o.a.z = o.p.z;
+    o.a.crowd = { kind: 'flee', threat: { x: cx, z: cz }, t: 3.6,
+      moved: 0, fromX: o.p.x, fromZ: o.p.z };
+  }
+  if (cand.length >= 3)
+    crowdShout(cand[0].p.x, cand[0].p.z, fleeLine(Math.floor(rand() * 9)), cand[0].a);
+  crowdLog.push({ kind: 'flee', source, at: Math.round(game.elapsed),
+    count: cand.length });
+  return cand.length;
+}
+/* 群體市民一步(由 updateAgents 呼叫):移動+呈現,狀態數字可量 */
+function crowdCitizenStep(a, i, dt, t) {
+  const c = a.crowd;
+  if (a.x === undefined) { const p = citizenPos(a); a.x = p.x; a.z = p.z; }
+  let heading = a.heading || 0, lean = 0, bobFreq = 7, phoneUp = false;
+  let moving = false;
+  const moveToward = (tx, tz, speed) => {
+    const dx = tx - a.x, dz = tz - a.z, d = Math.hypot(dx, dz);
+    if (d < 0.35) return d;
+    let dirx = dx / d, dirz = dz / d;
+    // 避障:前方探測撞牆就轉向繞建築角,不直線卡死在牆邊
+    if (hitsSolid(a.x + dirx * 2.6, a.z + dirz * 2.6, 0.4)) {
+      for (const rot of [0.95, -0.95, 1.7, -1.7]) {
+        const c = Math.cos(rot), sn = Math.sin(rot);
+        const rx = dirx * c - dirz * sn, rz = dirx * sn + dirz * c;
+        if (!hitsSolid(a.x + rx * 2.6, a.z + rz * 2.6, 0.4)) { dirx = rx; dirz = rz; break; }
+      }
+    }
+    const step = Math.min(d, speed * dt);
+    const nx = a.x + dirx * step, nz = a.z + dirz * step;
+    if (!hitsSolid(nx, nz, 0.4)) { a.x = nx; a.z = nz; }
+    else if (!hitsSolid(nx, a.z, 0.4)) a.x = nx;
+    else if (!hitsSolid(a.x, nz, 0.4)) a.z = nz;
+    heading = Math.atan2(dirx, dirz); moving = true;
+    return d;
+  };
+  if (c.kind === 'gather') {
+    c.t -= dt;
+    const d = moveToward(c.slot.x, c.slot.z, 8.6); // 小跑過來圍觀
+    if (d < 1.1) {
+      c.arrived = true; heading = c.slot.heading; phoneUp = true;
+      lean = Math.sin(t * 5 + a.phase) * 0.13; // 指指點點左右晃
+      c.flashT -= dt;
+      if (c.flashT <= 0) { // 拍照閃光
+        c.flashT = rr(1.2, 3.4);
+        burst(a.x + Math.sin(heading) * 0.8, 2.3, a.z + Math.cos(heading) * 0.8,
+          0xffffff, 3, 1.6);
+        if (rand() < 0.3) crowdShout(a.x, a.z, gatherLine(c.seed++), a);
+      }
+    }
+    if (c.t <= 0) { releaseCitizen(a); phoneUp = false; }
+  } else if (c.kind === 'flee') {
+    c.t -= dt;
+    const neighbors = citizens
+      .filter(o => o !== a && o.crowd && o.crowd.kind === 'flee')
+      .map(o => ({ x: o.x, z: o.z }));
+    const step = fleeStep({ x: a.x, z: a.z }, c.threat, neighbors, dt, 9.6);
+    if (!hitsSolid(step.x, step.z, 0.4)) { a.x = step.x; a.z = step.z; }
+    else if (!hitsSolid(step.x, a.z, 0.4)) a.x = step.x;
+    else if (!hitsSolid(a.x, step.z, 0.4)) a.z = step.z;
+    c.moved += step.moved;
+    heading = step.heading; lean = 0.3; bobFreq = 13; moving = true;
+    if (c.t <= 0) {
+      c.finalMoved = Math.hypot(a.x - c.fromX, a.z - c.fromZ);
+      releaseCitizen(a);
+    }
+  } else { // queue:排隊緩慢前進,插隊時轉頭瞪玩家
+    const slot = c.queue.slots[c.slot];
+    const slotDist = Math.hypot(slot.x - a.x, slot.z - a.z);
+    const d = moveToward(slot.x, slot.z, slotDist > 18 ? 10 : slotDist > 5 ? 6 : 1.9);
+    if (d < 1.2) heading = slot.heading;
+    if (c.faceT > 0) {
+      c.faceT -= dt;
+      heading = Math.atan2(player.x - a.x, player.z - a.z);
+      lean = Math.sin(t * 9 + a.phase) * 0.1;
+    }
+    phoneUp = d < 1.2 && (Math.floor(t / 4 + a.phase) % 3 === 0); // 排隊滑手機
+    bobFreq = 4;
+  }
+  a.heading = heading;
+  const bob = moving ? Math.abs(Math.sin(t * bobFreq + a.phase)) * 0.15 : 0;
+  dummy.rotation.set(lean, heading, Math.sin(t * bobFreq + a.phase) * 0.06);
+  dummy.position.set(a.x, 1.05 * a.scale + bob, a.z);
+  dummy.scale.setScalar(a.scale); dummy.updateMatrix();
+  citBody.setMatrixAt(i, dummy.matrix);
+  dummy.position.y = 2.05 * a.scale + bob; dummy.updateMatrix();
+  citHead.setMatrixAt(i, dummy.matrix);
+  if (phoneUp) { // 舉手機拍照/滑手機
+    dummy.rotation.set(-0.4, heading, 0);
+    dummy.position.set(a.x + Math.sin(heading) * 0.72, 2.25 * a.scale + bob,
+      a.z + Math.cos(heading) * 0.72);
+    dummy.scale.set(0.34, 0.52, 0.09); dummy.updateMatrix();
+    phoneMesh.setMatrixAt(i, dummy.matrix);
+  } else {
+    dummy.position.set(0, -99, 0); dummy.scale.setScalar(0.001);
+    dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+    phoneMesh.setMatrixAt(i, dummy.matrix);
+  }
+  phoneMesh.instanceMatrix.needsUpdate = true;
+}
+/* 排隊:市場/夜市攤位前市民排隊買東西,緩慢前進,插隊被罵 */
+function makeQueue(anchor, dirAngle, count, label) {
+  const q = { anchor, dirAngle, count, label,
+    slots: queueSlots(anchor, dirAngle, count, 1.9, 0),
+    advanceT: rr(4, 7), scoldCd: 0, members: [] };
+  const cand = citizens
+    .filter(a => !a.crowd)
+    .map(a => ({ a, p: citizenPos(a) }))
+    .sort((u, v) => Math.hypot(u.p.x - anchor.x, u.p.z - anchor.z)
+                  - Math.hypot(v.p.x - anchor.x, v.p.z - anchor.z))
+    .slice(0, count);
+  cand.forEach((o, i) => {
+    o.a.x = o.p.x; o.a.z = o.p.z;
+    o.a.crowd = { kind: 'queue', queue: q, slot: i, faceT: 0 };
+    q.members.push(o.a);
+  });
+  queues.push(q);
+  return q;
+}
+makeQueue({ x: LANDMARKS.market.x - 16, z: LANDMARKS.market.z + 6 }, Math.PI / 2, 5, 'market'); // 市場廣場內,隊尾往廣場中心
+makeQueue({ x: LANDMARKS.night.x - 8, z: LANDMARKS.night.z - 3.5 }, Math.PI / 2, 6, 'night'); // 燈籠街攤位列前廣場帶
+function updateCrowd(dt, t) {
+  if (crowdState.gatherCd > 0) crowdState.gatherCd -= dt;
+  if (crowdState.pendingGather) {
+    crowdState.pendingGather.t -= dt;
+    if (crowdState.pendingGather.t <= 0) {
+      const g = crowdState.pendingGather;
+      crowdState.pendingGather = null;
+      if (wantedStars(player.offenses) < 2) { // 警車追逐中沒人敢圍觀
+        crowdState.gatherCd = 0;
+        startGather(g.x, g.z, 7);
+      }
+    }
+  }
+  for (const s of shoutPool) {
+    if (s.ref && s.ref.x !== undefined) { s.x = s.ref.x; s.z = s.ref.z; }
+    s.bubble.sprite.position.set(s.x, 4.6, s.z);
+    s.bubble.update(dt);
+  }
+  for (const q of queues) {
+    q.advanceT -= dt;
+    if (q.scoldCd > 0) q.scoldCd -= dt;
+    if (q.advanceT <= 0) { // 買完一位:整隊往前挪,第一位繞到隊尾
+      q.advanceT = rr(5.5, 8);
+      for (const m of q.members)
+        m.crowd.slot = m.crowd.slot === 0 ? q.count - 1 : m.crowd.slot - 1;
+    }
+    // 插隊判定:徒步快速切進隊伍範圍就被罵、整隊轉頭瞪
+    if (game.started && !player.vehicle && q.scoldCd <= 0) {
+      const tail = q.slots[q.count - 1];
+      const mx = (q.anchor.x + tail.x) / 2, mz = (q.anchor.z + tail.z) / 2;
+      const d = Math.hypot(player.x - mx, player.z - mz);
+      if (d < 4.6 && Math.hypot(player.vx, player.vz) > 3.5) {
+        q.scoldCd = 6;
+        for (const m of q.members) m.crowd.faceT = 2.4;
+        const front = q.members.find(m => m.crowd.slot === 1) || q.members[0];
+        crowdShout(front.x, front.z, queueScoldLine(Math.floor(rand() * 9)), front);
+        crowdLog.push({ kind: 'queue-scold', queue: q.label,
+          at: Math.round(game.elapsed) });
+      }
+    }
+  }
+}
+
+/* ---- 人形身體(警員/司機共用):膠囊身+頭+帽+手臂+泡泡 ---- */
+function makePersonFigure(color, hatColor, cap = false) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.58, 1.1, 3, 10), std(color, 0.88));
+  body.position.y = 1.45; body.castShadow = true; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10), std(0xf2c49b, 0.85));
+  head.position.y = 2.92; head.castShadow = true; g.add(head);
+  const hat = cap
+    ? new THREE.Mesh(BOX, std(hatColor, 0.8))
+    : new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.66, 10), std(hatColor, 0.8));
+  if (cap) { hat.scale.set(0.95, 0.34, 1.15); hat.position.set(0, 3.32, 0.12); }
+  else hat.position.y = 3.5;
+  g.add(hat);
+  const arms = [-1, 1].map(side => {
+    const sh = new THREE.Group(); sh.position.set(side * 0.72, 2.05, 0);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.62, 3, 8), std(color, 0.9));
+    arm.position.y = -0.48; arm.castShadow = true; sh.add(arm);
+    sh.rotation.z = side * 0.18; g.add(sh); return sh;
+  });
+  const bubble = new SpeechBubble(4.4);
+  bubble.sprite.position.y = 4.9; g.add(bubble.sprite);
+  g.visible = false; scene.add(g);
+  return { group: g, arms, bubble, x: 0, z: 0, heading: 0, phase: rand() * 6.28 };
+}
+function walkFigure(f, tx, tz, speed, dt, t) {
+  const dx = tx - f.x, dz = tz - f.z, d = Math.hypot(dx, dz);
+  if (d > 0.4) {
+    const step = Math.min(d, speed * dt);
+    f.x += dx / d * step; f.z += dz / d * step;
+    f.heading = Math.atan2(dx, dz);
+  }
+  const moving = d > 0.4;
+  f.group.position.set(f.x, moving ? Math.abs(Math.sin(t * 10 + f.phase)) * 0.16 : 0, f.z);
+  f.group.rotation.y = f.heading;
+  const swing = moving ? Math.sin(t * 10 + f.phase) * 0.65 : 0;
+  f.arms[0].rotation.x = swing; f.arms[1].rotation.x = -swing;
+  f.arms[1].rotation.z = 0.18;
+  return d;
+}
+function waveFigure(f, t) {
+  f.arms[1].rotation.z = 2.5 + Math.sin(t * 13 + f.phase) * 0.45;
+  f.arms[1].rotation.x = 0;
+}
+
+/* ---- 司機肇事:下車查看道歉 vs 肇事逃逸被喊車牌 ---- */
+const driverActors = Array.from({ length: 3 }, () => ({
+  fig: makePersonFigure(0x6e7a8a, 0x3a3a44), truck: null, state: 'idle', t: 0,
+}));
+function truckHeading(a) {
+  if (a.heading !== undefined && a.delivery) return a.heading;
+  return a.axis === 'x' ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2)
+                        : (a.dir > 0 ? 0 : Math.PI);
+}
+function driverReact(a, speed) {
+  if (a.driverHold || (a.driverCd || 0) > 0) { a.brakeT = Math.max(a.brakeT || 0, 2.8); return; }
+  const stars = wantedStars(player.offenses);
+  const action = driverDecision(rand(), speed, stars);
+  a.plate = a.plate || plateFor(trucks.indexOf(a) * 37 + 11);
+  driverLog.push({ action, speed: Math.round(speed), plate: a.plate,
+    at: Math.round(game.elapsed) });
+  if (action === 'flee') {
+    a.fleeT = 7; a.brakeT = 0; a.driverCd = 16;
+    hornSound();
+    const shout = driverFleeShoutLine(Math.floor(rand() * 9), a.plate);
+    crowdShout(a.x, a.z, shout);
+    let best = null, bestD = 40;
+    for (const n of named) {
+      const d = Math.hypot(n.x - player.x, n.z - player.z);
+      if (d < bestD) { bestD = d; best = n; }
+    }
+    if (best) { best.bubble.say(shout, 3.6); best.waveT = 2.4; }
+    if (catBubble) catBubble.say('撞了就跑？！', 2.6);
+    startFlee(a.x, a.z, 24, 8, 'driver-flee');
+    return;
+  }
+  // 下車查看:整台停住,司機下車走近焗米道歉,圍觀市民聚集
+  a.driverHold = true; a.brakeT = 3;
+  const actor = driverActors.find(d => d.state === 'idle') || driverActors[0];
+  const h = truckHeading(a);
+  actor.truck = a; actor.state = 'exit'; actor.t = 0;
+  actor.fig.x = a.x + Math.sin(h) * 2.6 + Math.cos(h) * 2.3;
+  actor.fig.z = a.z + Math.cos(h) * 2.6 - Math.sin(h) * 2.3;
+  actor.fig.group.visible = true;
+  actor.fig.bubble.say('天啊！焗米！', 2.6);
+  crowdState.gatherCd = 0;
+  startGather(player.x, player.z, 6);
+}
+function updateDrivers(dt, t) {
+  for (const actor of driverActors) {
+    if (actor.state === 'idle') continue;
+    const f = actor.fig, a = actor.truck;
+    f.bubble.update(dt);
+    if (actor.state === 'exit') {
+      const d = walkFigure(f, player.x, player.z, 8.5, dt, t);
+      if (d < 3.8) {
+        actor.state = 'apologize'; actor.t = 3.6;
+        f.heading = Math.atan2(player.x - f.x, player.z - f.z);
+        f.bubble.say(driverApologyLine(Math.floor(rand() * 9)), 3.4);
+        meowSound(0.5, true);
+      }
+    } else if (actor.state === 'apologize') {
+      actor.t -= dt;
+      f.group.position.set(f.x, 0, f.z);
+      f.group.rotation.y = Math.atan2(player.x - f.x, player.z - f.z);
+      waveFigure(f, t);
+      if (actor.t <= 0 || Math.hypot(player.x - f.x, player.z - f.z) > 34)
+        actor.state = 'return';
+    } else if (actor.state === 'return') {
+      const h = truckHeading(a);
+      const tx = a.x + Math.sin(h) * 2.6 + Math.cos(h) * 2.3;
+      const tz = a.z + Math.cos(h) * 2.6 - Math.sin(h) * 2.3;
+      if (walkFigure(f, tx, tz, 8.5, dt, t) < 1.2) {
+        actor.state = 'idle'; actor.truck = null;
+        f.group.visible = false;
+        a.driverHold = false; a.brakeT = 0; a.driverCd = 16;
+      }
+    }
+  }
+}
+
+/* ---- 警車/路障/警員 ---- */
+function makePoliceCarMesh() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(BOX, std(0xf2f2f2, 0.45, 0.25));
+  body.scale.set(1.9, 1.05, 4.6); body.position.y = 0.85; body.castShadow = true; g.add(body);
+  const stripe = new THREE.Mesh(BOX, std(0x1e4a9e, 0.5));
+  stripe.scale.set(1.96, 0.42, 4.62); stripe.position.y = 0.78; g.add(stripe);
+  const cabin = new THREE.Mesh(BOX, std(0x16283f, 0.35, 0.3));
+  cabin.scale.set(1.7, 0.72, 2.3); cabin.position.set(0, 1.68, -0.2);
+  cabin.castShadow = true; g.add(cabin);
+  const dark = std(0x1c1e26, 0.9);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.3, 12), dark);
+    wheel.rotation.z = Math.PI / 2; wheel.position.set(sx * 0.92, 0.42, sz * 1.55); g.add(wheel);
+  }
+  for (const sx of [-1, 1]) {
+    const lamp = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: 0xfff2b0, toneMapped: false }));
+    lamp.scale.set(0.42, 0.22, 0.08); lamp.position.set(sx * 0.6, 0.95, 2.32); g.add(lamp);
+  }
+  const barBase = new THREE.Mesh(BOX, dark);
+  barBase.scale.set(1.5, 0.16, 0.5); barBase.position.set(0, 2.12, -0.2); g.add(barBase);
+  const redMat = new THREE.MeshBasicMaterial({ color: 0xff3b30, toneMapped: false });
+  const blueMat = new THREE.MeshBasicMaterial({ color: 0x2e7ac9, toneMapped: false });
+  const red = new THREE.Mesh(BOX, redMat);
+  red.scale.set(0.68, 0.3, 0.44); red.position.set(-0.38, 2.34, -0.2); g.add(red);
+  const blue = new THREE.Mesh(BOX, blueMat);
+  blue.scale.set(0.68, 0.3, 0.44); blue.position.set(0.38, 2.34, -0.2); g.add(blue);
+  scene.add(g);
+  return { group: g, redMat, blueMat };
+}
+function flashPoliceLights(mesh, t, phase = 0) {
+  const on = Math.floor(t * 6 + phase) % 2 === 0;
+  mesh.redMat.color.setRGB(on ? 3.2 : 0.35, on ? 0.25 : 0.05, on ? 0.2 : 0.05);
+  mesh.blueMat.color.setRGB(on ? 0.05 : 0.2, on ? 0.1 : 0.55, on ? 0.3 : 3.2);
+}
+function playerVel() {
+  const v = player.vehicle;
+  if (v) return { x: Math.sin(v.heading || 0) * (v.speed || 0),
+    z: Math.cos(v.heading || 0) * (v.speed || 0), speed: Math.abs(v.speed || 0),
+    heading: v.heading || 0 };
+  return { x: player.vx, z: player.vz,
+    speed: Math.hypot(player.vx, player.vz), heading: player.heading };
+}
+function spawnCop(role) {
+  const pv = playerVel();
+  let pos = null;
+  for (const [dist, side] of [[78, role === 'block' ? 16 : -14], [94, 24], [64, -26], [110, 0]]) {
+    const cand = copSpawnPoint(player, pv.heading, P, dist, side);
+    cand.x = clamp(cand.x, -HALF + 10, HALF - 40);
+    cand.z = clamp(cand.z, -HALF + 10, HALF - 10);
+    if (!hitsSolid(cand.x, cand.z, 1.7)) { pos = cand; break; }
+    pos = cand;
+  }
+  const mesh = makePoliceCarMesh();
+  const car = { x: pos.x, z: pos.z, speed: 0, role, mesh,
+    heading: Math.atan2(player.x - pos.x, player.z - pos.z),
+    officer: makePersonFigure(0x1e4a9e, 0x16283f, true),
+    officerState: 'in-car', stuckT: 0, ramCd: 0, shoutCd: 2, leaveT: 0,
+    mode: 'chase', dist: Math.hypot(player.x - pos.x, player.z - pos.z) };
+  mesh.group.position.set(car.x, 0, car.z);
+  mesh.group.rotation.y = car.heading;
+  police.cars.push(car);
+  police.log.push({ kind: 'spawn', role, at: Math.round(game.elapsed),
+    dist: Math.round(car.dist) });
+  return car;
+}
+function despawnCop(car) {
+  scene.remove(car.mesh.group);
+  scene.remove(car.officer.group);
+  police.cars.splice(police.cars.indexOf(car), 1);
+}
+function makeConeMesh() {
+  const g = new THREE.Group();
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.05, 12), std(0xe05a2e, 0.8));
+  cone.position.y = 0.55; cone.castShadow = true; g.add(cone);
+  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.24, 12),
+    std(0xf2f2f2, 0.8));
+  stripe.position.y = 0.52; g.add(stripe);
+  const base = new THREE.Mesh(BOX, std(0xe05a2e, 0.8));
+  base.scale.set(0.85, 0.1, 0.85); base.position.y = 0.05; g.add(base);
+  scene.add(g);
+  return g;
+}
+function buildRoadblock(plan) {
+  const pv = playerVel();
+  let spot = roadblockSpot(player, pv.heading, P, 58);
+  for (const shift of [0, P, -P, 2 * P]) {
+    const cand = { ...spot,
+      x: spot.x + (spot.axis === 'x' ? shift : 0),
+      z: spot.z + (spot.axis === 'z' ? shift : 0) };
+    cand.x = clamp(cand.x, -HALF + 12, HALF - 42);
+    cand.z = clamp(cand.z, -HALF + 12, HALF - 12);
+    if (!hitsSolid(cand.x, cand.z, 2.2)) { spot = cand; break; }
+    spot = cand;
+  }
+  const mesh = makePoliceCarMesh();
+  mesh.group.position.set(spot.x, 0, spot.z);
+  mesh.group.rotation.y = spot.carHeading;
+  const officer = makePersonFigure(0x1e4a9e, 0x16283f, true);
+  officer.x = spot.x + (spot.axis === 'z' ? 4.6 : 0);
+  officer.z = spot.z + (spot.axis === 'x' ? 4.6 : 0);
+  officer.group.visible = true;
+  officer.group.position.set(officer.x, 0, officer.z);
+  const cones = [];
+  const n = plan.conesPerBlock;
+  const towardPlayer = spot.axis === 'z'
+    ? Math.sign(player.z - spot.z) || 1 : Math.sign(player.x - spot.x) || 1;
+  for (let i = 0; i < n; i++) {
+    const off = (i - (n - 1) / 2) * 2.1;
+    const cx = spot.x + (spot.axis === 'z' ? off : towardPlayer * 4.6);
+    const cz = spot.z + (spot.axis === 'x' ? off : towardPlayer * 4.6);
+    const group = makeConeMesh();
+    group.position.set(cx, 0, cz);
+    cones.push({ x: cx, z: cz, vx: 0, vz: 0, tipped: false, tipT: 0, group });
+  }
+  police.roadblock = { ...spot, mesh, officer, cones, shouted: false };
+  police.log.push({ kind: 'roadblock', at: Math.round(game.elapsed),
+    x: Math.round(spot.x), z: Math.round(spot.z), cones: n });
+}
+function clearRoadblock() {
+  const rb = police.roadblock;
+  if (!rb) return;
+  scene.remove(rb.mesh.group);
+  scene.remove(rb.officer.group);
+  for (const c of rb.cones) scene.remove(c.group);
+  police.roadblock = null;
+}
+function doArrest(car) {
+  const stars = wantedStars(player.offenses);
+  const fine = Math.min(economy.caps, fineFor(stars));
+  addCaps(-fine);
+  player.offenses = 0; player.wantedT = 0; updateHUD();
+  car.officer.bubble.say(`逮捕！罰 ${fine} 罐蓋，下次小心！`, 3.8);
+  if (catBubble) catBubble.say('被警車抓到了…', 2.8);
+  police.log.push({ kind: 'arrest', fine, stars, at: Math.round(game.elapsed) });
+  for (const c of police.cars) { c.mode = 'leave'; c.leaveT = 0;
+    if (c.officerState !== 'in-car') c.officerState = 'return'; }
+  clearRoadblock();
+  police.blockCd = 12;
+}
+function updateSiren(t) {
+  try {
+    if (!police.cars.length || !game.started) {
+      if (police.siren) police.siren.gain.gain.value = 0;
+      return;
+    }
+    _boomAC = _boomAC || new (window.AudioContext || window.webkitAudioContext)();
+    if (_boomAC.state === 'suspended') _boomAC.resume();
+    if (!police.siren) {
+      const osc = _boomAC.createOscillator(); osc.type = 'triangle';
+      const gain = _boomAC.createGain(); gain.gain.value = 0;
+      osc.connect(gain).connect(_boomAC.destination); osc.start();
+      police.siren = { osc, gain };
+    }
+    const nearest = Math.min(...police.cars.map(c =>
+      Math.hypot(c.x - player.x, c.z - player.z)));
+    police.siren.osc.frequency.value = sirenFreq(t);
+    police.siren.gain.gain.value = clamp(0.13 - nearest * 0.0015, 0, 0.1);
+  } catch { /* 無聲裝置不擋遊戲 */ }
+}
+function updatePolice(dt, t) {
+  const stars = wantedStars(player.offenses);
+  const plan = policePlan(stars);
+  if (police.blockCd > 0) police.blockCd -= dt;
+  if (police.fleeCd > 0) police.fleeCd -= dt;
+  if (!game.started || player.mode !== 'player') { updateSiren(t); return; }
+  const pv = playerVel();
+
+  // 編制:2 星一台追、3 星第二台攔截;星數掉下來就收隊離開
+  const active = police.cars.filter(c => c.mode === 'chase');
+  if (active.length < plan.chaseCars)
+    spawnCop(active.length === 0 ? 'chase' : 'block');
+  else if (active.length > plan.chaseCars)
+    for (const c of active.slice(plan.chaseCars)) { c.mode = 'leave'; c.leaveT = 0; }
+
+  // 路障:玩家前方路口警車橫停+三角錐;被甩遠就撤掉重設到前方
+  if (plan.roadblocks > 0 && !police.roadblock && police.blockCd <= 0 && pv.speed > 5)
+    buildRoadblock(plan);
+  if (police.roadblock) {
+    const rb = police.roadblock;
+    flashPoliceLights(rb.mesh, t, 3);
+    const rbDist = Math.hypot(rb.x - player.x, rb.z - player.z);
+    rb.officer.heading = Math.atan2(player.x - rb.officer.x, player.z - rb.officer.z);
+    rb.officer.group.rotation.y = rb.officer.heading;
+    waveFigure(rb.officer, t);
+    rb.officer.bubble.update(dt);
+    if (!rb.shouted && rbDist < 46) {
+      rb.shouted = true;
+      rb.officer.bubble.say('路障！停車受檢！', 3.4);
+      if (catBubble) catBubble.say('前面有路障！', 2.4);
+    }
+    for (const cone of rb.cones) { // 三角錐可撞開/繞道
+      if (cone.tipT > 0 && cone.tipT < 1) {
+        cone.tipT = Math.min(1, cone.tipT + dt * 3.2);
+        cone.group.rotation.x = cone.tipT * Math.PI / 2 * 0.92;
+      }
+      if (Math.abs(cone.vx) + Math.abs(cone.vz) > 0.05) {
+        cone.x += cone.vx * dt; cone.z += cone.vz * dt;
+        cone.vx *= Math.pow(0.08, dt); cone.vz *= Math.pow(0.08, dt);
+        cone.group.position.x = cone.x; cone.group.position.z = cone.z;
+        if (cone.tipped) cone.group.rotation.y += dt * 6;
+      }
+      if (!cone.tipped) {
+        const px = player.vehicle ? player.vehicle.x : player.x;
+        const pz = player.vehicle ? player.vehicle.z : player.z;
+        const d = Math.hypot(px - cone.x, pz - cone.z);
+        if (d < 2.7 && (pv.speed > 6 || dash.active)) {
+          cone.tipped = true; cone.tipT = 0.0001;
+          const dirx = pv.speed > 1 ? pv.x / pv.speed : Math.sin(player.heading);
+          const dirz = pv.speed > 1 ? pv.z / pv.speed : Math.cos(player.heading);
+          cone.vx = dirx * 11; cone.vz = dirz * 11;
+          boomSound(2);
+          police.log.push({ kind: 'cone-knocked', at: Math.round(game.elapsed) });
+        }
+      }
+    }
+    if (stars < 2 || rbDist > 125) { clearRoadblock(); police.blockCd = 5; } // 被甩掉就重設到前方
+  }
+
+  for (const car of [...police.cars]) {
+    flashPoliceLights(car.mesh, t, car.role === 'block' ? 3 : 0);
+    car.officer.bubble.update(dt);
+    if (car.ramCd > 0) car.ramCd -= dt;
+    if (car.shoutCd > 0) car.shoutCd -= dt;
+    car.dist = Math.hypot(player.x - car.x, player.z - car.z);
+
+    if (car.mode === 'leave') {
+      car.leaveT += dt;
+      if (car.officerState === 'in-car') {
+        const away = { x: car.x + (car.x - player.x), z: car.z + (car.z - player.z) };
+        const step = stepCop(car, away, dt, 30, 0);
+        car.selfSkip = true;
+        moveVehicleSolid(car, step.x - car.x, step.z - car.z, 'car', ['car', 'scooter', 'bike']);
+        car.selfSkip = false;
+        car.heading = step.heading; car.speed = step.speed;
+      } else {
+        car.speed *= Math.pow(0.05, dt);
+        if (walkFigure(car.officer, car.x, car.z, 10, dt, t) < 2.4) {
+          car.officerState = 'in-car'; car.officer.group.visible = false;
+        }
+      }
+      car.mesh.group.position.set(car.x, 0, car.z);
+      car.mesh.group.rotation.y = car.heading;
+      if (car.dist > 115 || car.leaveT > 9) despawnCop(car);
+      continue;
+    }
+
+    // 追逐/攔截:遠走路網、近切直線預判、block 車切到前方煞停
+    const target = copDriveTarget(car, player, pv.x, pv.z, P, car.role);
+    const officerOut = car.officerState !== 'in-car';
+    const arriveR = officerOut ? 6
+      : target.mode === 'block-ahead' ? 1.5
+      : !player.vehicle && car.dist < 26 ? 7.5 : 0;
+    const maxSpeed = plan.copMaxSpeed
+      + (car.dist > 95 ? 23 : car.dist > 55 ? 15 : 0); // 遠距橡皮筋,不然永遠追不上玩家極速
+    const step = stepCop(car, target, dt, maxSpeed, arriveR);
+    car.selfSkip = true;
+    const blocked = moveVehicleSolid(car, step.x - car.x, step.z - car.z, 'car', ['car', 'scooter', 'bike']);
+    car.selfSkip = false;
+    const headingDelta = step.heading - car.heading;
+    car.heading = step.heading;
+    car.speed = blocked ? step.speed * 0.35 : step.speed;
+    car.mesh.group.position.set(car.x, 0, car.z);
+    car.mesh.group.rotation.y = car.heading;
+    car.mesh.group.rotation.z = clamp(-headingDelta * 2.2, -0.12, 0.12);
+    if (blocked && Math.abs(step.speed) > 14 && car.dist < 60)
+      burst(car.x, 1.4, car.z, 0xffd23e, 10, 8);
+
+    // 卡住/被甩太遠:在玩家後方重新部署(GTA 出生邏輯)
+    if ((Math.abs(car.speed) < 1.6 && car.dist > 34 && !officerOut) || car.dist > 205)
+      car.stuckT += dt; else car.stuckT = 0;
+    if (car.stuckT > 4) {
+      const pos = copSpawnPoint(player, pv.heading, P, 68, car.role === 'block' ? 18 : -16);
+      car.x = clamp(pos.x, -HALF + 10, HALF - 40);
+      car.z = clamp(pos.z, -HALF + 10, HALF - 10);
+      car.heading = Math.atan2(player.x - car.x, player.z - car.z);
+      car.speed = 18; car.stuckT = 0;
+      police.log.push({ kind: 'respawn', at: Math.round(game.elapsed) });
+    }
+
+    // 警車追逐:路邊市民成群逃開
+    if (police.fleeCd <= 0 && Math.abs(car.speed) > 12) {
+      police.fleeCd = 1.6;
+      startFlee(car.x, car.z, 17, 8, 'police-chase');
+    }
+    if (car.shoutCd <= 0 && car.dist < 58 && !officerOut) {
+      car.shoutCd = 7;
+      crowdShout(car.x, car.z, '焗米！站住！');
+    }
+
+    // 逼停:警車撞玩家載具,速度被打掉
+    if (player.vehicle && car.dist < 5.4 && Math.abs(car.speed) > 8 && car.ramCd <= 0) {
+      car.ramCd = 1.3;
+      player.vehicle.speed *= 0.52;
+      car.speed *= 0.68;
+      shake = Math.max(shake, 0.55);
+      boomSound(18); hornSound();
+      burst((car.x + player.x) / 2, 1.6, (car.z + player.z) / 2, 0xffd23e, 22, 11);
+      if (catBubble) catBubble.say('警車在逼停我！', 2.4);
+      police.log.push({ kind: 'ram', at: Math.round(game.elapsed),
+        playerSpeed: Math.round(Math.abs(player.vehicle.speed)) });
+    }
+
+    // 警員下車逮捕:車停穩貼近、玩家慢/被逼停才下車
+    if (car.officerState === 'in-car') {
+      if (car.dist < 16 && Math.abs(car.speed) < 5.5
+          && (pv.speed < 8 || (player.vehicle && pv.speed < 3))) {
+        car.officerState = 'arrest-walk';
+        car.officer.x = car.x + Math.cos(car.heading) * 2.4;
+        car.officer.z = car.z - Math.sin(car.heading) * 2.4;
+        car.officer.group.visible = true;
+        car.officer.bubble.say('站住！下車受檢！', 3);
+      }
+    } else if (car.officerState === 'arrest-walk') {
+      const d = walkFigure(car.officer, player.x, player.z, 10.5, dt, t);
+      if (arrestReady(d, pv.speed, !!player.vehicle)
+          || (player.vehicle && pv.speed < 2.5 && d < 5.4)) doArrest(car);
+      else if (pv.speed > 13 || d > 32) car.officerState = 'return';
+    } else if (car.officerState === 'return') {
+      if (walkFigure(car.officer, car.x, car.z, 10.5, dt, t) < 2.4) {
+        car.officerState = 'in-car';
+        car.officer.group.visible = false;
+      }
+    }
+  }
+  updateSiren(t);
 }
 
 /* joystick (left thumb): walk, push to rim = run */
@@ -4160,6 +4894,7 @@ function updatePlayer(dt, t) {
           a.flyT = 0.95; a.fvx = fx * Math.abs(v.speed) * 0.75 + dx * 2;
           a.fvz = fz * Math.abs(v.speed) * 0.75 + dz * 2; a.fy = 0;
           a.flee = 3;
+          startFlee(a.x, a.z, 26, 10); // 撞人:旁觀市民成群逃開
           v.speed *= 0.72; shake = Math.max(shake, 0.35);
           hornSound();
           addOffense(1);
@@ -4503,6 +5238,9 @@ function animate() {
   updateAgents(dt, t);
   updatePushables(dt); // 推箱子/三角錐物理
   updateNamed(dt, t);
+  updatePolice(dt, t); // 警車追逐/路障/逮捕
+  updateCrowd(dt, t); // 圍觀/逃跑/排隊排程
+  updateDrivers(dt, t); // 司機下車查看
   tickEconomy(dt);
   for (const g of gates) g.fogDisc.material.opacity = 0.42 + Math.sin(t * 1.7 + g.x) * 0.14;
   if (secretRing.visible) secretRing.scale.setScalar(15 * (1 + Math.sin(t * 5) * 0.12));
@@ -4573,6 +5311,8 @@ function animate() {
     if ((frames & 15) === 0) updateHUD();
     updateCityEvent(dt);
     if (player.offenses > 0) { // 通緝隨時間淡掉,躲一陣就沒事
+      if (police.cars.some(c => Math.hypot(c.x - player.x, c.z - player.z) < 44))
+        player.wantedT = 0; // 警車看得到你就不淡,先甩掉再說(GTA)
       player.wantedT += dt;
       if (player.wantedT > 45) { player.wantedT = 0; player.offenses--;
         updateHUD();
@@ -4661,6 +5401,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
   buildings, buildingMesh, damageBuildings, destruction, rebuildCity, gnmState, propsState,
   dash, charge, startCharge, detonate, clawMarks, meowSound, joySet, JOY_DEAD,
   pushables, groundSupport, dynamicSurfaces, updateVertical,
+  police, crowdLog, driverLog, queues, startGather, startFlee, crowdCounts,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
     trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,
@@ -4668,6 +5409,8 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
     fps: fpsNow, hour: curHour, night: nightF, score: game.score,
     eventsDone: game.eventsDone, eventActive: cityEvent ? cityEvent.kind : null,
     wanted: wantedStars(player.offenses),
+    policeCars: police.cars.length, roadblock: !!police.roadblock,
+    crowd: crowdCounts(),
     destroyed: destruction.destroyed, damaged: destruction.damaged, gnmLoaded: gnmState.loaded,
     dashActive: dash.active, dashImpacts: dash.impacts, chargePower: charge.power,
     propsLoaded: propsState.loaded, propsFailed: propsState.failed,

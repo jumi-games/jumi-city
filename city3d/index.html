@@ -330,6 +330,9 @@ import { policePlan, fineFor, arrestReady, sirenFreq, copSpawnPoint,
 import { signalAt, vehicleDecision, pedDecision, queueDischargeDelay,
   honkChance, redLightWitnessChance, TRAFFIC_LINES }
   from './traffic.js'; // 交通號誌/斑馬線/闖紅燈目擊規則唯一實作在 app/src/systems/traffic.ts
+import { mulberry32, randomGenome, nextGeneration, meanGenome, evolveShops,
+  shopDemand, jumiMutationFor, ecologyStep, generationLine, SHOP_KINDS,
+  MUTATION_INFO } from './evolution.js'; // 演化規則唯一實作在 app/src/systems/evolution.ts
 
 // three r160 vendored locally (no CDN). Hand-rolled orbit/pan/pinch,
 // procedural window shader, everything instanced where it counts.
@@ -1162,7 +1165,7 @@ const crowdState = { gatherCd: 0, pendingGather: null };
 const queues = [];
 
 // cats wandering the nest plaza + park (body + 2 ears, instanced)
-const CAT_N = 18;
+const CAT_N = 30; // 生態族群上限;初始可見 18,餵食演化後變多
 const cats = Array.from({ length: CAT_N }, (_, i) => {
   const home = i < 12 ? [cellX(21.5), cellZ(21.5)] : [cellX(6), cellZ(33)];
   return { x: home[0] + rr(-20, 20), z: home[1] + rr(-20, 20), hx: home[0], hz: home[1],
@@ -1226,6 +1229,12 @@ function updateAgents(dt, t) {
       p.x = a.vx; p.z = a.vz; }
     if (a.dodgeT > 0) { a.dodgeT -= dt; p.x += (a.dodgeX || 0) * a.dodgeT;
       p.z += (a.dodgeZ || 0) * a.dodgeT; }
+    // 貪吃基因:焗米叼罐頭時高貪吃市民湊過來(演化看得見的行為)
+    if (game.started && player.carrying === 'can' && a.genome
+        && a.genome.appetite > 0.72 && !player.vehicle) {
+      const dx = player.x - p.x, dz = player.z - p.z, d = Math.hypot(dx, dz);
+      if (d < 26 && d > 3.2) { p.x += dx / d * dt * 3.4; p.z += dz / d * dt * 3.4; }
+    }
     const bob = citF > 0 ? Math.abs(Math.sin(t * 7 + a.phase)) * 0.14 : 0; // 等燈不原地踏步
     const ry = a.axis === 'x' ? (a.dir > 0 ? Math.PI / 2 : -Math.PI / 2)
                               : (a.dir > 0 ? 0 : Math.PI);
@@ -1313,6 +1322,14 @@ function updateAgents(dt, t) {
   truckLamp.material.color.setRGB(tl, tl * 0.88, tl * 0.55);
 
   cats.forEach((c, i) => {
+    if (c.hidden) { // 生態族群未達此數:藏起來(演化後出現)
+      dummy.position.set(0, -99, 0); dummy.scale.setScalar(0.001);
+      dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+      catBody.setMatrixAt(i, dummy.matrix);
+      catEar.setMatrixAt(i * 2, dummy.matrix);
+      catEar.setMatrixAt(i * 2 + 1, dummy.matrix);
+      return;
+    }
     c.wait -= dt;
     if (c.wait <= 0) {
       c.x += Math.cos(c.a) * c.speed * dt; c.z += Math.sin(c.a) * c.speed * dt;
@@ -2047,6 +2064,7 @@ function checkPlayerRedLight(dt, t) {
   if (signalAt(kind, ki, kj, trafNow(t))[axis] !== 'red') return;
   redLightCd = 9;
   trafficLog.redLightRuns++;
+  recordBehavior('redLights'); // 常闖紅燈→守法市民離開
   let citizensNear = 0;
   for (const c of citizens) if (c.x !== undefined
       && Math.hypot(c.x - v.x, c.z - v.z) < 45) citizensNear++;
@@ -2066,6 +2084,191 @@ function checkPlayerRedLight(dt, t) {
     if (catBubble) catBubble.say('闖紅燈被看到了！', 2.6);
   }
 }
+
+/* ================= 演化系統進城 (2026-12-24) =================
+   規則唯一實作在 app/src/systems/evolution.ts(遺傳/淘汰/突變分支),
+   這裡只做呈現與膠水:市民基因→毛色/體型/帽子/行為、店家招牌色、
+   焗米突變效果、流浪貓族群。選擇壓力來自玩家真行為累積:
+   常炸→膽大市民留下、常餵→貪吃擴散、常闖紅燈→守法者離開。
+   世代節奏:遊戲內一天=180 秒,每代換 25% 市民,不是一幀全變。 */
+const EVO_DAY_SEC = 180;
+const SHOP_COLORS = { can: 0xff8a2e, snack: 0xff6b8a, toy: 0x4ac9e0,
+  drink: 0x3d8bfd, flower: 0xd65df2 };
+const evo = { generation: 1, dayT: 0, genomes: [], shops: [], mutations: [],
+  behavior: { blasts: 0, dashes: 0, meows: 0, rubs: 0, feeds: 0,
+    redLights: 0, drives: 0 },
+  genBehavior: { blasts: 0, rubs: 0, feeds: 0, redLights: 0 },
+  ecology: { cats: 18, catHue: 0.08, greenery: 0.7 },
+  log: [], purrT: 0 };
+function recordBehavior(kind, n = 1) {
+  if (evo.behavior[kind] !== undefined) evo.behavior[kind] += n;
+  if (evo.genBehavior[kind] !== undefined) evo.genBehavior[kind] += n;
+}
+function applyCitizenGenome(i) {
+  const g = evo.genomes[i], a = citizens[i];
+  if (!g || !a) return;
+  a.genome = g;
+  a.hurry = 1 - g.lawfulness; // 守法基因直接接交通:不守法才闖紅燈
+  a.scale = 0.8 + g.size * 0.45; // 體型可見
+  citBody.setColorAt(i, tmpColor.setHSL(g.coatHue, 0.55, 0.55)); // 毛色可見
+  if (citBody.instanceColor) citBody.instanceColor.needsUpdate = true;
+}
+const hatMesh = new THREE.InstancedMesh(
+  new THREE.CylinderGeometry(0.42, 0.48, 0.34, 10),
+  new THREE.MeshBasicMaterial({ toneMapped: false }), CIT_N);
+hatMesh.frustumCulled = false; scene.add(hatMesh);
+for (let i = 0; i < CIT_N; i++) { // 初始全藏,updateHats 依基因顯示
+  dummy.position.set(0, -99, 0); dummy.scale.setScalar(0.001);
+  dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+  hatMesh.setMatrixAt(i, dummy.matrix);
+  hatMesh.setColorAt(i, tmpColor.set(0xffffff));
+}
+function updateHats() { // 好奇心>0.68 戴帽子:基因的看得見標記
+  citizens.forEach((a, i) => {
+    const show = a.genome && a.genome.curiosity > 0.68 && a.x !== undefined
+      && !(a.flyT > 0);
+    dummy.rotation.set(0, a.heading || 0, 0);
+    dummy.position.set(a.x || 0, show ? 2.48 * a.scale : -99, a.z || 0);
+    dummy.scale.setScalar(show ? a.scale : 0.001);
+    dummy.updateMatrix(); hatMesh.setMatrixAt(i, dummy.matrix);
+    if (show) hatMesh.setColorAt(i,
+      tmpColor.setHSL((a.genome.coatHue + 0.5) % 1, 0.8, 0.6));
+  });
+  hatMesh.instanceMatrix.needsUpdate = true;
+  if (hatMesh.instanceColor) hatMesh.instanceColor.needsUpdate = true;
+}
+let shopSignMesh = null;
+function buildShopSigns() { // 招牌色=店家物種,大小=吸引力,演化看得見
+  if (shopSignMesh) { scene.remove(shopSignMesh); shopSignMesh.dispose(); }
+  shopSignMesh = new THREE.InstancedMesh(BOX,
+    new THREE.MeshBasicMaterial({ toneMapped: false }), counters.length);
+  shopSignMesh.frustumCulled = false; scene.add(shopSignMesh);
+  counters.forEach((c, i) => {
+    const sh = evo.shops[i];
+    dummy.rotation.set(0, c.ry || 0, 0);
+    dummy.position.set(c.x, 3.85, c.z);
+    dummy.scale.set(1.6 + (sh ? sh.appeal : 0.5) * 2.2, 0.72, 0.18);
+    dummy.updateMatrix(); shopSignMesh.setMatrixAt(i, dummy.matrix);
+    shopSignMesh.setColorAt(i,
+      tmpColor.set(SHOP_COLORS[sh ? sh.kind : 'can']).multiplyScalar(0.55 + nightF * 0.7));
+  });
+  if (shopSignMesh.instanceColor) shopSignMesh.instanceColor.needsUpdate = true;
+}
+function applyEcology() { // 貓族群量/毛色、樹冠茂盛度
+  cats.forEach((c, i) => {
+    c.hidden = i >= evo.ecology.cats;
+    if (!c.hidden) {
+      catBody.setColorAt(i, tmpColor.setHSL(
+        (evo.ecology.catHue + (i % 5) * 0.03) % 1, 0.5, 0.62));
+      catEar.setColorAt(i * 2, tmpColor);
+      catEar.setColorAt(i * 2 + 1, tmpColor);
+    }
+  });
+  if (catBody.instanceColor) catBody.instanceColor.needsUpdate = true;
+  if (catEar.instanceColor) catEar.instanceColor.needsUpdate = true;
+  const gr = evo.ecology.greenery;
+  foliageMesh2.material.color.setRGB(1.15 - gr * 0.35, 0.75 + gr * 0.45,
+    1.1 - gr * 0.4); // 常炸樹冠枯黃,安靜恢復翠綠
+}
+function evoSave() {
+  try {
+    localStorage.setItem('city3d_evo', JSON.stringify({
+      generation: evo.generation, genomes: evo.genomes, shops: evo.shops,
+      mutations: evo.mutations, behavior: evo.behavior, ecology: evo.ecology }));
+  } catch {}
+}
+function evoInit() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('city3d_evo') || 'null'); } catch {}
+  const rng = mulberry32(20261224);
+  if (saved && Array.isArray(saved.genomes) && saved.genomes.length === CIT_N) {
+    evo.generation = saved.generation || 1;
+    evo.genomes = saved.genomes;
+    evo.shops = saved.shops || [];
+    evo.mutations = saved.mutations || [];
+    Object.assign(evo.behavior, saved.behavior || {});
+    Object.assign(evo.ecology, saved.ecology || {});
+  } else {
+    evo.genomes = Array.from({ length: CIT_N }, () => randomGenome(rng));
+  }
+  if (evo.shops.length !== counters.length) {
+    evo.shops = counters.map(() => ({
+      kind: SHOP_KINDS[Math.floor(rng() * SHOP_KINDS.length)],
+      price: 4 + Math.floor(rng() * 10), appeal: 0.35 + rng() * 0.45, sales: 0 }));
+  }
+  citizens.forEach((_, i) => applyCitizenGenome(i));
+  buildShopSigns();
+  applyEcology();
+}
+function advanceGeneration() {
+  const gb = evo.genBehavior;
+  const pressure = {
+    danger: Math.min(1, gb.blasts / 6),
+    food: Math.min(1, (gb.feeds + gb.rubs * 0.5) / 6),
+    lawlessness: Math.min(1, gb.redLights / 3),
+    affection: Math.min(1, gb.rubs / 6),
+  };
+  const rng = mulberry32(20261224 + evo.generation * 7919);
+  const { pop, stats } = nextGeneration(evo.genomes, pressure, rng, 0.25);
+  evo.genomes = pop;
+  evo.generation++;
+  citizens.forEach((_, i) => applyCitizenGenome(i));
+  // 店家銷量:需求×附近市民在場(真市民在場才有生意)
+  const demand = shopDemand(stats.mean);
+  evo.shops.forEach((sh, i) => {
+    const c = counters[i];
+    let near = 0;
+    for (const a of citizens) if (a.x !== undefined
+        && Math.hypot(a.x - c.x, a.z - c.z) < 30) near++;
+    sh.sales = Math.round(demand[sh.kind] * (2 + near * 0.35) * (0.6 + rng() * 0.8));
+  });
+  const shopResult = evolveShops(evo.shops, demand, rng);
+  evo.shops = shopResult.shops;
+  buildShopSigns();
+  evo.ecology = ecologyStep(evo.ecology, pressure, rng);
+  applyEcology();
+  // 焗米突變:累積行為決定分支
+  const mut = jumiMutationFor(evo.behavior, evo.mutations, 12);
+  let mutLine = null;
+  if (mut) {
+    evo.mutations.push(mut);
+    mutLine = `焗米演化了！【${MUTATION_INFO[mut].name}】${MUTATION_INFO[mut].desc}`;
+    burst(player.x, 3, player.z, 0xffd23e, 60, 16);
+    meowSound(1, true);
+  }
+  const line = generationLine(stats.delta);
+  evo.log.push({ generation: evo.generation, pressure, mean: stats.mean,
+    delta: stats.delta, replaced: stats.replaced,
+    shopsChanged: shopResult.changed, ecology: { ...evo.ecology },
+    mutation: mut, line });
+  if (evo.log.length > 30) evo.log.shift();
+  evo.genBehavior = { blasts: 0, rubs: 0, feeds: 0, redLights: 0 };
+  if (catBubble) catBubble.say(mutLine || `第 ${evo.generation} 代市民：${line}`, 4.2);
+  if (mutLine) toast(`🧬 ${mutLine}`);
+  else toast(`🧬 第 ${evo.generation} 代：${line}`);
+  evoSave();
+  return evo.log[evo.log.length - 1];
+}
+function updateEvolution(dt) {
+  if (!game.started || game.modalOpen) return;
+  evo.dayT += dt;
+  if (evo.dayT >= EVO_DAY_SEC) { evo.dayT = 0; advanceGeneration(); }
+  updateHats();
+  if (evo.mutations.includes('purr')) { // 呼嚕光環:身邊市民心情好+跟隨
+    evo.purrT -= dt;
+    if (evo.purrT <= 0) {
+      evo.purrT = 4;
+      burst(player.x, 2.2, player.z, 0xff8fab, 8, 4);
+      for (const n of named) if (Math.hypot(n.x - player.x, n.z - player.z) < 20
+          && relationOf(n) !== 'hostile') {
+        n.hearts = clamp(n.hearts + 0.2, 0, 5);
+        n.followT = Math.max(n.followT, 6);
+      }
+    }
+  }
+}
+evoInit();
+
 
 function nearColliders(x, z, grid) {
   const out = [], gx = Math.floor(x / GRID), gz = Math.floor(z / GRID);
@@ -2639,16 +2842,17 @@ function startDash(point, power) {
   const dx = point.x - player.x, dz = point.z - player.z;
   const dist = Math.max(Math.hypot(dx, dz), 4);
   dash.active = true; dash.t = 0; dash.power = power;
-  dash.radius = 9 + power * 23;
+  dash.radius = (9 + power * 23) * (evo.mutations.includes('blast') ? 1.35 : 1); // 爪痕爆破突變
   dash.fromX = player.x; dash.fromZ = player.z;
   dash.toX = point.x; dash.toZ = point.z;
   dash.heading = Math.atan2(dx, dz); player.heading = dash.heading;
-  dash.dur = clamp(dist / (52 + power * 42), 0.22, 0.85);
+  dash.dur = clamp(dist / (52 + power * 42), 0.22, 0.85) * (evo.mutations.includes('dash') ? 0.72 : 1); // 橘色閃電突變
   dash.phase = 0;
   meowSound(0.5 + power * 0.7, true);
   toast(power > 0.75 ? '🐱💨 焗米全速衝撞！喵嗷——！' : '🐱💨 焗米衝了！喵！');
 }
 function dashImpact() {
+  recordBehavior('dashes');
   dash.active = false; player.vx = 0; player.vz = 0; dash.recoilT = 0.42; dash.coolT = 0.45; dash.impacts++;
   const ix = player.x + Math.sin(dash.heading) * 2.2;
   const iz = player.z + Math.cos(dash.heading) * 2.2;
@@ -2693,8 +2897,11 @@ function blastAt(x, z, radius) {
   blastFX(x, z, radius);
   boomSound(radius);
   let hitCitizens = 0, hitTrucks = 0;
+  recordBehavior('blasts'); // 演化選擇壓力:常炸→膽大市民留下
   for (const a of citizens) if (a.x !== undefined && Math.hypot(a.x - x, a.z - z) <= radius) {
-    hitCitizens++; a.flee = 2.2;
+    hitCitizens++;
+    const bravery = a.genome ? a.genome.bravery : 0.5;
+    a.flee = bravery > 0.82 ? 0 : 2.2 * (1 - bravery * 0.55); // 膽大不跑,還圍觀
   }
   for (const a of trucks) if (a.x !== undefined && Math.hypot(a.x - x, a.z - z) <= radius) {
     hitTrucks++;
@@ -3481,6 +3688,7 @@ function interactCitizen(n) {
   // 2026-12-23 使用者:NPC 互動性很差。互動鍵/點市民 = 世界內真效果:
   // 記仇躲罵、蹭升好感+跟隨、跟隨中給罐頭;不再跳卡片打斷遊戲。
   if (player.carrying === 'can' && relationOf(n) !== 'hostile') {
+    recordBehavior('feeds'); // 常餵→貪吃基因擴散
     player.carrying = null;
     n.hearts = clamp(n.hearts + 1, 0, 5); n.grateful++; n.followT = 16;
     n.bubble.say(personaLine(n.persona, 'can', n.seed++), 3.2);
@@ -3496,12 +3704,14 @@ function interactCitizen(n) {
     n.bubble.say(personaLine(n.persona, 'scold', n.seed++), 3);
     n.fleeT = 1.4; n.fleeX = dx / d; n.fleeZ = dz / d; n.followT = 0;
   } else if (action === 'give-can') {
+    recordBehavior('feeds');
     addCaps(-3);
     n.hearts = clamp(n.hearts + 1, 0, 5); n.grateful++; n.followT = 16;
     n.bubble.say(personaLine(n.persona, 'can', n.seed++), 3.2);
     n.waveT = 1.8; saveNamed(n);
     burst(n.x, 3.2, n.z, 0xffb0c8, 16, 7);
   } else if (action === 'rub') {
+    recordBehavior('rubs'); // 常蹭→好奇親人市民留下
     n.rubCd = 24; n.followT = 14; n.waveT = 1.6;
     n.hearts = clamp(n.hearts + 1, 0, 5); n.grateful++; saveNamed(n);
     n.bubble.say(personaLine(n.persona, 'rub', n.seed++), 3.2);
@@ -4199,8 +4409,10 @@ function startGather(cx, cz, count = 7) {
     .filter(a => !a.crowd && !(a.flyT > 0))
     .map(a => ({ a, p: citizenPos(a) }))
     .filter(o => Math.hypot(o.p.x - cx, o.p.z - cz) < 56)
-    .sort((u, v) => Math.hypot(u.p.x - cx, u.p.z - cz)
-                  - Math.hypot(v.p.x - cx, v.p.z - cz))
+    .sort((u, v) => (Math.hypot(u.p.x - cx, u.p.z - cz)
+                      - (u.a.genome ? u.a.genome.curiosity * 26 : 0))
+                  - (Math.hypot(v.p.x - cx, v.p.z - cz)
+                      - (v.a.genome ? v.a.genome.curiosity * 26 : 0))) // 好奇基因優先圍觀
     .slice(0, count);
   if (cand.length < 2) return 0;
   crowdState.gatherCd = 7;
@@ -4337,8 +4549,10 @@ function makeQueue(anchor, dirAngle, count, label) {
   const cand = citizens
     .filter(a => !a.crowd)
     .map(a => ({ a, p: citizenPos(a) }))
-    .sort((u, v) => Math.hypot(u.p.x - anchor.x, u.p.z - anchor.z)
-                  - Math.hypot(v.p.x - anchor.x, v.p.z - anchor.z))
+    .sort((u, v) => (Math.hypot(u.p.x - anchor.x, u.p.z - anchor.z)
+                      - (u.a.genome ? u.a.genome.appetite * 30 : 0))
+                  - (Math.hypot(v.p.x - anchor.x, v.p.z - anchor.z)
+                      - (v.a.genome ? v.a.genome.appetite * 30 : 0))) // 貪吃基因優先排隊
     .slice(0, count);
   cand.forEach((o, i) => {
     o.a.x = o.p.x; o.a.z = o.p.z;
@@ -4978,7 +5192,9 @@ function interactProp(spot) {
 }
 document.getElementById('meowBtn').onclick = () => {
   if (!game.started || game.modalOpen) return;
+  recordBehavior('meows');
   meowSound(0.9, true);
+  if (evo.mutations.includes('voice')) startGather(player.x, player.z, 7); // 市長廣播突變
   if (catBubble) catBubble.say('喵——！', 1.8);
   burst(player.x, 2, player.z, 0xfff4e2, 10, 5);
   for (const n of named) { // 叫聲引市民回頭,喜歡的湊過來跟隨
@@ -5563,6 +5779,7 @@ function animate() {
   updateAgents(dt, t);
   updateTrafficLights(dt, t); // 號誌燈色(0.22s 節流,近處路口)
   if (game.started) checkPlayerRedLight(dt, t); // 闖紅燈目擊→通緝
+  updateEvolution(dt); // 世代推進(180 秒一代)+帽子+呼嚕光環
   updatePushables(dt); // 推箱子/三角錐物理
   updateNamed(dt, t);
   updatePolice(dt, t); // 警車追逐/路障/逮捕
@@ -5621,7 +5838,7 @@ function animate() {
     if (fp.active) charge.point = fpSightPoint();
     else if (player.mode === 'player') charge.point = facingBlastPoint();
     charge.power = clamp(charge.power + dt / 1.15, 0, 1);
-    const r = 9 + charge.power * 23;
+    const r = (9 + charge.power * 23) * (evo.mutations.includes('blast') ? 1.35 : 1);
     chargeRing.position.x = charge.point.x; chargeRing.position.z = charge.point.z;
     chargeRing.scale.setScalar(r * (1 + Math.sin(t * 10) * 0.03));
     chargeRing.material.color.setHSL(0.36 - charge.power * 0.36, 0.95, 0.6);
@@ -5733,6 +5950,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
   setTrafficClock: off => { trafficClockOffset = off; },
   get trafficClockOffset() { return trafficClockOffset; },
   get trafficTime() { return trafTime; },
+  evo, advanceGeneration, recordBehavior,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
     trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,
@@ -5744,6 +5962,9 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
     crowd: crowdCounts(),
     traffic: { junctions: signalJunctions.length, ...trafficLog,
       events: trafficLog.events.length },
+    evolution: { generation: evo.generation, mutations: [...evo.mutations],
+      mean: meanGenome(evo.genomes), ecology: { ...evo.ecology },
+      shops: evo.shops.reduce((m, sh) => { m[sh.kind] = (m[sh.kind] || 0) + 1; return m; }, {}) },
     destroyed: destruction.destroyed, damaged: destruction.damaged, gnmLoaded: gnmState.loaded,
     dashActive: dash.active, dashImpacts: dash.impacts, chargePower: charge.power,
     propsLoaded: propsState.loaded, propsFailed: propsState.failed,

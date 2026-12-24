@@ -22,6 +22,7 @@ const PAIRS = [
   ['app/src/systems/vertical.ts', 'city3d/vertical.js'],
   ['app/src/systems/police.ts', 'city3d/police.js'],
   ['app/src/systems/traffic.ts', 'city3d/traffic.js'],
+  ['app/src/systems/evolution.ts', 'city3d/evolution.js'],
 ];
 
 let failed = false;

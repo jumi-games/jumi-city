@@ -145,9 +145,9 @@ export function queueDischargeDelay(positionInQueue) {
 /** 等紅燈等太久按喇叭的機率（每秒檢查一次）：前車綠燈不走最會被叭。 */
 export function honkChance(waitedSec, lightGreen, carAheadStopped) {
     if (lightGreen && carAheadStopped)
-        return waitedSec > 2.5 ? 0.5 : 0.05;
-    if (!lightGreen && waitedSec > 25)
-        return 0.06; // 純不耐煩，偶爾
+        return waitedSec > 1.2 ? 0.5 : 0.08;
+    if (!lightGreen && waitedSec > 16)
+        return 0.08; // 純不耐煩，偶爾
     return 0;
 }
 /**
@@ -158,8 +158,8 @@ export function honkChance(waitedSec, lightGreen, carAheadStopped) {
 export function pedDecision(inp) {
     const { ped, onCrosswalk, secondsToCross, nearestCarEta, waitedSec, hurry, roll } = inp;
     if (onCrosswalk) {
-        if (nearestCarEta < 1.1 && secondsToCross > 1.6)
-            return 'retreat';
+        if (nearestCarEta < 0.8 && secondsToCross > 1.6)
+            return 'retreat'; // 親玩判定:退回太頻繁像抽搐
         if (ped === 'walk' && nearestCarEta > secondsToCross)
             return 'cross';
         return 'hurry';

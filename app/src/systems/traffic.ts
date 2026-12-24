@@ -186,8 +186,8 @@ export function honkChance(
   lightGreen: boolean,
   carAheadStopped: boolean,
 ): number {
-  if (lightGreen && carAheadStopped) return waitedSec > 2.5 ? 0.5 : 0.05;
-  if (!lightGreen && waitedSec > 25) return 0.06; // 純不耐煩，偶爾
+  if (lightGreen && carAheadStopped) return waitedSec > 1.2 ? 0.5 : 0.08;
+  if (!lightGreen && waitedSec > 16) return 0.08; // 純不耐煩，偶爾
   return 0;
 }
 
@@ -219,7 +219,7 @@ export interface PedDecisionInput {
 export function pedDecision(inp: PedDecisionInput): PedAction {
   const { ped, onCrosswalk, secondsToCross, nearestCarEta, waitedSec, hurry, roll } = inp;
   if (onCrosswalk) {
-    if (nearestCarEta < 1.1 && secondsToCross > 1.6) return 'retreat';
+    if (nearestCarEta < 0.8 && secondsToCross > 1.6) return 'retreat'; // 親玩判定:退回太頻繁像抽搐
     if (ped === 'walk' && nearestCarEta > secondsToCross) return 'cross';
     return 'hurry';
   }

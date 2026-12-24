@@ -110,7 +110,7 @@ void test('行人：小綠人走、閃爍看時間、紅燈等久會闖、有車
       ...base,
       ped: 'dontWalk',
       onCrosswalk: true,
-      nearestCarEta: 0.8,
+      nearestCarEta: 0.6,
       secondsToCross: 3,
     }),
     'retreat',

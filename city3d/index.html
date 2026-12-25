@@ -318,7 +318,7 @@ import { loadProps, createPropsState } from './props.js'; // sculta 道具渲染
 import { decideInteract, personaLine, relationOf, PARTICLE }
   from './social.js'; // 社交/落點/粒子尺度規則唯一實作在 app/src/systems/social.ts
 import { SpeechBubble } from './bubbles.js'; // 世界內喊話泡泡唯一實作在 app/src/render/bubbles.ts
-import { eventDef, pickEventKind, wantedStars }
+import { eventDef, pickEventKind, wantedStars, createEventRun, advanceEventRun, eventStages }
   from './events.js'; // 邀請型事件規則唯一實作在 app/src/systems/events.ts
 import { blocksAt, supportAt, stepVertical, JUMP_VY, POUNCE_VY }
   from './vertical.js'; // 垂直碰撞/站上模型規則唯一實作在 app/src/systems/vertical.ts
@@ -3415,7 +3415,7 @@ function spawnCityEvent(forceKind) {
   ring.position.set(spot.x, 0.55, spot.z); ring.scale.setScalar(11);
   scene.add(beam, ring);
   cityEvent = { kind, def, x: spot.x, z: spot.z, host: spot.host || null,
-    ttl: def.ttl, beam, ring, bornAt: game.elapsed };
+    ttl: def.ttl, beam, ring, bornAt: game.elapsed, run: null, hintT: 0 };
   eventLog.push({ kind, at: Math.round(game.elapsed), result: 'spawned' });
   // 市民喊話邀請:主持市民或離事件最近的市民喊;太遠焗米自己聽見
   let host = cityEvent.host, bestD = 1e9;
@@ -3435,8 +3435,7 @@ function clearCityEvent() {
 function completeCityEvent() {
   const ev = cityEvent; if (!ev) return;
   game.eventsDone++; game.score += 60;
-  addCaps(ev.def.caps);
-  economy.happiness = clamp(economy.happiness + ev.def.happiness, 0, 100);
+  // 罐蓋/幸福已逐段發放(含完賽加碼),這裡只做慶祝與關係
   if (ev.host) { ev.host.hearts = clamp(ev.host.hearts + 1, 0, 5);
     ev.host.grateful++; saveNamed(ev.host); ev.host.bubble.say(ev.def.thanks, 3.6);
     ev.host.waveT = 2.4; }
@@ -3459,14 +3458,64 @@ function updateCityEvent(dt) {
   const ev = cityEvent;
   ev.ttl -= dt;
   const pulse = 1 + Math.sin(perfNow() * 4) * 0.1;
-  ev.ring.scale.setScalar(11 * pulse);
+  ev.ring.scale.setScalar((ev.run ? 8 : 11) * pulse);
   ev.beam.material.opacity = 0.26 + Math.sin(perfNow() * 3) * 0.1;
   const px = player.vehicle ? player.vehicle.x : player.x;
   const pz = player.vehicle ? player.vehicle.z : player.z;
-  const arriveR = player.vehicle ? 22 : 15;
-  if (player.mode === 'player' && Math.hypot(px - ev.x, pz - ev.z) < arriveR) {
-    completeCityEvent();
-    return;
+  if (!ev.run) { // 邀請階段:到場開段,不再直接完成
+    const arriveR = player.vehicle ? 22 : 15;
+    if (player.mode === 'player' && Math.hypot(px - ev.x, pz - ev.z) < arriveR) {
+      ev.run = createEventRun(ev.kind);
+      const st = eventStages(ev.kind)[0];
+      if (ev.host) { ev.host.bubble.say(st.prompt, 3.6); ev.host.waveT = 2; }
+      else if (catBubble) catBubble.say(st.prompt, 3.2);
+      startGather(ev.x, ev.z, 6);
+      eventLog.push({ kind: ev.kind, at: Math.round(game.elapsed), result: 'started' });
+      return;
+    }
+  } else { // 多階段:光圈跟段目標走,主持市民喊段台詞,逐段發獎
+    const stages = eventStages(ev.kind);
+    const st = stages[Math.min(ev.run.stageIdx, stages.length - 1)];
+    const tx = ev.x + st.dx, tz = ev.z + st.dz;
+    ev.ring.position.set(tx, 0.55, tz);
+    ev.beam.position.set(tx, 55, tz);
+    ev.hintT = Math.max(0, ev.hintT - dt);
+    const onFoot = player.mode === 'player' && !player.vehicle;
+    const step = advanceEventRun(ev.run, {
+      distToTarget: onFoot ? Math.hypot(player.x - tx, player.z - tz) : 999,
+      distToSpot: Math.hypot(px - ev.x, pz - ev.z),
+      speed: onFoot ? Math.hypot(player.vx, player.vz) : 0,
+      dt,
+    });
+    ev.run = step.run;
+    if (step.fired === 'need-dash' && ev.hintT <= 0) {
+      ev.hintT = 4;
+      if (ev.host) ev.host.bubble.say('全力衝過去！推滿搖桿！', 2.4);
+    }
+    if (step.capsDelta > 0) addCaps(step.capsDelta);
+    if (step.happinessDelta > 0)
+      economy.happiness = clamp(economy.happiness + step.happinessDelta, 0, 100);
+    if (step.fired === 'stage-done') {
+      burst(tx, 4, tz, ev.def.color, 30, 12);
+      meowSound(0.55, true);
+      const next = stages[ev.run.stageIdx];
+      const line = step.finishedStage.doneLine + ' ' + next.prompt;
+      if (ev.host) { ev.host.bubble.say(line, 3.8); ev.host.waveT = 2; }
+      else if (catBubble) catBubble.say(line, 3.4);
+      startGather(tx, tz, 5);
+      updateHUD(); updateEconHUD();
+      return;
+    }
+    if (step.fired === 'done') { completeCityEvent(); return; }
+    if (step.fired === 'abandoned' || step.fired === 'expired') {
+      // 中途離開/超時:已拿的段獎勵保留,零懲罰散場
+      eventLog.push({ kind: ev.kind, at: Math.round(game.elapsed), result: step.fired });
+      if (ev.host) ev.host.bubble.say('沒關係，下次再一起玩！', 2.8);
+      clearCityEvent();
+      eventT = rr(18, 32);
+      return;
+    }
+    return; // 開做後邀請 ttl 不再倒數,改用段預算
   }
   if (ev.ttl <= 0) { // 不去沒懲罰,散場
     eventLog.push({ kind: ev.kind, at: Math.round(game.elapsed), result: 'expired' });

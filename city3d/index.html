@@ -330,9 +330,33 @@ import { policePlan, fineFor, arrestReady, sirenFreq, copSpawnPoint,
 import { signalAt, vehicleDecision, pedDecision, queueDischargeDelay,
   honkChance, redLightWitnessChance, TRAFFIC_LINES }
   from './traffic.js'; // 交通號誌/斑馬線/闖紅燈目擊規則唯一實作在 app/src/systems/traffic.ts
+import { INTERIORS, wallBoxes, isInside, doorPoint, createInteriorState,
+  decideActivity, markVisited, wantedDecaySec }
+  from './interiors.js'; // 可進室內規則唯一實作在 app/src/systems/interiors.ts
 import { mulberry32, randomGenome, nextGeneration, meanGenome, evolveShops,
   shopDemand, jumiMutationFor, ecologyStep, generationLine, SHOP_KINDS,
   MUTATION_INFO } from './evolution.js'; // 演化規則唯一實作在 app/src/systems/evolution.ts
+
+/* 可進室內三間（2026-12-26 GTA 缺口）：無縫走進去不傳送。
+   超商在焗米窩廣場西南（出生點西邊，floorY=廣場台面高 1.0）、
+   廟殿在公園池塘南岸、小吃店在市場拱門西北。門一律朝南(+z)。
+   場地守衛：樹/攤/道具/機車不准生成進室內 footprint。 */
+const INTERIOR_SITES = [
+  { kind: 'store', x: -18, z: 16, floorY: 1.0 },
+  { kind: 'temple', x: -274, z: 300, floorY: 0.22 },
+  { kind: 'eatery', x: -300.5, z: 12, floorY: 0.22 },
+].map(site => ({ ...site, def: INTERIORS.find(d => d.kind === site.kind) }));
+function inInteriorFootprint(x, z, margin = 0) {
+  return INTERIOR_SITES.some(site =>
+    Math.abs(x - site.x) < site.def.w / 2 + margin
+    && Math.abs(z - site.z) < site.def.d / 2 + margin);
+}
+/* 門口淨空:停車/道具不准擋進門路徑（超商門外正對大道停車帶） */
+function inDoorApproach(x, z) {
+  return INTERIOR_SITES.some(site =>
+    Math.abs(x - (site.x + site.def.doorX)) < 4.2
+    && z > site.z + site.def.d / 2 - 1 && z < site.z + site.def.d / 2 + 11);
+}
 
 // three r160 vendored locally (no CDN). Hand-rolled orbit/pan/pinch,
 // procedural window shader, everything instanced where it counts.
@@ -388,7 +412,8 @@ scene.add(sun, sun.target);
 const warmLights = [];
 function warmLight(x, y, z, intensity, distance) {
   const l = new THREE.PointLight(0xffa04d, intensity, distance, 2);
-  l.position.set(x, y, z); scene.add(l); warmLights.push(l); return l;
+  l.position.set(x, y, z); l.userData.base = intensity; // 後建的燈也要有 base,否則晝夜調光 NaN 毒黑全場
+  scene.add(l); warmLights.push(l); return l;
 }
 
 const propsState = createPropsState(); // sculta 道具載入狀態(膠水在碰撞段後)
@@ -503,11 +528,13 @@ for (let k = 0; k <= N; k++) {
       dashes.push({ x: rc + off, y: 0.23, z: s, sx: 0.3, sy: 0.05, sz: 3.2, c: 0xf2f2f2 });
     // 路邊停車帶:逐街區隨機停一台(不擋路口)
     for (let i = 0; i < 40; i++) for (const side of [-1, 1])
-      if (rand() < 0.22) parkedCars.push({ x: cellX(i) + rr(-3, 3), z: rc + side * 7.1,
-        ry: Math.PI / 2, c: pick(PARK_COLORS) });
+      if (rand() < 0.22) { const px2 = cellX(i) + rr(-3, 3), pz2 = rc + side * 7.1;
+        if (!inDoorApproach(px2, pz2))
+          parkedCars.push({ x: px2, z: pz2, ry: Math.PI / 2, c: pick(PARK_COLORS) }); }
     if (k <= 40) for (let j = 0; j < N; j++) for (const side of [-1, 1])
-      if (rand() < 0.22) parkedCars.push({ x: rc + side * 7.1, z: cellZ(j) + rr(-3, 3),
-        ry: 0, c: pick(PARK_COLORS) });
+      if (rand() < 0.22) { const px2 = rc + side * 7.1, pz2 = cellZ(j) + rr(-3, 3);
+        if (!inDoorApproach(px2, pz2))
+          parkedCars.push({ x: px2, z: pz2, ry: 0, c: pick(PARK_COLORS) }); }
   } else { // secondary:中央虛線+人行道路燈
     for (let s = -HALF + 5; s < roadCoord(41); s += 18)
       dashes.push({ x: s, y: 0.23, z: rc, sx: 3.2, sy: 0.05, sz: 0.3, c: 0xffd98a });
@@ -633,6 +660,7 @@ function addBuilding(x, z, w, d, h, color, { roof = 0, props = 0 } = {}) {
   }
 }
 function addTree(x, z, s = 1) {
+  if (inInteriorFootprint(x, z, 1.2)) return; // 室內不長樹
   trunks.push({ x, y: 1.1 * s, z, sx: 0.36 * s, sy: 2.2 * s, sz: 0.36 * s, c: 0x4a3220 });
   const pink = rand() < 0.1, autumn = !pink && rand() < 0.1;
   foliage.push({ x, y: rr(3.2, 4.2) * s, z, ry: rand() * 3,
@@ -640,6 +668,7 @@ function addTree(x, z, s = 1) {
     c: pink ? 0xf2a8c4 : autumn ? 0xe08a3a : pick(TREE_COLORS) });
 }
 function addStall(x, z, ry, awningColor) {
+  if (inInteriorFootprint(x, z, 1.2)) return; // 攤位不進室內
   counters.push({ x, y: 0.95, z, ry, sx: 3.6, sy: 1.6, sz: 1.8, c: 0x6e4a30 });
   const c = Math.cos(ry), s = Math.sin(ry);
   awnings.push({ x: x - s * 0.2, y: 3, z: z - c * 0.2, ry, rx: 0.2, sx: 4.1, sy: 0.16, sz: 2.7, c: awningColor });
@@ -1240,7 +1269,9 @@ function updateAgents(dt, t) {
                               : (a.dir > 0 ? 0 : Math.PI);
     dummy.rotation.set(0, ry, Math.sin(t * 7 + a.phase) * 0.07);
     dummy.position.set(p.x, 1.05 * a.scale + bob, p.z);
-    dummy.scale.setScalar(a.scale); dummy.updateMatrix();
+    // 人行道線穿過室內建築時市民走進牆裡看不見（不是穿牆演出）
+    dummy.scale.setScalar(inInteriorFootprint(p.x, p.z, -0.3) ? 0.001 : a.scale);
+    dummy.updateMatrix();
     citBody.setMatrixAt(i, dummy.matrix);
     dummy.position.y = 2.05 * a.scale + bob; dummy.updateMatrix();
     citHead.setMatrixAt(i, dummy.matrix);
@@ -1650,6 +1681,7 @@ const propSpots = []; // 可互動物件(拜廟/夾娃娃/販賣機/叼罐頭)�
   const prr = (a, b) => a + prand() * (b - a);
   const defs = new Map();
   const place = (name, x, z, ry, scale, col) => {
+    if (inInteriorFootprint(x, z, 0.8)) return; // 道具不進室內
     // 大道淨空守衛:道具不准擺進大道車行道(市場廣場攤位環曾侵入)
     if (!['lantern-arch', 'streetlamp', 'bus-stop'].includes(name))
       for (let k = 0; k <= 40; k += 8)
@@ -2396,13 +2428,14 @@ function moveVehicleSolid(v, dx, dz, kindOrTruck, ignoreKinds = null) {
   return blocked;
 }
 // ray (cat head -> desired camera) vs AABB: nearest t in (0,1), 1 = clear
-function camRayT(ox, oy, oz, dx, dy, dz) {
+function camRayT(ox, oy, oz, dx, dy, dz, ignoreInterior = false) {
   let best = 1;
   const steps = 6;
   for (let sIdx = 0; sIdx <= steps; sIdx++) {
     const t = sIdx / steps, px = ox + dx * t, pz = oz + dz * t;
     for (const c of nearColliders(px, pz, colGrid)) {
       if (c.dead || c.h < 3) continue;
+      if (ignoreInterior && c.kind === 'interior-wall') continue; // 娃娃屋鏡頭穿牆俯看
       // slab test in XZ, then check height at entry
       let t0 = 0, t1 = 1;
       for (const [o, d, lo, hi] of [[ox, dx, c.x - c.hw - 0.7, c.x + c.hw + 0.7],
@@ -2968,6 +3001,8 @@ function drawMinimap(t) {
     c.beginPath(); c.arc(px(cityEvent.x), pz(cityEvent.z), 4.2, 0, 7); c.fill();
     c.strokeStyle = '#fff7e8'; c.lineWidth = 1.2; c.stroke();
   }
+  c.fillStyle = '#57e6a9'; // 可進室內:綠色方塊
+  for (const site of INTERIOR_SITES) c.fillRect(px(site.x) - 2.2, pz(site.z) - 2.2, 4.4, 4.4);
   c.fillStyle = 'rgba(255,255,255,.85)';
   for (const n of named) { c.beginPath(); c.arc(px(n.x), pz(n.z), 1.5, 0, 7); c.fill(); }
   c.fillStyle = Math.sin(t * 9) > 0 ? '#ff3b30' : '#2e7ac9'; // 警車紅藍閃爍點
@@ -3779,6 +3814,12 @@ function handleTap(cx, cy) {
   if (target && target.kind === 'gate') { openExplore(target.gate); return true; }
   const p = groundPoint(cx, cy);
   if (!p) return false;
+  if (!best) for (const site of INTERIOR_SITES) { // 門口提示:這裡進得去
+    const dp = doorPoint(site.def);
+    if (Math.hypot(site.x + dp.x - px, site.z + dp.z - pz) < 9)
+      best = { kind: 'interior-door', site, label: `🚪 進${site.def.name}`,
+        x: site.x + dp.x, z: site.z + dp.z };
+  }
   const s = exploreState.secret;
   if (s && !s.claimed && Math.hypot(p.x - s.x, p.z - s.z) < 34) {
     s.claimed = true; secretRing.visible = false; addCaps(15);
@@ -4232,7 +4273,8 @@ function makeScooter(x, z, heading, color) {
 {
   const cols = [0xd84a3c, 0x2ea6a0, 0xf2e3c2, 0x3c6ad8, 0xe88ab0];
   let si = 0;
-  const scooterAt = (x, z, h) => makeScooter(x, z, h, cols[si++ % cols.length]);
+  const scooterAt = (x, z, h) => { if (!inInteriorFootprint(x, z, 0.8))
+    makeScooter(x, z, h, cols[si++ % cols.length]); };
   scooterAt(cellX(21.5) + 8, cellZ(21.5) + 26, 0.3); // 出生點旁就有一台
   scooterAt(cellX(21.5) - 8, cellZ(21.5) + 26, -0.3);
   for (const key of ['station', 'market', 'night', 'home', 'park', 'port', 'vault', 'nest']) {
@@ -5139,6 +5181,183 @@ joyEl.addEventListener('pointermove', e => {
 for (const ev of ['pointerup', 'pointercancel'])
   joyEl.addEventListener(ev, e => { if (e.pointerId === joystick.pointerId) joyReset(); });
 
+
+/* ================= 可進室內（2026-12-26 GTA 缺口） =================
+   無縫走進去：牆留門洞、家具可跳上、店員招呼、活動點買/吃/拜/打工，
+   進去屋頂掀開成娃娃屋視角（手機鏡頭看得進去），躲警察通緝淡得快。
+   規則在 app/src/systems/interiors.ts，這裡只渲染+膠水。 */
+const interiorState = createInteriorState();
+let insideSite = null;
+let hideWitnessed = false; // 被警車目擊進門:躲藏衰減無效
+const GOODS = [0xff6b8a, 0x4ac9e0, 0xffd23e, 0x57e6a9, 0xff8a4a, 0xf2f2f2, 0x8d7fd6];
+{
+  const intBoxes = [], intGlow = [];
+  const ibox = (x, y, z, sx, sy, sz, c) => intBoxes.push({ x, y, z, sx, sy, sz, c });
+  const iglow = (x, y, z, sx, sy, sz, c) => intGlow.push({ x, y, z, sx, sy, sz, c });
+  const addCol = (entry) => {
+    colliders.push(entry);
+    const k = gkey(entry.x, entry.z);
+    if (!colGrid.has(k)) colGrid.set(k, []);
+    colGrid.get(k).push(entry);
+  };
+  for (const site of INTERIOR_SITES) {
+    const def = site.def, fy = site.floorY, hd = def.d / 2;
+    const cutBoxes = [], cutGlow = []; // 娃娃屋剖面:南牆+門楣+店面窗,進去一起掀開
+    // 地板+門外台階（超商台面高 1.0，台階 0.5 讓貓走得上去）
+    ibox(site.x, fy - 0.12, site.z, def.w, 0.24, def.d, def.floorColor);
+    addCol({ x: site.x, z: site.z, hw: def.w / 2, hd: def.d / 2, h: fy,
+      base: 0, top: fy, kind: 'interior-floor' });
+    if (fy > 0.4) {
+      ibox(site.x + def.doorX, fy / 4, site.z + hd + 1.0, def.doorW + 0.8, fy / 2, 2.6, 0x9a8a76);
+      addCol({ x: site.x + def.doorX, z: site.z + hd + 1.0, hw: (def.doorW + 0.8) / 2,
+        hd: 1.3, h: fy / 2, base: 0, top: fy / 2, kind: 'step' }); // 深台階:支撐區與地板邊重疊,走得上去
+    }
+    // 牆（南牆門洞）+ 門楣 + 門框光柱 + 店面玻璃/紅柱
+    for (const w of wallBoxes(def)) {
+      const south = Math.abs(w.z - hd) < 0.01;
+      (south ? cutBoxes : intBoxes).push({ x: site.x + w.x, y: fy + def.wallH / 2,
+        z: site.z + w.z, sx: w.hw * 2, sy: def.wallH, sz: w.hd * 2, c: def.wallColor });
+      addCol({ x: site.x + w.x, z: site.z + w.z, hw: w.hw, hd: w.hd, h: def.wallH,
+        base: 0, top: fy + def.wallH, kind: 'interior-wall' });
+      if (south && w.hw > 1.6) // 南牆段:發光店面窗
+        cutGlow.push({ x: site.x + w.x, y: fy + 1.7, z: site.z + hd + 0.38,
+          sx: w.hw * 1.35, sy: 2.3, sz: 0.12,
+          c: def.kind === 'temple' ? 0xffc46b : 0xffe2ae });
+    }
+    cutBoxes.push({ x: site.x + def.doorX, y: fy + (3.1 + def.wallH) / 2, z: site.z + hd,
+      sx: def.doorW, sy: def.wallH - 3.1, sz: 0.7, c: def.wallColor }); // 門楣
+    for (const sgn of [-1, 1])
+      iglow(site.x + def.doorX + sgn * (def.doorW / 2 + 0.18), fy + 1.55, site.z + hd + 0.2,
+        0.3, 3.1, 0.3, def.kind === 'store' ? 0x57e6a9 : def.kind === 'temple' ? 0xff5a3c : 0xffb02e);
+    // 家具 + 貨品/供品細節
+    def.furniture.forEach((f, fi) => {
+      const fx = site.x + f.x, fz = site.z + f.z;
+      if (f.kind === 'table') {
+        ibox(fx, fy + f.top - 0.09, fz, f.hw * 2, 0.18, f.hd * 2, f.color);
+        ibox(fx, fy + f.top / 2, fz, 0.35, f.top, 0.35, 0x8a6a4a);
+        iglow(fx + 0.4, fy + f.top + 0.22, fz, 0.55, 0.3, 0.55, 0xfff4e2); // 碗
+      } else if (f.kind === 'cushion') {
+        ibox(fx, fy + f.top / 2, fz, f.hw * 2, f.top, f.hd * 2, f.color);
+      } else {
+        ibox(fx, fy + f.top / 2, fz, f.hw * 2, f.top, f.hd * 2, f.color);
+      }
+      if (f.kind === 'shelf') // 貨架三層罐頭/商品
+        for (let lv = 0; lv < 3; lv++) for (let k = 0; k < 7; k++)
+          ibox(fx, fy + 0.65 + lv * 0.68, fz - f.hd + 0.45 + k * (f.hd * 2 - 0.9) / 6,
+            0.95, 0.44, 0.42, GOODS[(fi * 7 + lv * 3 + k) % GOODS.length]);
+      if (f.kind === 'fridge')
+        iglow(fx, fy + 1.6, fz + f.hd + 0.06, f.hw * 1.7, 2.2, 0.1, 0xd8f4ff);
+      if (f.kind === 'altar') {
+        iglow(fx, fy + f.top + 0.85, fz - 0.2, 1.1, 1.7, 0.7, 0xffd98a); // 神像光
+        for (const sgn of [-1, 1])
+          iglow(fx + sgn * 2.2, fy + f.top + 0.35, fz + 0.3, 0.22, 0.7, 0.22, 0xff5a3c);
+      }
+      if (f.kind === 'incense')
+        iglow(fx, fy + f.top + 0.3, fz, 0.5, 0.6, 0.5, 0xff8a3c);
+      if (f.kind === 'counter')
+        iglow(fx + f.hw - 0.7, fy + f.top + 0.35, fz, 0.8, 0.7, 0.7, 0x2e3a52); // 收銀機
+      if (f.kind === 'stove')
+        ibox(fx, fy + f.top + 0.4, fz, 1.1, 0.8, 1.1, 0x9aa0aa); // 滷鍋
+      addCol({ x: fx, z: fz, hw: f.hw, hd: f.hd, h: f.top, base: fy,
+        top: fy + f.top, kind: f.kind });
+    });
+    // 屋頂組（進去掀開）:二樓量體+屋簷+招牌板+亮窗
+    const roofBoxes = [];
+    const rbox = (x, y, z, sx, sy, sz, c) => roofBoxes.push({ x, y, z, sx, sy, sz, c });
+    rbox(site.x, fy + def.wallH + 2.5, site.z - 0.6, def.w * 0.84, 5, def.d * 0.8, def.wallColor);
+    rbox(site.x, fy + def.wallH + 5.3, site.z - 0.6, def.w * 0.92, 0.6, def.d * 0.88, def.roofColor);
+    rbox(site.x, fy + def.wallH + 0.28, site.z, def.w + 1.4, 0.55, def.d + 1.4, def.roofColor);
+    rbox(site.x + def.doorX, fy + def.wallH + 1.15, site.z + hd + 0.75,
+      Math.min(def.w * 0.72, 10), 1.7, 0.5, def.roofColor);
+    for (let k = -2; k <= 2; k++)
+      rbox(site.x + k * def.w * 0.17, fy + def.wallH + 2.9, site.z - 0.6 + def.d * 0.4 + 0.06,
+        1.5, 1.9, 0.12, 0xffd98a);
+    site.roof = instanced(BOX, std(0xffffff, 0.9), [...roofBoxes, ...cutBoxes], { shadow: true });
+    site.cutGlow = instanced(BOX, glowMat, cutGlow);
+    site.sign = textSprite(def.sign, 'rgba(20,26,18,0.82)', '#ffe9c4', [10.5, 2.6]);
+    site.sign.position.set(site.x + def.doorX, fy + def.wallH + 1.15, site.z + hd + 1.6);
+    scene.add(site.sign);
+    // 門口光圈（世界內訊號:這裡進得去）
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.1, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0x57e6a9, toneMapped: false }));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(site.x + def.doorX, fy + 0.16, site.z + hd + 2.2);
+    scene.add(ring); site.doorRing = ring;
+    // 店員（櫃台後,會招呼會揮手）
+    const clerk = makePersonFigure(def.clerkColor, def.clerkHat, def.kind === 'store');
+    clerk.group.visible = true;
+    clerk.x = site.x + def.clerkAt.x; clerk.z = site.z + def.clerkAt.z;
+    clerk.group.position.set(clerk.x, fy, clerk.z);
+    clerk.group.rotation.y = 0; // 面向門口(+z)
+    const nameTag = textSprite(def.clerk, 'rgba(30,30,40,0.75)', '#fff7e8', [3.2, 0.8]);
+    nameTag.position.y = 4.15; clerk.group.add(nameTag);
+    site.clerk = clerk;
+    warmLight(site.x, fy + 4.2, site.z, 1700, 34); // 室內暖光,夜裡門口透光
+  }
+  instanced(BOX, std(0xffffff, 0.9), intBoxes, { shadow: true, receive: true });
+  instanced(BOX, glowMat, intGlow);
+}
+function currentInterior() {
+  if (player.vehicle) return null;
+  for (const site of INTERIOR_SITES)
+    if (isInside(site.def, player.x - site.x, player.z - site.z)
+        && player.y < site.floorY + site.def.wallH + 0.5) return site;
+  return null;
+}
+function updateInteriors(dt, t) {
+  const cur = currentInterior();
+  for (const site of INTERIOR_SITES) {
+    const inside = cur === site;
+    site.roof.visible = !inside; // 娃娃屋:進去掀頂+剖南牆,鏡頭看得進去
+    site.cutGlow.visible = !inside;
+    site.sign.visible = !inside;
+    site.doorRing.visible = !inside;
+    if (!inside) site.doorRing.scale.setScalar(1 + Math.sin(t * 4 + site.x) * 0.1);
+    const clerk = site.clerk;
+    clerk.group.position.y = site.floorY + Math.abs(Math.sin(t * 2 + site.z)) * 0.05;
+    if (inside) waveFigure(clerk, t);
+    else { clerk.arms[0].rotation.x = Math.sin(t * 1.7 + site.x) * 0.2;
+      clerk.arms[1].rotation.z = 0.18; clerk.arms[1].rotation.x = -Math.sin(t * 1.7 + site.x) * 0.2; }
+    clerk.bubble.update(dt);
+  }
+  if (cur && cur !== insideSite) { // 進門:店員招呼+首次探索
+    const stars = wantedStars(player.offenses);
+    hideWitnessed = stars > 0
+      && police.cars.some(c => Math.hypot(c.x - player.x, c.z - player.z) < 44);
+    if (hideWitnessed) cur.clerk.bubble.say('警車看見你進來了！他們在門口等啦', 3.6);
+    cur.clerk.bubble.say(stars > 0 ? cur.def.wantedGreet
+      : cur.def.greet[Math.floor(game.elapsed) % cur.def.greet.length], 3.4);
+    if (markVisited(interiorState, cur.def.kind) > 0) {
+      economy.happiness = clamp(economy.happiness + 2, 0, 100); updateEconHUD();
+      toast(`🏠 探索${cur.def.name}！幸福 +2（被追時躲進來，通緝淡得快）`);
+    }
+    meowSound(0.3, true);
+  } else if (!cur && insideSite) {
+    insideSite.clerk.bubble.say('慢走喔，市長！', 2.4);
+    hideWitnessed = false;
+  }
+  if (player.offenses === 0) hideWitnessed = false;
+  insideSite = cur;
+}
+function doInteriorSpot(site, spot) {
+  const r = decideActivity(site.def, spot, interiorState, game.elapsed,
+    economy.caps, player.carrying, rand(), wantedStars(player.offenses));
+  if (!r.ok) {
+    site.clerk.bubble.say(r.waitSec > 0 ? `${r.line}（還要等 ${r.waitSec} 秒）` : r.line, 2.8);
+    return r;
+  }
+  if (r.capsDelta !== 0) addCaps(r.capsDelta);
+  if (r.happiness) {
+    economy.happiness = clamp(economy.happiness + r.happiness, 0, 100);
+    updateEconHUD();
+  }
+  if (r.carry) player.carrying = r.carry;
+  site.clerk.bubble.say(r.line, 3.2);
+  burst(site.x + spot.x, site.floorY + 2, site.z + spot.z, 0xffd98a, 16, 5);
+  meowSound(0.4, true);
+  return r;
+}
+
 /* interact scan + button */
 let interactTarget = null, interactT = 0;
 const interactBtn = document.getElementById('interactBtn');
@@ -5146,6 +5365,17 @@ function scanInteract() {
   const px = player.vehicle ? player.vehicle.x : player.x;
   const pz = player.vehicle ? player.vehicle.z : player.z;
   if (player.vehicle) return { kind: 'exit', label: '🚪 下車' };
+  const inSite = currentInterior();
+  if (inSite) { // 室內活動點優先,不被門外車輛/市民搶按鈕
+    let bestSpot = null, bestSpotD = 7;
+    for (const spot of inSite.def.spots) {
+      const d = Math.hypot(inSite.x + spot.x - px, inSite.z + spot.z - pz);
+      if (d < bestSpotD) { bestSpotD = d; bestSpot = spot; }
+    }
+    if (bestSpot) return { kind: 'interior-spot', site: inSite, spot: bestSpot,
+      label: bestSpot.label, x: inSite.x + bestSpot.x, z: inSite.z + bestSpot.z };
+    return null; // 室內沒活動點就不跳門外按鈕
+  }
   let best = null, bestD = 20;
   // 載具優先:貼著車站著時按鈕必須是上車,不能被市民/道具搶走
   for (const b of rideables) { const d = Math.hypot(b.x - px, b.z - pz);
@@ -5288,6 +5518,12 @@ function onLand(surface, fallSpeed) {
   } else if (kind === 'truck-box' || kind === 'truck-cab') {
     player.landReactCd = 6;
     if (catBubble) catBubble.say('貨車頂！免費兜風喵', 2.6);
+  } else if (kind === 'shelf' || kind === 'counter' || kind === 'altar'
+      || kind === 'table' || kind === 'fridge') {
+    player.landReactCd = 6;
+    if (catBubble) catBubble.say(kind === 'altar' ? '供桌上不可以啦……下來'
+      : kind === 'shelf' ? '貨架頂！罐頭都在我腳下喵'
+      : '跳上來了！店員不要生氣喵', 2.6);
   } else if (kind === 'building' && surface.top > 4) {
     player.landReactCd = 9;
     economy.happiness = clamp(economy.happiness + 1, 0, 100); updateEconHUD();
@@ -5357,6 +5593,11 @@ interactBtn.onclick = () => {
   else if (t.kind === 'secret') handleTap(window.innerWidth / 2, window.innerHeight / 2) ||
     (() => { const s = exploreState.secret; s.claimed = true; secretRing.visible = false;
       addCaps(15); toast('🎁 挖到秘密寶藏！罐蓋 +15'); })();
+  else if (t.kind === 'interior-spot') doInteriorSpot(t.site, t.spot);
+  else if (t.kind === 'interior-door') {
+    player.autoRun = { x: t.site.x + t.site.def.doorX, z: t.site.z + t.site.def.d / 2 - 2.6 };
+    toast(`🚪 進${t.site.def.name}（${t.site.def.clerk}在櫃台）`);
+  }
   else if (t.kind === 'vehicle') enterVehicle(t.vehicle);
   else if (t.kind === 'exit') exitVehicle();
 };
@@ -5714,14 +5955,17 @@ function updatePlayer(dt, t) {
       player.camYaw = angleLerp(player.camYaw, camTargetYaw,
         1 - Math.pow(player.vehicle ? 0.08 : 0.3, dt));
     const vehSpeed = player.vehicle ? Math.abs(player.vehicle.speed || 0) : 0;
-    const want = (player.vehicle ? (player.vehicle.delivery ? 34 : 26) + vehSpeed * 0.55
+    let want = (player.vehicle ? (player.vehicle.delivery ? 34 : 26) + vehSpeed * 0.55
       : dash.active ? 26 : player.running ? 23 : player.moving ? 18.5 : 13.5)
       + (player.y > 3 ? 7 : 0); // 屋頂/車頂上鏡頭退遠看全城,不貼貓屁股
-    const effPitch = clamp(player.camPitch + (player.moving ? 0.17 : 0.05), 0.05, 1.2);
+    const inInterior = !!currentInterior();
+    if (inInterior) want = Math.min(want, 19); // 室內娃娃屋:鏡頭拉近俯看
+    const effPitch = clamp(player.camPitch + (player.moving ? 0.17 : 0.05)
+      + (inInterior ? 0.34 : 0), 0.05, 1.2);
     const cp = Math.cos(effPitch), sp = Math.sin(effPitch);
     const dirX = Math.sin(player.camYaw) * cp, dirY = sp, dirZ = Math.cos(player.camYaw) * cp;
     // 鏡頭防遮擋:射線撞建築/地標就拉到牆前,焗米永遠不被擋住
-    const tHit = camRayT(player.x, player.y + 1.1, player.z, dirX * want, dirY * want, dirZ * want);
+    const tHit = camRayT(player.x, player.y + 1.1, player.z, dirX * want, dirY * want, dirZ * want, inInterior);
     const clear = Math.max(2.4, want * tHit - 1.2); // 巷子/撞牆時鏡頭可貼近,不進牆裡
     const target = Math.min(want, clear);
     // 拉近要快(防穿牆),推遠要慢(防抖)
@@ -5826,6 +6070,7 @@ function animate() {
   }
 
   updateAgents(dt, t);
+  updateInteriors(dt, t);
   updateTrafficLights(dt, t); // 號誌燈色(0.22s 節流,近處路口)
   if (game.started) checkPlayerRedLight(dt, t); // 闖紅燈目擊→通緝
   updateEvolution(dt); // 世代推進(180 秒一代)+帽子+呼嚕光環
@@ -5904,10 +6149,13 @@ function animate() {
     if ((frames & 15) === 0) updateHUD();
     updateCityEvent(dt);
     if (player.offenses > 0) { // 通緝隨時間淡掉,躲一陣就沒事
-      if (police.cars.some(c => Math.hypot(c.x - player.x, c.z - player.z) < 44))
-        player.wantedT = 0; // 警車看得到你就不淡,先甩掉再說(GTA)
+      const hiding = !!currentInterior();
+      if ((!hiding || hideWitnessed)
+          && police.cars.some(c => Math.hypot(c.x - player.x, c.z - player.z) < 44))
+        player.wantedT = 0; // 警車看得到你就不淡;躲進室內看不見(GTA)
       player.wantedT += dt;
-      if (player.wantedT > 45) { player.wantedT = 0; player.offenses--;
+      if (player.wantedT > wantedDecaySec(hiding, wantedStars(player.offenses), hideWitnessed)) {
+        player.wantedT = 0; player.offenses--;
         updateHUD();
         if (player.offenses === 0 && catBubble) catBubble.say('市民不追我了…', 2.4); }
     }
@@ -5989,6 +6237,8 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
   deliveryTrucks: trucks.filter(a => a.delivery), trucks, citizens,
   player, vehicle, joystick, bikes, scooters, cars, rideables, setMode, enterVehicle, exitVehicle,
   scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, moveVehicleSolid, camRayT, colliders,
+  interiors: INTERIOR_SITES, currentInterior, doInteriorSpot, interiorState,
+  interiorDecaySec: () => wantedDecaySec(!!currentInterior(), wantedStars(player.offenses), hideWitnessed),
   roadClass, ROAD, faceDist, parkedCars, roadCoord, cellX, cellZ,
   interactCitizen, interactProp, propSpots, findSafeSpot, toast, get catBubble() { return catBubble; },
   buildings, buildingMesh, damageBuildings, destruction, rebuildCity, gnmState, propsState,

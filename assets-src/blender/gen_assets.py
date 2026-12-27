@@ -163,16 +163,22 @@ def render_preview(name, cam_loc, target, res=(900, 700), sun_rot=(0.9, 0.2, 0.6
 
 # ---------------- 焗米貓 ----------------
 def build_cat():
-    """焗米 likeness 版 (2026-12-27 重修): 對照真照片/像素 ref。
-    瘦長身、窄長臉、頭不大、一耳微垂、鼻樑白 blaze、白胸腹襪、
-    淺奶橘淡虎斑、小眼半瞇、左眼(貓左=+X, 正面畫面右)整顆霧、
-    右眼深棕小塊霧, 永遠不修好。總尺寸守舊版 ±15% (舊: 身寬1.9
-    頭寬1.9 耳尖z3.94 尾頂z4.63 鼻y-2.93; 新: 身寬1.44 頭寬1.20
-    耳尖z~3.57 尾頂z~4.40 鼻y~-2.67)。歪頭由 runtime rotation,
-    模型保持正 (QA 渲染時才套傾斜)。節點名不准改。"""
+    """焗米 likeness 版 (2026-12-27 第四輪): 修 checker「側面長直圓筒
+    背腹平行、胸沒深度腰沒 tuck、脖子不存在頭黏筒身、腿長腳大像
+    臘腸狗、側面頭圓球加下垂白口鼻、耳太大太尖像三角錐」。
+    身體長度砍 ~15% (站點 y 全壓縮), 胸底降到 z~0.94 加深胸腔,
+    腰腹底抬到 z~1.46 明顯 tuck, 背線肩2.54/腰凹2.30/臀2.50 起伏。
+    頭抬高 (z2.42->2.62) 前伸, 斜頸露在胸與頭之間。頭收窄 (寬
+    0.92->0.80), 額頭到鼻樑斜面、口鼻上提貼臉不下垂。耳高砍
+    ~25% 且耳尖圓鈍, -X 耳微垂保留。腿柱收細、腳掌縮小。
+    眼半瞇+霧度不對稱不動 (貓左整顆霧、貓右深棕小塊霧, 永遠不
+    修好)。總尺寸守 ±15% (鼻y~-2.45 耳尖z~3.35 尾頂z~3.8)。
+    歪頭由 runtime rotation, 模型保持正 (QA 渲染時才套傾斜)。
+    節點名不准改。"""
     reset()
     orange = M('cat-orange', 'd99a52', rough=0.94)   # 淺奶橘 (照片取色降飽和)
     stripe = M('cat-dark', 'c08343', rough=0.94)     # 淡虎斑, 低對比
+    faint = M('cat-stripe-faint', 'cd9c5f', rough=0.94)  # 側腹紋更淡, 貼平不凹
     cream = M('cat-cream', 'fff3df', rough=0.94)
     pink = M('cat-pink', 'c97a86', rough=0.75)       # 小粉鼻, 灰粉
     inner = M('cat-inner-ear', 'e8b7ac', rough=0.85)
@@ -189,127 +195,193 @@ def build_cat():
         o.data.update()
         return o
 
-    # 身體: 瘦長橢球 (胸窄臀略寬、背平) + 白腹/白胸柱 + 淡虎斑
-    def body_fn(c):
-        x, y, z = c.x, c.y, c.z
-        x *= 0.90 if y < -0.3 else (1.04 if y > 0.4 else 1.0)
-        if z > 0.55: z = 0.55 + (z - 0.55) * 0.72      # 背壓平
-        if z < -0.4: z = -0.4 + (z + 0.4) * 1.12       # 肚微垂
-        return (x, y, z)
-    shaped('body', (0, 0.18, 1.62), (0.72, 1.52, 0.74), orange, root, body_fn)
-    sphere('rump', (0, 1.18, 1.62), (0.66, 0.66, 0.72), orange, root)
-    sphere('neck', (0, -1.12, 1.80), (0.46, 0.55, 0.48), orange, root)
-    sphere('belly', (0, 0.28, 1.08), (0.54, 1.22, 0.48), cream, root)
-    sphere('chest', (0, -1.26, 1.58), (0.30, 0.44, 0.52), cream, root)
-    sphere('throat', (0, -1.50, 1.88), (0.30, 0.36, 0.46), cream, root)
-    for s in (-1, 1):  # 側腹虎斑: 貼身斜紋, 不是整圈環
-        for i, (y, z) in enumerate(((-0.78, 1.82), (-0.28, 1.88), (0.28, 1.90), (0.84, 1.86))):
-            o = sphere(f'flank{s}-{i}', (s * 0.54, y, z), (0.12, 0.07, 0.38), stripe, root, seg=12)
-            o.rotation_euler = (0.38, 0, 0)
-        for i, (y, z) in enumerate(((-0.52, 1.58), (0.02, 1.62), (0.58, 1.60))):
-            o = sphere(f'flanklow{s}-{i}', (s * 0.55, y, z), (0.11, 0.06, 0.30), stripe, root, seg=12)
-            o.rotation_euler = (0.30, 0, 0)
-    # 背毛刺 (蓄力炸毛, runtime scale 控制)
+    # 身體: 縱向 loft 站點 (y, 半寬, 背頂z, 腹底z)。肩隆起+胸深 ->
+    # 腰收腹 tuck -> 臀隆起, 背線起伏、兩端一鈍一收, 不是膠囊。
+    def loft_body(stations, material, seg=28):
+        rings = []
+        for y, hw, zt, zb in stations:
+            zc = (zt + zb) / 2
+            ring = []
+            for j in range(seg):
+                a = 2 * math.pi * j / seg
+                cx, sz = math.cos(a), math.sin(a)
+                x = hw * math.copysign(abs(cx) ** 0.85, cx)   # 側面略平
+                hh = (zt - zc) if sz > 0 else (zc - zb)
+                z = zc + hh * math.copysign(abs(sz) ** 0.9, sz)
+                ring.append((x, y, z))
+            rings.append(ring)
+        verts = [v for ring in rings for v in ring]
+        faces = []
+        for i in range(len(rings) - 1):
+            for j in range(seg):
+                a, b = i * seg + j, i * seg + (j + 1) % seg
+                faces.append((a, b, b + seg, a + seg))
+        fc = len(verts); verts.append((0, stations[0][0] - 0.10, 1.80))
+        rc = len(verts); verts.append((0, stations[-1][0] + 0.08, 1.85))
+        for j in range(seg):
+            faces.append((fc, (j + 1) % seg, j))
+            base = (len(rings) - 1) * seg
+            faces.append((rc, base + j, base + (j + 1) % seg))
+        me = bpy.data.meshes.new('body'); me.from_pydata(verts, [], faces); me.update()
+        o = bpy.data.objects.new('body', me); bpy.context.collection.objects.link(o)
+        import bmesh
+        bm = bmesh.new(); bm.from_mesh(me)
+        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+        bm.to_mesh(me); bm.free()
+        return finish(o, material, root)
+    # 身體縮短 ~15%: 站點 y 從 -1.34..1.60 壓到 -1.18..1.38,
+    # 胸深 (底0.94) 與腰 tuck (底1.46) 拉開 0.52, 背腹不再平行
+    loft_body([(-1.18, 0.32, 2.30, 1.30),   # 胸前: 窄而深, 鈍面非圓頭
+               (-0.98, 0.52, 2.54, 0.94),   # 肩/鬐甲隆起, 胸腔最深
+               (-0.62, 0.55, 2.46, 1.04),
+               (-0.24, 0.48, 2.36, 1.28),   # 背微凹進腰, 腹線開始上收
+               (0.18, 0.43, 2.35, 1.46),    # 腰最收, 腹 tuck 最高點
+               (0.58, 0.50, 2.40, 1.34),    # 臀開始隆起, 腹線回落
+               (0.96, 0.56, 2.50, 1.12),    # 臀/大腿肌肉最寬最高
+               (1.24, 0.48, 2.40, 1.24),
+               (1.38, 0.30, 2.22, 1.48)], orange)  # 臀尾收分
+    for s in (-1, 1):  # 肩肌/臀肌拉長融入軀幹, 不是柱腿上的肉塊
+        sh = sphere(f'shoulder{s}', (s * 0.33, -0.82, 1.60), (0.19, 0.30, 0.54), orange, root)
+        sh.rotation_euler = (-0.18, 0, 0)
+        hp = sphere(f'hip{s}', (s * 0.36, 0.92, 1.56), (0.20, 0.34, 0.56), orange, root)
+        hp.rotation_euler = (0.24, 0, 0)
+    # 脖子: 斜長橢球從胸上前斜接到抬高前伸的頭後下側, 頸斜面
+    # 露在胸前 (y-1.18) 與頭後 (y~-1.40) 之間, 側面輪廓連續
+    nk = sphere('neck', (0, -1.24, 2.26), (0.30, 0.70, 0.46), orange, root)
+    nk.rotation_euler = (-0.55, 0, 0)
+    bl = sphere('belly', (0, 0.05, 1.50), (0.26, 0.58, 0.10), cream, root)  # 白腹跟著 tuck 上收
+    bl.rotation_euler = (0.10, 0, 0)
+    ch = sphere('chest', (0, -1.04, 1.58), (0.32, 0.24, 0.52), cream, root)
+    ch.rotation_euler = (-0.28, 0, 0)
+    th = sphere('throat', (0, -1.40, 2.16), (0.17, 0.42, 0.27), cream, root)
+    th.rotation_euler = (-0.55, 0, 0)
+    for s in (-1, 1):  # 側腹虎斑: 貼新體表 (x 依站點半寬), 紋加深如 ref
+        for i, (y, z, fx) in enumerate(((-0.72, 1.90, 0.52), (-0.30, 1.88, 0.46),
+                                        (0.14, 1.90, 0.41), (0.56, 1.90, 0.48),
+                                        (0.92, 1.90, 0.53))):
+            o = sphere(f'flank{s}-{i}', (s * (fx - 0.010), y, z), (0.020, 0.060, 0.30), faint, root, seg=12)
+            o.rotation_euler = (0.42, 0, 0)
+        for i, (y, z, fx) in enumerate(((-0.48, 1.58, 0.50), (0.36, 1.66, 0.42),
+                                        (0.78, 1.58, 0.50))):
+            o = sphere(f'flanklow{s}-{i}', (s * (fx - 0.012), y, z), (0.02, 0.05, 0.19), faint, root, seg=12)
+            o.rotation_euler = (0.28, 0, 0)
+    # 背毛刺 (蓄力炸毛, runtime scale 控制), 跟著縮短的背線排
     for i in range(7):
-        sp = cone(f'spike{i}', (0, -1.0 + i * 0.42, 2.34 - abs(i - 3) * 0.09),
+        sp = cone(f'spike{i}', (0, -0.85 + i * 0.36, 2.42 - abs(i - 3) * 0.06),
                   0.26, 0.02, 1.05, stripe, root, rot=(0.45, 0, 0), verts=10)
         sp.scale = (0.001, 0.001, 0.001)
 
-    # 頭: 窄長臉 (下顎收窄、額頭平), 頭寬1.20 = 身寬0.83
-    head = empty('head', (0, -1.82, 2.40), root)
-    H = lambda x, y, z: (x, -1.82 + y, 2.40 + z)
+    # 頭: 抬高前伸 (z2.42->2.62, y-1.86), 窄長臉 (寬0.80 高1.24),
+    # 側面額頭->鼻樑一條斜線, 口鼻上提貼臉不下垂成小坨
+    head = empty('head', (0, -1.82, 2.60), root)
+    H = lambda x, y, z: (x, -1.82 + y, 2.60 + z)
     def skull_fn(c):
         x, y, z = c.x, c.y, c.z
-        if z < 0: x *= 1.0 + 0.38 * z                   # 下臉/下顎收窄
-        if z > 0.55: z = 0.55 + (z - 0.55) * 0.55       # 額頭壓平
-        if y < -0.55 and z > 0.1: y *= 0.92             # 額面不凸
+        if z < 0: x *= 1.0 + 0.46 * z                   # 下臉/下顎強收窄
+        if z > 0.5: x *= 1.0 - 0.20 * (z - 0.5)         # 頭頂也收, 非圓球
+        if z > 0.55: z = 0.55 + (z - 0.55) * 0.62       # 額頭壓平
+        if y < -0.4: y = -0.4 + (y + 0.4) * 0.78        # 臉面壓平, 不前凸
+        if y < 0 and z > 0: y += 0.42 * z * (-y)        # 額頭強往後斜: 額->鼻斜線
+        if y < 0:                                       # 前段楔形: 往鼻尖收高收寬並下沉
+            z = z * (1 + 0.38 * y) + 0.20 * y
+            x *= 1 + 0.28 * y
+        if z > 0.35: z = 0.35 + (z - 0.35) * 0.78       # 頭頂壓平
+        if y > 0.55: y = 0.55 + (y - 0.55) * 0.70       # 後腦壓平接脖子
         return (x, y, z)
-    shaped('skull', H(0, 0, 0), (0.60, 0.62, 0.72), orange, head, skull_fn)
+    shaped('skull', H(0, 0, 0), (0.38, 0.54, 0.60), orange, head, skull_fn)
     for s in (-1, 1):
-        sphere(f'cheek{s}', H(s * 0.28, -0.22, -0.36), (0.17, 0.20, 0.22), cream, head)
-    sphere('muzzle', H(0, -0.52, -0.34), (0.24, 0.25, 0.21), cream, head)
-    sphere('chin', H(0, -0.42, -0.58), (0.19, 0.21, 0.15), cream, head)
-    # 白 blaze: 鼻樑往上收窄三角, 貼臉曲面
-    bridge = sphere('nose-bridge', H(0, -0.56, -0.14), (0.13, 0.17, 0.28), cream, head)
-    bridge.rotation_euler = (0.18, 0, 0)  # 補鼻樑凹面, 臉拉長
-    blaze_rows = [(-0.30, 0.13, -0.72), (-0.12, 0.115, -0.635), (0.02, 0.09, -0.59),
-                  (0.14, 0.055, -0.56), (0.24, 0.0, -0.535)]  # (z, 半寬, y)
-    verts, faces = [], []
-    for z, w, y in blaze_rows:
-        if w > 0: verts += [(-w, y, z), (w, y, z)]
-        else: verts += [(0, y, z)]
-    faces = [(0, 1, 3, 2), (2, 3, 5, 4), (4, 5, 7, 6), (6, 7, 8)]
-    me = bpy.data.meshes.new('blaze')
-    me.from_pydata([H(*v) for v in verts], [], faces); me.update()
-    blaze = bpy.data.objects.new('blaze', me)
-    bpy.context.collection.objects.link(blaze)
-    sol = blaze.modifiers.new('sol', 'SOLIDIFY'); sol.thickness = 0.016
-    finish(blaze, cream, head)
-    sphere('nose', H(0, -0.79, -0.22), (0.085, 0.05, 0.058), pink, head, seg=14)
+        sphere(f'cheek{s}', H(s * 0.11, -0.28, -0.30), (0.11, 0.13, 0.14), cream, head)
+    sphere('muzzle', H(0, -0.36, -0.26), (0.125, 0.145, 0.10), cream, head)
+    sphere('chin', H(0, -0.30, -0.40), (0.10, 0.11, 0.08), cream, head)
+    # 白 blaze: 埋進臉面的收尖橢球貼片, 沿額->鼻斜面傾斜貼合
+    def blaze_fn(c):
+        t = (c.z + 1) / 2
+        return (c.x * (1.25 - 0.85 * t), c.y, c.z)
+    blz = shaped('blaze', H(0, -0.39, -0.06), (0.07, 0.055, 0.17), cream, head, blaze_fn, seg=20)
+    blz.rotation_euler = (-0.20, 0, 0)
+    sphere('nose', H(0, -0.53, -0.16), (0.065, 0.04, 0.042), pink, head, seg=14)
     mouth_m = M('mouth', '7a4636', rough=0.85)
-    box('mouth', H(0, -0.77, -0.42), (0.15, 0.02, 0.022), mouth_m, head, bevel=0.008)
-    box('philtrum', H(0, -0.795, -0.33), (0.018, 0.02, 0.09), mouth_m, head, bevel=0.006)
-    # 眼: 小 (寬0.21=頭寬1/6) 半瞇; 貓左(+X)整顆霧, 貓右深棕+小塊霧
+    box('mouth', H(0, -0.47, -0.32), (0.08, 0.02, 0.018), mouth_m, head, bevel=0.008)
+    box('philtrum', H(0, -0.52, -0.24), (0.016, 0.02, 0.07), mouth_m, head, bevel=0.006)
+    # 眼: 內移配合窄臉 (±0.175, z+0.12) 半瞇; 貓左(+X)整顆霧,
+    # 貓右深棕+小塊霧, 霧只在眼球內
     for s, nm, em in ((1, 'eyeL', eye_fog), (-1, 'eyeR', eye_brown)):
-        sphere(nm + '-rim', H(s * 0.27, -0.485, 0.06), (0.118, 0.04, 0.102), eye_brown, head, seg=16)
-        sphere(nm, H(s * 0.27, -0.51, 0.06), (0.105, 0.055, 0.09), em, head, seg=16)
-        sphere(nm + '-lid', H(s * 0.27, -0.50, 0.115), (0.115, 0.05, 0.06), orange, head, seg=16)
-    sphere('fogR', H(-0.29, -0.55, 0.085), (0.055, 0.02, 0.045), fog_white, head, seg=12)
-    # 額頭 M 紋 + 頰紋 (淡)
+        sphere(nm + '-rim', H(s * 0.17, -0.375, 0.11), (0.12, 0.035, 0.10), eye_brown, head, seg=16)
+        sphere(nm, H(s * 0.17, -0.39, 0.11), (0.11, 0.05, 0.09), em, head, seg=16)
+        sphere(nm + '-lid', H(s * 0.17, -0.39, 0.175), (0.115, 0.045, 0.05), orange, head, seg=16)
+    sphere('fogR', H(-0.145, -0.435, 0.14), (0.045, 0.018, 0.038), fog_white, head, seg=12)
+    # 額頭 M 紋 + 頰紋 (淡), 貼斜額面
     for s in (-1, 1):
-        sphere(f'brow{s}', H(s * 0.19, -0.47, 0.34), (0.035, 0.04, 0.09), stripe, head, seg=10)
-        sphere(f'browin{s}', H(s * 0.065, -0.48, 0.37), (0.03, 0.04, 0.08), stripe, head, seg=10)
-        for i, z in enumerate((-0.10, -0.26)):
-            o = sphere(f'cheekstripe{s}-{i}', H(s * 0.375, -0.36, z),
-                       (0.12, 0.04, 0.028), stripe, head, seg=10)
+        sphere(f'brow{s}', H(s * 0.135, -0.30, 0.35), (0.024, 0.02, 0.06), faint, head, seg=10)
+        sphere(f'browin{s}', H(s * 0.05, -0.315, 0.37), (0.02, 0.02, 0.055), faint, head, seg=10)
+        for i, z in enumerate((-0.04, -0.18)):
+            o = sphere(f'cheekstripe{s}-{i}', H(s * 0.26, -0.30, z),
+                       (0.10, 0.035, 0.024), stripe, head, seg=10)
             o.rotation_euler = (0, s * 0.5, s * (0.15 + i * 0.12))
-    # 耳: 圓鈍三角; 畫面左耳(-X, 如照片)微垂外翻, 右耳立
+    # 耳: 小而圓鈍 (高砍 ~25%: 半高0.27->0.20, 耳尖收分放緩成圓角,
+    # 非直立三角錐); -X 耳 (如照片畫面左) 外垂 ~17 度+微前傾,
+    # 中心同步外移下沉錨住耳根, 垂感看得出來但不塌
+    def ear_fn(c):
+        t = (c.z + 1) / 2
+        return (c.x * (1.06 - 0.72 * t ** 1.8), c.y, c.z)  # 尖端保留 ~34% 寬=圓鈍非錐
     for s, nm in ((-1, 'earL'), (1, 'earR')):
-        ear = empty(nm, H(s * 0.38, 0.02, 0.56), head)
-        if s < 0:  # 垂耳: 烘進 mesh 旋轉, runtime 只洗 ear.rotation.x
-            rot, ctr = (0.30, -0.48, 0), H(-0.46, 0.0, 0.70)
-        else:
-            rot, ctr = (-0.06, 0.20, 0), H(0.40, 0.04, 0.76)
-        cone(nm + '-outer', ctr, 0.28, 0.10, 0.50, orange, ear,
-             rot=rot, verts=18, scale=(1.15, 0.48, 1))
-        cone(nm + '-inner', (ctr[0] - s * 0.02, ctr[1] - 0.09, ctr[2] - 0.07),
-             0.10, 0.03, 0.26, inner, ear, rot=rot, verts=14, scale=(1, 0.35, 1))
+        ear = empty(nm, H(s * 0.24, 0.06, 0.44), head)
+        droop = 0.30 if s < 0 else 0.0                  # 微垂 ~17 度, 不是折耳
+        rot = (0.20 if s < 0 else 0.02, s * 0.12 - (droop if s < 0 else 0), 0)
+        ctr = H(s * (0.24 + (0.045 if s < 0 else 0)), 0.06 - (0.025 if s < 0 else 0),
+                0.56 - (0.04 if s < 0 else 0))
+        outer = shaped(nm + '-outer', ctr, (0.17, 0.09, 0.20), orange, ear, ear_fn, seg=20)
+        outer.rotation_euler = rot
+        inner_o = shaped(nm + '-inner', (ctr[0], ctr[1] - 0.058, ctr[2] - 0.025),
+                         (0.085, 0.028, 0.115), inner, ear, ear_fn, seg=16)
+        inner_o.rotation_euler = rot
         for w in range(2):  # 鬍鬚細而少
-            cyl(f'whisker{s}{w}', H(s * 0.55, -0.60, -0.30 + w * 0.13), 0.006, 0.68,
+            cyl(f'whisker{s}{w}', H(s * 0.40, -0.47, -0.19 + w * 0.11), 0.006, 0.48,
                 whisker, head, rot=(0, math.pi / 2 + s * 0.18, s * (0.10 - w * 0.16)), verts=5)
-    # 腿: 瘦長 + 白襪小爪 (無粉肉球, 趾縫細線)
-    for i, (lx, ly) in enumerate(((-0.42, -0.95), (0.42, -0.95), (-0.46, 1.02), (0.46, 1.02))):
+    # 腿: 跟著縮短的身體內移 (前-0.82/後0.88), 柱收細、腳掌縮小,
+    # 胸深臀深讓露出的腿變短; 後腿大腿斜貼臀, 不是四根粗直柱
+    for i, (lx, ly) in enumerate(((-0.33, -0.82), (0.33, -0.82), (-0.35, 0.88), (0.35, 0.88))):
         leg = empty(f'leg{i}', (lx, ly, 1.30), root)
-        sphere(f'leg{i}-upper', (lx, ly, 0.82), (0.20, 0.24, 0.62), orange, leg)
         if i >= 2:
-            th = sphere(f'leg{i}-thigh', (lx * 1.05, ly + 0.10, 1.12),
-                        (0.23, 0.40, 0.48), orange, leg)
-            th.rotation_euler = (0.28, 0, 0)
-        for j, z in enumerate((1.02, 0.84) if i < 2 else (0.92,)):
-            torus(f'leg{i}-stripe{j}', (lx, ly, z), 0.175, 0.016, stripe, leg,
+            th = sphere(f'leg{i}-thigh', (lx, ly + 0.08, 1.18),
+                        (0.185, 0.30, 0.50), orange, leg)
+            th.rotation_euler = (-0.30, 0, 0)
+            sphere(f'leg{i}-upper', (lx, ly + 0.08, 0.62), (0.11, 0.135, 0.38), orange, leg)
+        else:
+            up = sphere(f'leg{i}-upper', (lx, ly, 0.80), (0.128, 0.155, 0.48), orange, leg)
+            up.rotation_euler = (0.08, 0, 0)
+        for j, z in enumerate((0.82, 0.68) if i < 2 else (0.66,)):
+            torus(f'leg{i}-stripe{j}', (lx, ly, z), 0.112, 0.009, faint, leg,
                   scale=(1, 1.15, 1))
-        sphere(f'leg{i}-sock', (lx, ly - 0.02, 0.36), (0.165, 0.195, 0.34), cream, leg)
-        sphere(f'leg{i}-paw', (lx, ly - 0.11, 0.13), (0.20, 0.30, 0.13), cream, leg)
+        sphere(f'leg{i}-sock', (lx, ly + (0.05 if i >= 2 else -0.02), 0.17),
+               (0.102, 0.122, 0.14), cream, leg)
+        sphere(f'leg{i}-paw', (lx, ly - 0.06, 0.075), (0.11, 0.16, 0.075), cream, leg)
         for t in (-1, 1):
-            box(f'leg{i}-toe{t}', (lx + t * 0.075, ly - 0.37, 0.19),
-                (0.016, 0.09, 0.018), stripe, leg, bevel=0.006)
-    # 尾巴: 細長四節鏈 + 環紋 + 白尖 (首子物件須為 mesh, runtime 取 tailMeshes)
-    parent = root; pos = (0, 1.78, 1.92)
-    tail_steps = [(0.34, 0.50), (0.28, 0.58), (0.18, 0.62), (0.10, 0.60)]  # 往上收彎
+            box(f'leg{i}-toe{t}', (lx + t * 0.052, ly - 0.245, 0.14),
+                (0.012, 0.065, 0.014), stripe, leg, bevel=0.005)
+    # 尾巴: 粗短四節鏈, 從臀斜升轉直、尾尖微前鉤 (如 ref 側面),
+    # 虎斑環加深 + 白尖 (首子物件須為 mesh, runtime 取 tailMeshes;
+    # 彎曲烘進節點位置, runtime 覆寫 seg.rotation 也不直掉)
+    parent = root; pos = (0, 1.30, 2.08)
+    tail_steps = [(0.36, 0.34), (0.26, 0.44), (0.11, 0.48), (-0.03, 0.42)]
     for i in range(4):
         dy, dz = tail_steps[i]; ang = -math.atan2(dy, dz)
         seg = empty(f'tail{i}', pos, parent)
-        r = 0.185 - i * 0.02
+        r = 0.20 - i * 0.018
         tm = sphere(f'tail{i}-mesh', (pos[0], pos[1] + dy / 2, pos[2] + dz / 2),
-                    (r, r, 0.50), orange, seg)
-        if i == 3:
-            tip = sphere('tail3-tip', (pos[0], pos[1] + dy * 1.15, pos[2] + dz * 1.15),
-                         (0.105, 0.105, 0.27), cream, seg)
-            tip.rotation_euler = (ang, 0, 0)
+                    (r, r, math.hypot(dy, dz) * 0.66), orange, seg)
+        for v in tm.data.vertices:  # 往尾尖收分, 四節接成連續錐度不串珠
+            f = 1 - 0.20 * ((v.co.z + 1) / 2)
+            v.co.x *= f; v.co.y *= f
+        tm.data.update()
         tm.rotation_euler = (ang, 0, 0)  # 長軸沿節間方向, 不斷珠
-        if i in (0, 1, 2):
-            torus(f'tail{i}-ring', (pos[0], pos[1] + dy * 0.78, pos[2] + dz * 0.78),
-                  r - 0.006, 0.018, stripe, seg, rot=(ang, 0, 0))
+        if i == 3:
+            tip = sphere('tail3-tip', (pos[0], pos[1] + dy * 1.02, pos[2] + dz * 1.02),
+                         (0.145, 0.145, 0.30), cream, seg)
+            tip.rotation_euler = (ang - 0.18, 0, 0)  # 尾尖前鉤
+        for k, f in enumerate((0.35, 0.8)):
+            torus(f'tail{i}-ring{k}', (pos[0], pos[1] + dy * f, pos[2] + dz * f),
+                  r - 0.034, 0.009, stripe, seg, rot=(ang, 0, 0))
         parent = seg; pos = (pos[0], pos[1] + dy, pos[2] + dz)
     return root
 

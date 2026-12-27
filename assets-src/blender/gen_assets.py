@@ -115,6 +115,15 @@ def export(name, mode='optimize'):
                 '--flatten', 'false', '--join', 'false', '--instance', 'false',
                 '--simplify', 'true', '--simplify-ratio', '0.16',
                 '--simplify-error', '0.012', '--palette', 'false']  # fleet LOD: ~1.5k tris/car, instanced hundreds
+    elif mode == 'police':  # 車身字不可被 simplify 壓爛, 只輕壓
+        cmd += ['optimize', path, tmp, '--compress', 'meshopt',
+                '--flatten', 'false', '--join', 'false', '--instance', 'false',
+                '--simplify', 'true', '--simplify-ratio', '0.55',
+                '--simplify-error', '0.003', '--palette', 'false']
+    elif mode == 'lod':  # 本體已是低多邊形, 不 simplify
+        cmd += ['optimize', path, tmp, '--compress', 'meshopt',
+                '--flatten', 'false', '--join', 'false', '--instance', 'false',
+                '--simplify', 'false', '--palette', 'false']
     else:
         cmd += ['optimize', path, tmp, '--compress', 'meshopt',
                 '--simplify', 'true', '--simplify-ratio', '0.35',
@@ -846,6 +855,107 @@ def car_job():
             M('preview-ground', '3d4356', rough=0.95), bevel=0)
         render_preview(f'env/preview-{name}', cam, tgt)
 
+def build_police():
+    """警車: sedan loft 底 + 白車身/藍條紋/車側「警察 POLICE」字/玻璃艙/
+    紅藍警示燈條 (材質 lightBarR/lightBarB 是 runtime 閃爍介面, 不准改名)/
+    前防撞桿/輪圈 (car_common)。尺寸同 sedan。"""
+    reset()
+    mats = car_mats('f4f6f8')
+    mats['policeBlue'] = M('policeBlue', '1e4a9e', rough=0.4, metal=0.1)
+    mats['policeText'] = M('policeText', 'ffffff', rough=0.5,
+                           emit=srgb('dfeaff'), emit_s=0.55)
+    mats['lightBarR'] = M('lightBarR', 'ff3b30', rough=0.3,
+                          emit=srgb('ff2015'), emit_s=2.4)
+    mats['lightBarB'] = M('lightBarB', '2e7ac9', rough=0.3,
+                          emit=srgb('1e5aff'), emit_s=2.4)
+    root = empty('car-police', (0, 0, 0))
+    loft('lower', [(-2.26, 0.76, 0.34, 0.70), (-2.14, 0.92, 0.25, 0.88),
+                   (-1.85, 0.95, 0.22, 0.98), (-1.15, 0.95, 0.22, 1.04),
+                   (-0.8, 0.94, 0.22, 1.06), (0.3, 0.95, 0.22, 1.06),
+                   (1.25, 0.95, 0.22, 1.08), (1.85, 0.94, 0.24, 1.13),
+                   (2.14, 0.92, 0.26, 1.08), (2.26, 0.78, 0.36, 0.90)],
+         mats['paint'], root)
+    loft('cabin', [(-0.98, 0.79, 1.0, 1.14), (-0.58, 0.82, 1.0, 1.66),
+                   (-0.26, 0.80, 1.0, 1.92), (0.72, 0.80, 1.0, 1.94),
+                   (1.04, 0.82, 1.0, 1.70), (1.46, 0.79, 1.0, 1.14)],
+         mats['glass'], root, chamfer=0.16)
+    loft('roof', [(-0.34, 0.62, 1.86, 1.93), (-0.2, 0.73, 1.86, 1.97),
+                  (0.66, 0.73, 1.86, 1.97), (0.8, 0.62, 1.86, 1.93)],
+         mats['paint'], root, chamfer=0.07)
+    for s in (-1, 1):
+        box('pillarA', (s * 0.78, -0.62, 1.48), (0.07, 0.13, 0.88), mats['paint'], root,
+            rot=(-0.72, 0, 0), bevel=0.03)
+        box('pillarB', (s * 0.825, 0.22, 1.46), (0.05, 0.1, 0.92), mats['trim'], root, bevel=0.02)
+        box('pillarC', (s * 0.78, 1.14, 1.44), (0.08, 0.28, 0.86), mats['paint'], root,
+            rot=(0.62, 0, 0), bevel=0.04)
+        for hy in (-0.08, 0.82):
+            box('handle', (s * 0.955, hy, 0.97), (0.03, 0.26, 0.05), mats['trim'], root, bevel=0.015)
+        # 藍條紋帶 + 白字 (字在條紋上, 兩側都讀得正)
+        box('stripe', (s * 0.952, 0.05, 0.66), (0.035, 2.65, 0.42), mats['policeBlue'],
+            root, bevel=0.01)
+        box('stripe-thin', (s * 0.952, 0.05, 0.95), (0.035, 2.65, 0.07), mats['policeBlue'],
+            root, bevel=0.01)
+        text_mesh('police-text', '警察 POLICE', (s * 0.975, 0.05, 0.66), 0.58,
+                  mats['policeText'], root,
+                  rot=(math.pi / 2, 0, s * math.pi / 2), extrude=0.015)
+        box('skirt', (s * 0.93, 0, 0.27), (0.07, 2.1, 0.16), mats['trim'], root, bevel=0.03)
+    # 引擎蓋藍帶 + 車尾藍帶 + 前防撞桿
+    box('hood-stripe', (0, -1.72, 1.0), (0.62, 0.95, 0.035), mats['policeBlue'], root,
+        rot=(0.1, 0, 0), bevel=0.01)
+    box('tail-stripe', (0, 2.27, 0.72), (1.5, 0.035, 0.34), mats['policeBlue'], root, bevel=0.01)
+    box('push-bumper', (0, -2.36, 0.5), (1.66, 0.12, 0.36), mats['trim'], root, bevel=0.05)
+    for s in (-1, 1):
+        box('push-post', (s * 0.55, -2.3, 0.55), (0.14, 0.22, 0.44), mats['trim'], root, bevel=0.03)
+    # 警示燈條: 底座 + 紅/藍燈罩 + 中央白燈
+    box('lightbar-base', (0, 0.23, 2.02), (1.34, 0.44, 0.1), mats['trim'], root, bevel=0.03)
+    box('lightbar-red', (-0.35, 0.23, 2.19), (0.6, 0.38, 0.24), mats['lightBarR'], root, bevel=0.07)
+    box('lightbar-blue', (0.35, 0.23, 2.19), (0.6, 0.38, 0.24), mats['lightBarB'], root, bevel=0.07)
+    box('lightbar-mid', (0, 0.23, 2.16), (0.16, 0.34, 0.18), mats['lightF'], root, bevel=0.05)
+    wheels = car_common(mats, root, -1.55, 1.55, 0.42, 0.8, 0.94, -2.26, 2.26, -0.88, 1.34)
+    return finish_car(root, wheels), mats
+
+def build_car_lod():
+    """中距停車 LOD: loft 車形+玻璃艙+簡化輪 (非盒子), ~400 tris。
+    paint 白底供 runtime instance color; 無 wheel 節點 (靜態停車)。"""
+    reset()
+    mats = car_mats('ffffff')
+    root = empty('car-lod', (0, 0, 0))
+    loft('lower', [(-2.26, 0.72, 0.36, 0.72), (-2.05, 0.93, 0.24, 0.92),
+                   (-1.2, 0.95, 0.22, 1.05), (0.4, 0.95, 0.22, 1.07),
+                   (1.7, 0.94, 0.24, 1.12), (2.26, 0.76, 0.38, 0.92)],
+         mats['paint'], root, chamfer=0.16)
+    loft('cabin', [(-0.95, 0.78, 1.0, 1.16), (-0.45, 0.81, 1.0, 1.78),
+                   (0.55, 0.80, 1.0, 1.92), (1.35, 0.78, 1.0, 1.18)],
+         mats['glass'], root, chamfer=0.18)
+    for s in (-1, 1):
+        box('headlight', (s * 0.56, -2.24, 0.8), (0.46, 0.1, 0.2), mats['lightF'], root, bevel=0.04)
+        box('taillight', (s * 0.58, 2.24, 0.92), (0.5, 0.1, 0.18), mats['lightR'], root, bevel=0.04)
+        for wy in (-1.55, 1.55):
+            cyl('wheel', (s * 0.84, wy, 0.42), 0.42, 0.26, mats['tire'], root,
+                rot=(0, math.pi / 2, 0), verts=10)
+            cyl('hub', (s * 0.86, wy, 0.42), 0.2, 0.28, mats['trim'], root,
+                rot=(0, math.pi / 2, 0), verts=8)
+    box('bumperF', (0, -2.22, 0.42), (1.84, 0.14, 0.32), mats['trim'], root, bevel=0.06)
+    box('bumperR', (0, 2.22, 0.44), (1.84, 0.14, 0.34), mats['trim'], root, bevel=0.06)
+    join_by_material([o for o in root.children], 'body')
+    return root, mats
+
+def fleet2_job():
+    os.makedirs(os.path.join(QA, 'env2'), exist_ok=True)
+    root, mats = build_police()
+    export('car-police', 'police')
+    box('preview-ground', (0, 0, -0.06), (26, 26, 0.1),
+        M('preview-ground', '3d4356', rough=0.95), bevel=0)
+    render_preview('env2/preview-car-police', (5.6, -6.4, 3.0), (0, 0, 0.95))
+    render_preview('env2/preview-car-police-side', (-7.2, 0.4, 1.8), (0, 0, 0.9))
+    root, mats = build_car_lod()
+    export('car-lod', 'lod')
+    mats['paint'].node_tree.nodes['Principled BSDF'].inputs[
+        'Base Color'].default_value = (*srgb('c93a2e'), 1)
+    box('preview-ground', (0, 0, -0.06), (26, 26, 0.1),
+        M('preview-ground', '3d4356', rough=0.95), bevel=0)
+    render_preview('env2/preview-car-lod', (5.4, -6.8, 3.1), (0, 0, 0.9))
+
 # ---------------- Key art (匯入已產 GLB 組景渲染) ----------------
 def import_glb(name, loc, rot_z=0, scale=1.0):
     # Blender importer 不吃 meshopt: 先用 gltf-transform 解壓到 /tmp 再匯入
@@ -901,6 +1011,7 @@ JOBS = {
     'shop': lambda: (build_shop(), export('shopfront'),
                      render_preview('preview-shop', (8.5, -13, 5.5), (0, 0, 3.0))),
     'car': car_job,
+    'fleet2': fleet2_job,
     'keyart': build_keyart,
 }
 

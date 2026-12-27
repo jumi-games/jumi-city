@@ -26,6 +26,8 @@ keyart 1600x1100 約 4 分鐘）。
 | stall-red/yellow/teal.glb | 夜市攤車 | 取代 sculta 版，同尺寸同擺放 |
 | scooter-red/teal/cream.glb | 機車 | 取代 sculta 版，同尺寸同擺放 |
 | shopfront.glb | 店面建築 | 招牌字、條紋雨棚、冷氣機、貨架罐頭、屋頂水塔 |
+| car-police.glb | 警車 | sedan loft 底+白車身/藍條紋/車側「警察 POLICE」字/紅藍警示燈條；材質 lightBarR/lightBarB 是 runtime 閃爍介面不准改名；export 用 police 模式（輕 simplify 保字）；fleet2 job |
+| car-lod.glb | 中距停車 LOD | loft 車形+玻璃艙+簡化輪 ~400 tris，205-430 距離取代盒子車，遠距才盒子 fallback；無 wheel 節點；fleet2 job |
 | car-sedan.glb / car-taxi.glb / car-van.glb | 轎車/黃計程車(車頂燈箱)/廂型車 | 取代盒子車, 寬1.9 高~2.0 長4.6 (van 長5.2 高2.6); 輪子節點 wheelFL/FR/RL/RR (左=-X, 前=-Y, 軸心原點, 繞 X 轉) 是 runtime 介面; 材質 paint(白底供改色, taxi 黃)/glass/tire/lightF/lightR/trim; 靜態件依材質合併, export 用 car 模式 (optimize 不 flatten/join) |
 
 座標約定：Blender Z-up、正面朝 -Y；glTF 匯出 Y-up、正面朝 +Z（與 props.ts 一致）。

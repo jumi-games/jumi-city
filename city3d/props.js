@@ -67,20 +67,47 @@ function bakedGeometry(mesh, world) {
     return geo;
 }
 function addInstanced(scene, geo, mat, placements, shadow) {
-    const mesh = new THREE.InstancedMesh(geo, mat, placements.length);
+    // 空間 chunk (130u 格) + 緊包圍球: 實例散布全城但視錐外不畫
+    // (2026-12-27 env2: 全城道具 frustumCulled=false 是 spawn tris 大戶)
+    geo.computeBoundingSphere();
+    const geoR = geo.boundingSphere ? geo.boundingSphere.radius : 4;
+    const geoY = geo.boundingSphere ? geo.boundingSphere.center.y : 2;
+    const chunks = new Map();
+    for (const pl of placements) {
+        const key = `${String(Math.floor(pl.x / 130))},${String(Math.floor(pl.z / 130))}`;
+        const list = chunks.get(key);
+        if (list)
+            list.push(pl);
+        else
+            chunks.set(key, [pl]);
+    }
     const dummy = new THREE.Object3D();
-    placements.forEach((pl, i) => {
-        dummy.position.set(pl.x, 0, pl.z);
-        dummy.rotation.set(0, pl.ry, 0);
-        dummy.scale.setScalar(pl.scale);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.castShadow = shadow;
-    mesh.receiveShadow = true;
-    mesh.frustumCulled = false; // 實例散布全城，包圍球無意義
-    scene.add(mesh);
+    for (const list of chunks.values()) {
+        const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+        let cx = 0;
+        let cz = 0;
+        let maxScale = 0;
+        list.forEach((pl, i) => {
+            dummy.position.set(pl.x, 0, pl.z);
+            dummy.rotation.set(0, pl.ry, 0);
+            dummy.scale.setScalar(pl.scale);
+            dummy.updateMatrix();
+            mesh.setMatrixAt(i, dummy.matrix);
+            cx += pl.x;
+            cz += pl.z;
+            maxScale = Math.max(maxScale, pl.scale);
+        });
+        cx /= list.length;
+        cz /= list.length;
+        let r = 4;
+        for (const pl of list)
+            r = Math.max(r, Math.hypot(pl.x - cx, pl.z - cz));
+        mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, geoY * maxScale, cz), r + geoR * maxScale + 1);
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.castShadow = shadow;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+    }
 }
 /**
  * 載入全部道具定義並 instanced 擺放。失敗的種類計入 state.failed，

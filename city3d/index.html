@@ -466,20 +466,21 @@ function instanced(geo, mat, items, { shadow = false, receive = false } = {}) {
   return mesh;
 }
 
-/* Spatial-chunk instancing: one InstancedMesh per 160u cell with a real
-   bounding sphere, so frustum culling drops off-screen detail (facade
-   parts, foliage, parked fleet) instead of drawing the whole city. */
-function chunkedInstanced(geo, mat, items, { shadow = false, receive = false } = {}) {
+/* Spatial-chunk instancing: one InstancedMesh per cell with a tight
+   bounding sphere (real y-range + per-item extent, no +30 padding),
+   so frustum culling drops off-screen detail instead of drawing the
+   whole city (2026-12-27 env2: spawn 2.0M tris mostly unculled). */
+function chunkedInstanced(geo, mat, items, { shadow = false, receive = false, cell = 130, indexMap = null } = {}) {
   const chunks = new Map();
   for (const it of items) {
-    const key = Math.floor(it.x / 160) + ',' + Math.floor(it.z / 160);
+    const key = Math.floor(it.x / cell) + ',' + Math.floor(it.z / cell);
     if (!chunks.has(key)) chunks.set(key, []);
     chunks.get(key).push(it);
   }
   const meshes = [];
   for (const list of chunks.values()) {
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-    let cx = 0, cz = 0;
+    let cx = 0, cz = 0, yLo = Infinity, yHi = -Infinity;
     list.forEach((it, i) => {
       dummy.position.set(it.x, it.y, it.z);
       dummy.rotation.set(it.rx || 0, it.ry || 0, it.rz || 0);
@@ -487,14 +488,21 @@ function chunkedInstanced(geo, mat, items, { shadow = false, receive = false } =
       dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix);
       if (it.c !== undefined) mesh.setColorAt(i, tmpColor.set(it.c));
       cx += it.x; cz += it.z;
+      yLo = Math.min(yLo, it.y - (it.sy ?? 1) / 2);
+      yHi = Math.max(yHi, it.y + (it.sy ?? 1) / 2);
     });
     cx /= list.length; cz /= list.length;
-    let r = 12;
-    for (const it of list) r = Math.max(r, Math.hypot(it.x - cx, it.z - cz) + 8);
-    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 14, cz), r + 30);
+    let r = 4;
+    for (const it of list)
+      r = Math.max(r, Math.hypot(it.x - cx, it.z - cz)
+        + Math.hypot(it.sx ?? 1, it.sz ?? 1) / 2);
+    const cy = (yLo + yHi) / 2;
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz),
+      Math.hypot(r, (yHi - yLo) / 2) + 1);
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.castShadow = shadow; mesh.receiveShadow = receive;
+    if (indexMap) list.forEach((it, li) => { if (it._fi !== undefined) indexMap[it._fi] = { mesh, li }; });
     scene.add(mesh); meshes.push(mesh);
   }
   return meshes;
@@ -696,19 +704,17 @@ const medianBushes = [], medianFlowers = [];
     }
   }
 }
-instanced(BOX, sidewalkMat, pads, { receive: true });
-instanced(BOX, asphaltMat, roadStrips, { receive: true });
-instanced(BOX, sidewalkMat, sidewalkStrips, { receive: true });
-instanced(BOX, std(0xffffff, 0.95), medians);
+chunkedInstanced(BOX, sidewalkMat, [...pads, ...sidewalkStrips], { receive: true });
+instanced(BOX, asphaltMat, roadStrips, { receive: true }); // 長條帶跨全城, 不 chunk
+chunkedInstanced(BOX, std(0xffffff, 0.95), medians);
 chunkedInstanced(new THREE.IcosahedronGeometry(1, 0),
   new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }),
   medianBushes, { shadow: true });
-instanced(new THREE.SphereGeometry(1, 6, 5), glowMat, medianFlowers);
-instanced(BOX, glowMat, dashes);
-instanced(BOX, glowMat, crosswalks);
-instanced(BOX, std(0xffffff, 0.8), lampPoles);
-const lampGlobeMesh = instanced(new THREE.SphereGeometry(1, 6, 5),
-  new THREE.MeshBasicMaterial({ toneMapped: false }), lampGlobes);
+chunkedInstanced(new THREE.SphereGeometry(1, 6, 5), glowMat, medianFlowers);
+chunkedInstanced(BOX, glowMat, [...dashes, ...crosswalks]);
+chunkedInstanced(BOX, std(0xffffff, 0.8), lampPoles);
+const lampGlobeMat = new THREE.MeshBasicMaterial({ toneMapped: false });
+chunkedInstanced(new THREE.SphereGeometry(1, 6, 5), lampGlobeMat, lampGlobes);
 // 路邊停車:車身+車頂兩 instanced mesh
 const parkedBoxBody = instanced(BOX, std(0xffffff, 0.6, 0.2), parkedCars.filter(c => !c.drivable).map(c => (
   { x: c.x, y: 0.85, z: c.z, ry: c.ry, sx: 1.8, sy: 1.1, sz: 4.6, c: c.c })), { shadow: true });
@@ -804,7 +810,7 @@ buildingMat.onBeforeCompile = sh => {
 };
 
 const buildings = [], roofs = [], roofProps = [], waterTowers = [], spires = [];
-const trunks = [], foliage = [], counters = [], awnings = [], containers = [], lanterns = [];
+const trunks = [], foliage = [], counters = [], awnings = [], awningTrim = [], containers = [], lanterns = [];
 const clothes = [], buoys = [];
 const heroStalls = []; // 燈籠街+市場廣場攤位改 sculta 道具(見下方 props 膠水),不畫盒子攤
 const LANTERN_COLORS = [0xff4d2e, 0xff7a2e, 0xffb02e, 0xff5a7a, 0xffd23e];
@@ -861,7 +867,16 @@ function addStall(x, z, ry, awningColor) {
   if (inInteriorFootprint(x, z, 1.2)) return; // 攤位不進室內
   counters.push({ x, y: 0.95, z, ry, sx: 3.6, sy: 1.6, sz: 1.8, c: 0x6e4a30 });
   const c = Math.cos(ry), s = Math.sin(ry);
-  awnings.push({ x: x - s * 0.2, y: 3, z: z - c * 0.2, ry, rx: 0.2, sx: 4.1, sy: 0.16, sz: 2.7, c: awningColor });
+  awnings.push({ x: x - s * 0.2, y: 3, z: z - c * 0.2, ry, rx: 0.2, sx: 4.1, sy: 0.13, sz: 2.7, c: awningColor });
+  // 雨棚垂邊: 前緣梁 + 交替長度垂片 (條紋感), 不是實心薄板
+  for (let i = 0; i < 6; i++) {
+    const along = -2.05 + (4.1 / 6) * (i + 0.5), vh = i % 2 ? 0.3 : 0.44;
+    awningTrim.push({ x: x + s * 1.08 + c * along, y: 2.72 - vh / 2,
+      z: z + c * 1.08 - s * along, ry, sx: 4.1 / 6 + 0.015, sy: vh, sz: 0.07,
+      c: i % 2 ? 0xf2ead8 : awningColor });
+  }
+  awningTrim.push({ x: x + s * 1.08, y: 2.78, z: z + c * 1.08, ry,
+    sx: 4.1, sy: 0.16, sz: 0.1, c: awningColor });
   lanterns.push({ x: x + s * 1.1, y: 2.55, z: z + c * 1.1, sx: .3, sy: .38, sz: .3, c: pick(LANTERN_COLORS) });
 }
 function lanternString(x0, z0, x1, z1, h = 6.4) {
@@ -952,34 +967,36 @@ for (let k = 0; k <= N; k += 8) for (let s = -HALF + 27; s < HALF - 10; s += 36)
 }
 
 const buildingMesh = instanced(BOX, buildingMat, buildings, { shadow: true, receive: true });
-/* ===== façade grammar (2026-12-27 去盒子化): massing -> bays -> modules.
-   Deterministic per-building hash RNG (never touches city layout rand).
-   Detail tiers by distance to spawn: hero <125 full modules, mid <235
-   sign/awning/parapet/AC only. Compiled by material slot: 2 draws total.
-   Relief depth 0.5-0.9 >> shadow texel+bias, so balconies cast real shadows. */
-const facadeSolid = [], facadeGlow = [];
+/* ===== façade grammar (2026-12-27 去盒子化 + env2 擴覆蓋/真字招牌/雨棚垂邊):
+   massing -> bays -> modules. Deterministic per-building hash RNG (never
+   touches city layout rand). Tiers by distance to spawn: hero <98 full
+   modules 2 faces, mid <185 storefront+AC, lite <270 secondary streets
+   storefront relief only (awning stripes+valance, pillars, cornice, sign).
+   Sign boards carry real shop names via one canvas atlas (below). */
+const facadeSolid = [], facadeLite = [], facadeGlow = [], signBoards = [];
+const SIGN_H_N = 24, SIGN_V_N = 16;
 {
   const SIGN_COLS = [0xff3b30, 0xff9500, 0xffd60a, 0x30d158, 0x64d2ff, 0xff6482, 0xbf5af2];
-  const AWN_COLS = [0xc93a2e, 0x1f9a8a, 0xe8a13a, 0x3a6ad8, 0xe8e0c8, 0xb84a6e];
+  const AWN_COLS = [0xc93a2e, 0x1f9a8a, 0xe8a13a, 0x3a6ad8, 0xb84a6e, 0x2e8a5a];
   const frand = (seed) => { let t = seed | 0; return () => { t = t + 0x6D2B79F5 | 0;
     let x = Math.imul(t ^ t >>> 15, 1 | t); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x;
     return ((x ^ x >>> 14) >>> 0) / 4294967296; }; };
   buildings.forEach((b, bi) => {
     const distSpawn = Math.hypot(b.x, b.z - 30);
-    if (distSpawn > 185 || b.sy < 4.5) return;
-    const hero = distSpawn < 98;
+    if (distSpawn > 270 || b.sy < 4.5) return;
+    const hero = distSpawn < 98, lite = distSpawn >= 185;
+    const solid = lite ? facadeLite : facadeSolid; // lite 不進 shadow pass
     const R = frand(0x9e3779b9 ^ Math.imul(bi + 1, 2654435761));
     const base = new THREE.Color(b.c);
     const trim = base.clone().offsetHSL(0, -0.05, 0.16).getHex();
     const dark = base.clone().offsetHSL(0, 0, -0.18).getHex();
-    // faces turned toward spawn/main streets get the modules (visible ownership)
     const faces = [];
     faces.push({ axis: 'z', sign: b.z > 30 ? -1 : 1 });
     if (hero) faces.push({ axis: 'x', sign: b.x > 0 ? -1 : 1 });
-    const floors = Math.min(Math.floor(b.sy / 2.5), hero ? 6 : 3);
+    const floors = Math.min(Math.floor(b.sy / 2.5), hero ? 6 : lite ? 2 : 3);
     for (const fc of faces) {
-      const fw = fc.axis === 'z' ? b.sx : b.sz;      // face width
-      const fd = fc.axis === 'z' ? b.sz : b.sx;      // building depth behind face
+      const fw = fc.axis === 'z' ? b.sx : b.sz;
+      const fd = fc.axis === 'z' ? b.sz : b.sx;
       const put = (arr, along, y, out, wAlong, h, depth, c, tilt = 0) => {
         const off = fd / 2 + out;
         const it = fc.axis === 'z'
@@ -987,32 +1004,66 @@ const facadeSolid = [], facadeGlow = [];
           : { x: b.x + fc.sign * off, y, z: b.z + along, sx: depth, sy: h, sz: wAlong, c, rz: -fc.sign * tilt };
         arr.push(it);
       };
-      // storefront: awning + pillars + vertical neon sign (Taiwan street wall)
-      if (R() < 0.85) put(facadeSolid, 0, 3.02, 0.62, fw * 0.92, 0.13, 1.55,
-        AWN_COLS[Math.floor(R() * AWN_COLS.length)], 0.32);
-      for (const e of [-1, 1]) put(facadeSolid, e * (fw / 2 - 0.22), 1.62, 0.1, 0.42, 3.25, 0.42, trim);
-      if (R() < 0.72) put(facadeGlow, (R() < 0.5 ? -1 : 1) * (fw / 2 - 0.55), 5.1, 0.62,
-        0.2, 2.9, 1.05, SIGN_COLS[Math.floor(R() * SIGN_COLS.length)]);
-      // upper floors: balcony slab+rail, AC unit with dark fan face
+      const signPut = (along, y, out, ry, w, h, cell) => {
+        const off = fd / 2 + out;
+        signBoards.push(fc.axis === 'z'
+          ? { x: b.x + along, y, z: b.z + fc.sign * off, ry, w, h, cell }
+          : { x: b.x + fc.sign * off, y, z: b.z + along, ry, w, h, cell });
+      };
+      // 雨棚: 條紋斜面 + 前緣梁 + 垂邊 (交替長度=波浪下緣) + 側頰, 不是薄板
+      if (R() < 0.88) {
+        const awn = AWN_COLS[Math.floor(R() * AWN_COLS.length)];
+        const cream = 0xf2ead8, total = fw * 0.92;
+        const n = hero ? 6 : lite ? 4 : 5, seg = total / n;
+        const outE = 0.62 + 0.775 * Math.cos(0.32), yE = 3.02 - 0.775 * Math.sin(0.32);
+        for (let i = 0; i < n; i++) {
+          const along = -total / 2 + seg * (i + 0.5);
+          put(solid, along, 3.02, 0.62, seg + 0.015, 0.09, 1.55,
+            i % 2 ? cream : awn, 0.32);
+          const vh = i % 2 ? 0.3 : 0.43; // 垂邊波浪下緣
+          put(solid, along, yE - 0.04 - vh / 2, outE + 0.02, seg + 0.015, vh, 0.06,
+            i % 2 ? awn : cream);
+        }
+        put(solid, 0, yE + 0.02, outE, total, 0.17, 0.1, awn); // 前緣梁 (厚度)
+        if (!lite) for (const e of [-1, 1]) // 側頰
+          put(solid, e * total / 2, 2.92, 0.95, 0.07, 0.52, 1.15, awn, 0.32);
+      }
+      for (const e of [-1, 1]) put(solid, e * (fw / 2 - 0.22), 1.62, 0.1, 0.42, 3.25, 0.42, trim);
+      // 橫式招牌: 真字店名 (canvas atlas), 背板+字面
+      if (R() < 0.9) {
+        put(solid, 0, 3.98, 0.15, fw * 0.86, 1.02, 0.2, 0x2a2f3a);
+        signPut(0, 3.98, 0.27, fc.axis === 'z' ? (fc.sign > 0 ? 0 : Math.PI) : fc.sign * Math.PI / 2,
+          fw * 0.8, 0.92, Math.floor(R() * SIGN_H_N));
+      }
+      // 直式招牌: hero/mid 真字刀旗, lite 保留霓虹色塊 (遠距讀色不讀字)
+      if (R() < 0.72) {
+        const along = (R() < 0.5 ? -1 : 1) * (fw / 2 - 0.55);
+        if (lite) put(facadeGlow, along, 5.1, 0.62, 0.2, 2.9, 1.05,
+          SIGN_COLS[Math.floor(R() * SIGN_COLS.length)]);
+        else {
+          put(solid, along, 5.1, 0.85, 0.16, 3.05, 1.5, 0x2a2f3a);
+          signPut(along, 5.1, 0.85, fc.axis === 'z' ? Math.PI / 2 : 0,
+            1.42, 2.9, SIGN_H_N + Math.floor(R() * SIGN_V_N));
+        }
+      }
       for (let fl = 1; fl < floors; fl++) {
         const fy = fl * 2.5 + 0.35;
         if (hero && R() < 0.58) {
           const bw = fw * (0.55 + R() * 0.3), bo = (R() - 0.5) * fw * 0.25;
-          put(facadeSolid, bo, fy, 0.48, bw, 0.17, 0.98, trim);                    // slab
-          put(facadeSolid, bo, fy + 0.48, 0.93, bw, 0.8, 0.08, dark);              // rail
-          put(facadeSolid, bo, fy + 0.9, 0.93, bw, 0.09, 0.14, trim);              // rail cap
-          if (R() < 0.4) put(facadeSolid, bo + (R() - 0.5) * bw * 0.6, fy + 0.42, 0.45,
-            0.55, 0.65, 0.55, AWN_COLS[Math.floor(R() * AWN_COLS.length)]);       // balcony clutter/plant pot
+          put(solid, bo, fy, 0.48, bw, 0.17, 0.98, trim);
+          put(solid, bo, fy + 0.48, 0.93, bw, 0.8, 0.08, dark);
+          put(solid, bo, fy + 0.9, 0.93, bw, 0.09, 0.14, trim);
+          if (R() < 0.4) put(solid, bo + (R() - 0.5) * bw * 0.6, fy + 0.42, 0.45,
+            0.55, 0.65, 0.55, AWN_COLS[Math.floor(R() * AWN_COLS.length)]);
         }
-        if (R() < (hero ? 0.55 : 0.35)) {
+        if (R() < (hero ? 0.55 : lite ? 0.3 : 0.35)) {
           const ao = (R() < 0.5 ? -1 : 1) * fw * 0.3;
-          put(facadeSolid, ao, fy + 0.62, 0.3, 0.98, 0.78, 0.58, 0xc9ccd2);        // AC box
-          put(facadeSolid, ao, fy + 0.62, 0.6, 0.8, 0.6, 0.04, 0x3a3f4a);          // fan face
+          put(solid, ao, fy + 0.62, 0.3, 0.98, 0.78, 0.58, 0xc9ccd2);
+          put(solid, ao, fy + 0.62, 0.6, 0.8, 0.6, 0.04, 0x3a3f4a);
         }
       }
-      put(facadeSolid, 0, b.sy - 0.05, 0.14, fw + 0.35, 0.45, 0.34, trim);         // cornice band
+      put(solid, 0, b.sy - 0.05, 0.14, fw + 0.35, 0.45, 0.34, trim); // cornice
     }
-    // parapet rim (4 sides) + rooftop penthouse on hero towers: silhouette break
     if (hero) { const py = b.sy + 0.42;
       facadeSolid.push({ x: b.x, y: py, z: b.z + b.sz / 2, sx: b.sx + 0.3, sy: 0.55, sz: 0.3, c: trim });
       facadeSolid.push({ x: b.x, y: py, z: b.z - b.sz / 2, sx: b.sx + 0.3, sy: 0.55, sz: 0.3, c: trim });
@@ -1021,25 +1072,101 @@ const facadeSolid = [], facadeGlow = [];
     if (hero && b.sy > 13 && R() < 0.55)
       facadeSolid.push({ x: b.x + (R() - 0.5) * b.sx * 0.3, y: b.sy + 1.35, z: b.z + (R() - 0.5) * b.sz * 0.3,
         sx: b.sx * 0.52, sy: 2.4, sz: b.sz * 0.52, c: dark });
-    if (hero && R() < 0.3) // side annex: compound footprint, not one extruded box
+    if (hero && R() < 0.3)
       facadeSolid.push({ x: b.x + (R() < 0.5 ? -1 : 1) * (b.sx / 2 + 0.85), y: b.sy * 0.21,
         z: b.z + (R() - 0.5) * b.sz * 0.4, sx: 1.7, sy: b.sy * 0.42, sz: b.sz * 0.62, c: dark });
   });
 }
 chunkedInstanced(BOX, std(0xffffff, 0.85), facadeSolid, { shadow: true, receive: true });
+chunkedInstanced(BOX, std(0xffffff, 0.85), facadeLite, { receive: true });
 const facadeGlowMat = new THREE.MeshBasicMaterial({ toneMapped: false });
 chunkedInstanced(BOX, facadeGlowMat, facadeGlow);
-const roofMesh = instanced(new THREE.ConeGeometry(1, 1, 4), std(0xffffff, 0.95), roofs, { shadow: true });
-instanced(BOX, std(0xffffff, 0.9), roofProps);
-instanced(new THREE.CylinderGeometry(0.55, 0.55, 1, 10), std(0xffffff, 0.7, 0.35), waterTowers);
-instanced(new THREE.ConeGeometry(1, 1, 6), glowMat, spires);
+/* 招牌真字: 一張 1024 canvas atlas (橫式 24 格 256x64 + 直式 16 格 64x256),
+   instanced 雙面平面 + per-instance UV cell, 全城招牌 1 draw call。
+   材質 color 跟晝夜 (白天讀字, 夜裡霓虹亮), 見 applyDayNight signMat。 */
+const signMat = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide });
+{
+  const H_NAMES = ['焗米罐頭', '焗米夜市', '阿貓麵攤', '罐頭大王', '焗米茶飲', '貓掌雞排',
+    '焗米書局', '阿嬤滷味', '貓城藥局', '焗米五金', '珍珠奶茶', '焗米旅社',
+    '貓咪美容', '焗米當鋪', '鹹酥雞王', '焗米烘焙', '夜市牛排', '焗米電器',
+    '貓耳咖啡', '焗米文具', '臭豆腐攤', '焗米眼鏡', '罐頭銀行', '焗米大飯店'];
+  const V_NAMES = ['焗米罐頭', '夜市王', '貓掌雞排', '焗米茶飲', '阿嬤滷味', '罐頭大王',
+    '焗米旅社', '貓城藥局', '珍珠奶茶', '焗米書局', '鹹酥雞', '焗米五金',
+    '貓耳咖啡', '臭豆腐', '焗米當鋪', '夜市牛排'];
+  const BG = ['#c93a2e', '#1f7a8a', '#e8a13a', '#2e5aa8', '#b84a6e', '#2e8a5a',
+    '#f2ead8', '#3a2e5a'];
+  const cv = document.createElement('canvas'); cv.width = cv.height = 1024;
+  const c = cv.getContext('2d');
+  const FONT = '"Noto Sans CJK TC","PingFang TC","Microsoft JhengHei",sans-serif';
+  H_NAMES.forEach((name, i) => {
+    const x = (i % 4) * 256, y = Math.floor(i / 4) * 64, bg = BG[i % BG.length];
+    c.fillStyle = bg; c.fillRect(x, y, 256, 64);
+    c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 4;
+    c.strokeRect(x + 4, y + 4, 248, 56);
+    c.fillStyle = bg === '#f2ead8' || bg === '#e8a13a' ? '#40260f' : '#fff7e8';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = `900 ${name.length > 4 ? 40 : 46}px ${FONT}`;
+    c.fillText(name, x + 128, y + 34);
+  });
+  V_NAMES.forEach((name, i) => {
+    const x = (i % 8) * 128, y = 512 + Math.floor(i / 8) * 256, bg = BG[(i + 3) % BG.length];
+    c.fillStyle = bg; c.fillRect(x, y, 128, 256);
+    c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 5;
+    c.strokeRect(x + 5, y + 5, 118, 246);
+    c.fillStyle = bg === '#f2ead8' || bg === '#e8a13a' ? '#40260f' : '#fff7e8';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    const chars = [...name], step = Math.min(58, 230 / chars.length);
+    c.font = `900 ${Math.floor(step * 0.92)}px ${FONT}`;
+    chars.forEach((ch, k) => c.fillText(ch, x + 64,
+      y + 128 + (k - (chars.length - 1) / 2) * step));
+  });
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  signMat.map = tex;
+  signMat.onBeforeCompile = sh => {
+    sh.vertexShader = 'attribute vec4 aCell;\n' + sh.vertexShader.replace(
+      '#include <uv_vertex>', `#include <uv_vertex>
+      #ifdef USE_MAP
+        vMapUv = aCell.xy + uv * aCell.zw;
+      #endif`);
+  };
+  // 雙面平面 (背對背 offset, 兩面字都讀得正, 不是鏡像)
+  const mkPlane = (zo, flip) => {
+    const g = new THREE.PlaneGeometry(1, 1);
+    if (flip) g.rotateY(Math.PI);
+    g.translate(0, 0, zo);
+    return g;
+  };
+  const signGeo = mergeGeometries([mkPlane(0.085, false), mkPlane(-0.085, true)]);
+  const cells = new Float32Array(signBoards.length * 4);
+  signBoards.forEach((s, i) => {
+    if (s.cell < SIGN_H_N) // 橫式格: 256x64, 上半部
+      cells.set([(s.cell % 4) * 0.25, 1 - (Math.floor(s.cell / 4) + 1) * 0.0625, 0.25, 0.0625], i * 4);
+    else { const v = s.cell - SIGN_H_N; // 直式格: 128x256, 下半部 (只用左 8 欄寬)
+      cells.set([(v % 8) * 0.125, 1 - (0.5 + (Math.floor(v / 8) + 1) * 0.25), 0.125, 0.25], i * 4); }
+  });
+  signGeo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cells, 4));
+  const signMesh = new THREE.InstancedMesh(signGeo, signMat, signBoards.length);
+  signBoards.forEach((s, i) => {
+    dummy.position.set(s.x, s.y, s.z); dummy.rotation.set(0, s.ry, 0);
+    dummy.scale.set(s.w, s.h, 1); dummy.updateMatrix();
+    signMesh.setMatrixAt(i, dummy.matrix);
+  });
+  signMesh.instanceMatrix.needsUpdate = true;
+  signMesh.frustumCulled = false; // 平面 tris 可忽略, 省 chunk draw calls
+  scene.add(signMesh);
+}
+chunkedInstanced(new THREE.ConeGeometry(1, 1, 4), std(0xffffff, 0.95), roofs, { shadow: true });
+chunkedInstanced(BOX, std(0xffffff, 0.9), roofProps);
+chunkedInstanced(new THREE.CylinderGeometry(0.55, 0.55, 1, 10), std(0xffffff, 0.7, 0.35), waterTowers);
+chunkedInstanced(new THREE.ConeGeometry(1, 1, 6), glowMat, spires);
 const trunkMesh = instanced(new THREE.CylinderGeometry(0.5, 0.65, 1, 6), std(0xffffff, 0.95), trunks);
 const foliageMesh = instanced(new THREE.IcosahedronGeometry(1, 0),
   new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }),
   foliage);
 const counterMesh = instanced(BOX, std(0xffffff, 0.9), counters);
 const awningMesh = instanced(BOX, std(0xffffff, 0.85), awnings);
-instanced(BOX, std(0xffffff, 0.75, 0.15), containers, { receive: true });
+chunkedInstanced(BOX, std(0xffffff, 0.75, 0.15), containers, { receive: true });
 const lanternMesh = instanced(new THREE.SphereGeometry(1, 6, 5),
   new THREE.MeshBasicMaterial({ toneMapped: false }), lanterns);
 const clothesMesh = instanced(BOX, new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide }), clothes);
@@ -1212,22 +1339,23 @@ for (const j of [8, 21, 34]) {
 warmLight(cellX(19.5), 11, cellZ(36), 2600, 95);               // lantern street
 warmLight(cellX(21.5), 10, cellZ(21.5) + 30, 1500, 75);        // spawn alley: cat+citizens same warm world
 
-instanced(BOX, std(0xffffff, 0.88), parts, { shadow: true, receive: true });
-instanced(BOX, glowMat, glowParts);
+chunkedInstanced(BOX, std(0xffffff, 0.88), parts, { shadow: true, receive: true });
+chunkedInstanced(BOX, glowMat, glowParts);
 // lanterns added by landmarks after the first lantern instancing: add the extras
 // (landmark code pushed into `lanterns`/`clothes` after their meshes were built,
 //  so rebuild those two meshes from the full arrays and drop the early ones)
 for (const m of [lanternMesh, trunkMesh, foliageMesh, counterMesh, awningMesh, clothesMesh])
   scene.remove(m);
-const lanternMesh2 = instanced(new THREE.SphereGeometry(1, 6, 5),
-  new THREE.MeshBasicMaterial({ toneMapped: false }), lanterns);
-const trunkMesh2 = instanced(new THREE.CylinderGeometry(0.5, 0.65, 1, 6), std(0xffffff, 0.95), trunks);
-const foliageMesh2 = instanced(new THREE.IcosahedronGeometry(1, 0),
-  new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }),
-  foliage, { shadow: true });
-instanced(BOX, std(0xffffff, 0.9), counters);
-instanced(BOX, std(0xffffff, 0.85), awnings);
-instanced(BOX, new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide }), clothes);
+const lanternMat = new THREE.MeshBasicMaterial({ toneMapped: false });
+chunkedInstanced(new THREE.SphereGeometry(1, 6, 5), lanternMat, lanterns);
+chunkedInstanced(new THREE.CylinderGeometry(0.5, 0.65, 1, 6), std(0xffffff, 0.95), trunks);
+const foliageMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+foliage.forEach((f, i) => { f._fi = i; });
+const foliageSlots = new Array(foliage.length);
+chunkedInstanced(new THREE.IcosahedronGeometry(1, 0), foliageMat, foliage,
+  { shadow: true, indexMap: foliageSlots }); // chunk culling, fade 用 slot 對映
+chunkedInstanced(BOX, std(0xffffff, 0.87), [...counters, ...awnings, ...awningTrim]);
+chunkedInstanced(BOX, new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide }), clothes);
 
 /* --- ships (animated groups) --- */
 const ships = [];
@@ -1376,9 +1504,15 @@ function applyDayNight(hour) {
   moonDisc.lookAt(camera.position);
   // lamps & lanterns: dim glass by day, hot glow by night
   const glow = 0.32 + nightF * 1.35;
-  lampGlobeMesh.material.color.setRGB(glow, glow * 0.84, glow * 0.52);
-  lanternMesh2.material.color.setScalar(0.42 + nightF * 1.15);
+  lampGlobeMat.color.setRGB(glow, glow * 0.84, glow * 0.52);
+  lanternMat.color.setScalar(0.42 + nightF * 1.15);
   facadeGlowMat.color.setScalar(0.55 + nightF * 1.25); // neon signs wake at night
+  signMat.color.setScalar(0.92 + nightF * 0.85); // 招牌字白天讀得清, 夜裡亮
+  // 黃昏路面抬升 (env2: 390 h17.5 路面偏暗): 只在黃昏鐘形窗內加暖色
+  // emissive, 白天/深夜歸零, 不洗白白天
+  const duskF = Math.max(0, 1 - Math.abs(hour - 17.6) / 1.7);
+  asphaltMat.emissive.setRGB(0.085, 0.062, 0.042).multiplyScalar(duskF);
+  sidewalkMat.emissive.setRGB(0.05, 0.038, 0.026).multiplyScalar(duskF);
   for (const m of propsState.glowMats) m.color.setScalar(0.45 + nightF * 1.1); // sculta 道具燈光跟晝夜
   waterMat.emissiveIntensity = 0.12 + nightF * 0.5;
   for (const l of warmLights) l.intensity = l.userData.base * (0.12 + nightF);
@@ -1432,9 +1566,9 @@ const citizens = Array.from({ length: CIT_N }, () => {
   a.scale = rr(0.85, 1.1);
   return a;
 });
-const citBody = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.44, 0.8, 3, 8),
+const citBody = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.44, 0.8, 2, 6),
   std(0xffffff, 0.9), CIT_N);
-const citHead = new THREE.InstancedMesh(new THREE.SphereGeometry(0.36, 10, 8),
+const citHead = new THREE.InstancedMesh(new THREE.SphereGeometry(0.36, 8, 6),
   std(0xffffff, 0.85), CIT_N);
 citBody.frustumCulled = citHead.frustumCulled = false;
 
@@ -2146,7 +2280,7 @@ for (let ki = 0; ki <= 44; ki += 4) for (let kj = 0; kj <= 44; kj += 4)
 const SIG_POLES = signalJunctions.length * 4;
 const sigPoleMesh = new THREE.InstancedMesh(BOX, std(0x2b2f3a, 0.65, 0.3), SIG_POLES);
 const sigHeadMesh = new THREE.InstancedMesh(BOX, std(0x171a22, 0.6, 0.2), SIG_POLES);
-const sigLampMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.46, 10, 8),
+const sigLampMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.46, 7, 5), // env2: 1728 顆燈球段數砍半省 ~145k tris
   new THREE.MeshBasicMaterial({ toneMapped: false }), SIG_POLES * 3);
 const sigPedMesh = new THREE.InstancedMesh(BOX,
   new THREE.MeshBasicMaterial({ toneMapped: false }), SIG_POLES);
@@ -2514,7 +2648,7 @@ function applyEcology() { // 貓族群量/毛色、樹冠茂盛度
   if (catBody.instanceColor) catBody.instanceColor.needsUpdate = true;
   if (catEar.instanceColor) catEar.instanceColor.needsUpdate = true;
   const gr = evo.ecology.greenery;
-  foliageMesh2.material.color.setRGB(1.15 - gr * 0.35, 0.75 + gr * 0.45,
+  foliageMat.color.setRGB(1.15 - gr * 0.35, 0.75 + gr * 0.45,
     1.1 - gr * 0.4); // 常炸樹冠枯黃,安靜恢復翠綠
 }
 function evoSave() {
@@ -2794,10 +2928,12 @@ function updateFoliageFade(camX, camY, camZ, catX, catZ, dt) {
       foliageFade[i] = next; any = true;
       _fm.position.set(f.x, f.y, f.z); _fm.rotation.set(0, f.ry || 0, 0);
       _fm.scale.set(f.sx * next, f.sy * next, f.sz * next);
-      _fm.updateMatrix(); foliageMesh2.setMatrixAt(i, _fm.matrix);
+      _fm.updateMatrix();
+      const slot = foliageSlots[i];
+      if (slot) { slot.mesh.setMatrixAt(slot.li, _fm.matrix);
+        slot.mesh.instanceMatrix.needsUpdate = true; }
     }
   }
-  if (any) foliageMesh2.instanceMatrix.needsUpdate = true;
 }
 
 // 鏡頭與焗米之間的建築縮高淡出(2026-12-23 使用者:視角大部分是建築物)
@@ -4657,7 +4793,7 @@ const rideables = [...bikes, ...scooters, ...cars];
    instancing: paint (instance colour) / solid (vertex colour) / glow /
    wheels (separate, traffic wheels rotate). Box fallbacks stay visible
    until each GLB actually loads; load failure = old boxes, city plays. */
-const carFleet = { loaded: 0, failed: 0, vanParts: null };
+const carFleet = { loaded: 0, failed: 0, vanParts: null, policeScene: null, lodCount: 0 };
 {
   const bakeGeo = (mesh, world) => {
     const src = mesh.geometry, geo = new THREE.BufferGeometry();
@@ -4728,7 +4864,9 @@ const carFleet = { loaded: 0, failed: 0, vanParts: null };
           let cx = 0, cz = 0;
           for (const pl of list) { cx += pl.x; cz += pl.z; }
           cx /= list.length; cz /= list.length;
-          mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 2, cz), 86);
+          let r = 6;
+          for (const pl of list) r = Math.max(r, Math.hypot(pl.x - cx, pl.z - cz) + 4);
+          mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 2, cz), r);
           mesh.frustumCulled = true;
           (all[k] = all[k] || []).push(mesh);
         }
@@ -4808,6 +4946,26 @@ const carFleet = { loaded: 0, failed: 0, vanParts: null };
       carFleet.loaded++;
     }, undefined, () => { carFleet.failed++; });
   }
+  // 中距停車 LOD (205-430): 簡化真車形 (~400 tris) 取代盒子, 遠距才盒子 fallback
+  loader.load('./props/car-lod.glb', gltf => {
+    const parts = extractCar(gltf);
+    const mid = parked.map((c, i) => ({ c, i })).filter(({ c }) => {
+      const d = Math.hypot(c.x, c.z - 30); return d >= 205 && d < 430; });
+    addParts(parts, mid.map(({ c, i }) => ({ x: c.x, z: c.z, ry: c.ry,
+      c: assign[i] === 'car-taxi' ? 0xf5b301 : c.c })));
+    for (const { c, i } of mid) {
+      dummy.position.set(c.x, -50, c.z); dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(0.001); dummy.updateMatrix();
+      parkedBoxBody.setMatrixAt(i, dummy.matrix); parkedBoxTop.setMatrixAt(i, dummy.matrix);
+    }
+    parkedBoxBody.instanceMatrix.needsUpdate = true;
+    parkedBoxTop.instanceMatrix.needsUpdate = true;
+    carFleet.lodCount = mid.length; carFleet.loaded++;
+  }, undefined, () => { carFleet.failed++; });
+  // 警車 GLB (Blender): 載入後 spawnCop/路障改 clone 真車, 失敗/未載完用盒子 fallback
+  loader.load('./props/car-police.glb', gltf => {
+    carFleet.policeScene = gltf.scene; carFleet.loaded++;
+  }, undefined, () => { carFleet.failed++; });
 }
 
 /* 可推模型 (2026-12-24「跳不到場景上/其他模型互動」):
@@ -5320,7 +5478,21 @@ function updateDrivers(dt, t) {
 
 /* ---- 警車/路障/警員 ---- */
 function makePoliceCarMesh() {
-  const g = new THREE.Group();
+  if (carFleet.policeScene) { // Blender 警車: 白車身/藍條紋/警察字/玻璃艙/燈條/輪圈
+    const g = carFleet.policeScene.clone(true);
+    let redMat = null, blueMat = null; const wheels = [];
+    g.traverse(o => {
+      if (/^wheel(FL|FR|RL|RR)$/.test(o.name || '')) wheels.push(o);
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (mat && mat.name === 'lightBarR') { redMat = mat.clone(); o.material = redMat; }
+      if (mat && mat.name === 'lightBarB') { blueMat = mat.clone(); o.material = blueMat; }
+    });
+    scene.add(g);
+    return { group: g, redMat, blueMat, wheels };
+  }
+  const g = new THREE.Group(); // fallback 盒子警車 (GLB 未載完/失敗)
   const body = new THREE.Mesh(BOX, std(0xf2f2f2, 0.45, 0.25));
   body.scale.set(1.9, 1.05, 4.6); body.position.y = 0.85; body.castShadow = true; g.add(body);
   const stripe = new THREE.Mesh(BOX, std(0x1e4a9e, 0.5));
@@ -5346,12 +5518,18 @@ function makePoliceCarMesh() {
   const blue = new THREE.Mesh(BOX, blueMat);
   blue.scale.set(0.68, 0.3, 0.44); blue.position.set(0.38, 2.34, -0.2); g.add(blue);
   scene.add(g);
-  return { group: g, redMat, blueMat };
+  return { group: g, redMat, blueMat, wheels: [] };
 }
 function flashPoliceLights(mesh, t, phase = 0) {
   const on = Math.floor(t * 6 + phase) % 2 === 0;
-  mesh.redMat.color.setRGB(on ? 3.2 : 0.35, on ? 0.25 : 0.05, on ? 0.2 : 0.05);
-  mesh.blueMat.color.setRGB(on ? 0.05 : 0.2, on ? 0.1 : 0.55, on ? 0.3 : 3.2);
+  if (!mesh.redMat || !mesh.blueMat) return;
+  if ('emissiveIntensity' in mesh.redMat) { // GLB 警示燈: emissive 閃爍
+    mesh.redMat.emissiveIntensity = on ? 3.4 : 0.12;
+    mesh.blueMat.emissiveIntensity = on ? 0.12 : 3.4;
+  } else {
+    mesh.redMat.color.setRGB(on ? 3.2 : 0.35, on ? 0.25 : 0.05, on ? 0.2 : 0.05);
+    mesh.blueMat.color.setRGB(on ? 0.05 : 0.2, on ? 0.1 : 0.55, on ? 0.3 : 3.2);
+  }
 }
 function playerVel() {
   const v = player.vehicle;
@@ -5539,6 +5717,8 @@ function updatePolice(dt, t) {
 
   for (const car of [...police.cars]) {
     flashPoliceLights(car.mesh, t, car.role === 'block' ? 3 : 0);
+    if (car.mesh.wheels) for (const w of car.mesh.wheels)
+      w.rotation.x += (car.speed || 0) * dt / 0.42;
     car.officer.bubble.update(dt);
     if (car.ramCd > 0) car.ramCd -= dt;
     if (car.shoutCd > 0) car.shoutCd -= dt;
@@ -7057,7 +7237,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
     dashActive: dash.active, dashImpacts: dash.impacts, chargePower: charge.power,
     propsLoaded: propsState.loaded, propsFailed: propsState.failed,
     propsInstances: propsState.instances, parkedCars: parkedCars.length,
-    carFleet: { loaded: carFleet.loaded, failed: carFleet.failed }, rideables: rideables.length, scooters: scooters.length, drivableCars: cars.length, bikes: bikes.length,
+    carFleet: { loaded: carFleet.loaded, failed: carFleet.failed, lodCount: carFleet.lodCount, policeGlb: !!carFleet.policeScene }, signBoards: signBoards.length, facadeLite: facadeLite.length, rideables: rideables.length, scooters: scooters.length, drivableCars: cars.length, bikes: bikes.length,
     roadWidths: { avenue: ROAD.avenue.corridor, secondary: ROAD.secondary.corridor,
       alley: ROAD.alley.corridor } }) };
 </script>

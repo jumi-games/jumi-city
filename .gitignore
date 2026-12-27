@@ -1,2 +1,4 @@
 city3d-build/
 app/node_modules/
+
+assets-src/blender/qa/*.png

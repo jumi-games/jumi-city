@@ -308,6 +308,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createEconomy, resetEconomy, addCaps as addCapsPure, refreshDerived,
   crateCount, boostedDistricts, tryBoostDistrict, tickEconomy as tickEconomyPure }
   from './economy.js'; // 經濟系統唯一實作在 app/src/systems/economy.ts,此為編譯產物
@@ -1812,6 +1813,29 @@ const propSpots = []; // 可互動物件(拜廟/夾娃娃/販賣機/叼罐頭)�
     place('mailbox-cone', roadCoord(ki) - 4.0, roadCoord(kj) + 4.0,
       prr(0, 3.14), 1.25, [0.5, 0.45, 1.6]);
   }
+  // Blender 店面 + 罐頭 (2026-12-27): 出生廣場兩側迎客、夜市/市場各一棟,
+  // 罐頭簇散在廣場。手動 defs 繞大道淨空守衛 (位置已人工挑過不擋車道)。
+  const placeRaw = (name, x, z, ry, scale, col) => {
+    if (!defs.has(name)) defs.set(name, []);
+    defs.get(name).push({ x, z, ry, scale });
+    if (col) {
+      const c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry));
+      const entry = { x, z, hw: (c * col[0] + sn * col[1]) * scale,
+        hd: (sn * col[0] + c * col[1]) * scale, h: col[2] * scale,
+        base: 0, top: col[2] * scale, kind: name };
+      colliders.push(entry);
+      const k = gkey(x, z);
+      if (!colGrid.has(k)) colGrid.set(k, []);
+      colGrid.get(k).push(entry);
+    }
+  };
+  placeRaw('shopfront', 0, -26, 0, 1.15, [5.15, 1.7, 6.3]); // 窩廣場北端迎客
+  placeRaw('shopfront', -15, 38, Math.PI / 2, 1.15, [5.15, 1.7, 6.3]); // 出生點左側迎客
+  { const [x, z] = C2('night'); placeRaw('shopfront', x - 30, z + 26, Math.PI, 1, [5.15, 1.7, 6.3]); }
+  { const [x, z] = C2('market'); placeRaw('shopfront', x + 30, z - 24, -Math.PI / 2, 1, [5.15, 1.7, 6.3]); }
+  for (const [x, z, sc] of [[-4.2, 30, 2.0], [-3.0, 31.5, 1.5], [4.4, 29.5, 1.8],
+                            [5.8, 31, 1.3], [-7.5, 15, 1.6], [7.8, 14, 1.9]])
+    placeRaw('can', x, z, x * 0.7, sc, [0.34, 0.34, 0.82]);
   loadProps(scene, [...defs.entries()].map(([name, placements]) =>
     ({ url: `./props/${name}.glb`, placements })), propsState);
 }
@@ -4165,6 +4189,34 @@ const catParts = {};
   catGroup.rotation.y = player.heading;
   scene.add(catGroup);
 }
+/* Blender 焗米貓 (2026-12-27): assets-src/blender/gen_assets.py 建模,
+   GLB 載入成功才換掉程序貓 (失敗保留程序貓不擋遊戲)。節點名是動畫介面:
+   leg0..3/head/earL/earR/tail0..3/spike0..6, 綁回 catParts 同一套姿勢碼。 */
+const blenderCatState = { loaded: 0, failed: 0 };
+{
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  loader.load('./props/jumi-cat.glb', gltf => {
+    const model = gltf.scene, byName = {};
+    model.traverse(o => { if (o.name) byName[o.name] = o;
+      if (o.isMesh) o.castShadow = true; });
+    const need = ['head', 'earL', 'earR', 'leg0', 'leg1', 'leg2', 'leg3',
+                  'tail0', 'tail1', 'tail2', 'tail3'];
+    if (!need.every(n => byName[n])) { blenderCatState.failed++; return; }
+    catGroup.children.slice().forEach(c => { c.visible = false; });
+    catGroup.add(model);
+    catParts.head = byName.head;
+    catParts.ears = [byName.earL, byName.earR];
+    catParts.legs = [0, 1, 2, 3].map(i => byName['leg' + i]);
+    catParts.tail = [0, 1, 2, 3].map(i => byName['tail' + i]);
+    catParts.tailMeshes = catParts.tail
+      .map(seg => seg.children.find(c => c.isMesh)).filter(Boolean);
+    catParts.tailMeshes.forEach(m => { m.userData.baseScale = m.scale.clone(); });
+    catParts.spikes = [0, 1, 2, 3, 4, 5, 6].map(i => byName['spike' + i]).filter(Boolean);
+    catParts.body = byName.body || model;
+    blenderCatState.loaded = 1;
+  }, undefined, () => { blenderCatState.failed++; });
+}
 const catRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffb02e,
   transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
 catRing.rotation.x = -Math.PI / 2; catRing.position.y = 0.12; catRing.scale.setScalar(1.25);
@@ -6175,7 +6227,7 @@ function updatePlayer(dt, t) {
       seg.rotation.z = Math.sin(t * 2.6 - i * 0.7) * 0.28;
       seg.rotation.x = 0;
     });
-    catParts.tailMeshes.forEach(m => m.scale.set(1, 1, 1));
+    catParts.tailMeshes.forEach(m => { const b = m.userData.baseScale; if (b) m.scale.copy(b); else m.scale.set(1, 1, 1); });
     catParts.spikes.forEach(sp => sp.scale.setScalar(0.001));
     if (charge.active && !dash.active) {
       // 蓄力姿勢:壓低、屁股扭、尾巴炸毛豎起、背毛全站、耳朵壓平、抖
@@ -6193,7 +6245,7 @@ function updatePlayer(dt, t) {
         seg.rotation.x = -pw * (0.55 - i * 0.08); // tail rises stiff
         seg.rotation.z = Math.sin(t * 16 - i) * 0.16 * pw;
       });
-      catParts.tailMeshes.forEach(m => m.scale.set(1 + pw * 1.7, 1, 1 + pw * 1.7)); // 尾巴炸毛
+      catParts.tailMeshes.forEach(m => { const b = m.userData.baseScale || { x: 1, y: 1, z: 1 }; m.scale.set(b.x * (1 + pw * 1.7), b.y, b.z * (1 + pw * 1.7)); }); // 尾巴炸毛
       catParts.spikes.forEach((sp, i) =>
         sp.scale.setScalar(Math.max(0.001, pw * (0.75 + Math.sin(t * 18 + i * 2) * 0.18))));
     } else if (dash.active) {
@@ -6205,7 +6257,7 @@ function updatePlayer(dt, t) {
       catParts.head.rotation.x = -0.18;
       catParts.ears.forEach(ear => ear.rotation.x = -0.9);
       catParts.tail.forEach(seg => { seg.rotation.x = 0.75; seg.rotation.z = 0; });
-      catParts.tailMeshes.forEach(m => m.scale.set(1 + pw * 1.5, 1, 1 + pw * 1.5));
+      catParts.tailMeshes.forEach(m => { const b = m.userData.baseScale || { x: 1, y: 1, z: 1 }; m.scale.set(b.x * (1 + pw * 1.5), b.y, b.z * (1 + pw * 1.5)); });
       catParts.spikes.forEach(sp => sp.scale.setScalar(pw));
     } else if (dash.recoilT > 0) {
       // 撞完反彈:彈起來、甩頭、毛還炸著慢慢消
@@ -6214,7 +6266,7 @@ function updatePlayer(dt, t) {
       catGroup.scale.set(0.42 * (1 + k * 0.1), 0.42 * (1 - k * 0.12), 0.42);
       catGroup.rotation.x = -k * 0.3;
       catParts.head.rotation.z = 0.17 + Math.sin(t * 34) * 0.24 * k;
-      catParts.tailMeshes.forEach(m => m.scale.set(1 + k * 1.4, 1, 1 + k * 1.4));
+      catParts.tailMeshes.forEach(m => { const b = m.userData.baseScale || { x: 1, y: 1, z: 1 }; m.scale.set(b.x * (1 + k * 1.4), b.y, b.z * (1 + k * 1.4)); });
       catParts.spikes.forEach(sp => sp.scale.setScalar(Math.max(0.001, k * 0.8)));
     }
     if (player.rollT > 0) { // 被撞翻滾一圈爬起來
@@ -6537,7 +6589,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
   interiorDecaySec: () => wantedDecaySec(!!currentInterior(), wantedStars(player.offenses), hideWitnessed),
   roadClass, ROAD, faceDist, parkedCars, roadCoord, cellX, cellZ,
   interactCitizen, interactProp, propSpots, findSafeSpot, toast, get catBubble() { return catBubble; },
-  buildings, buildingMesh, damageBuildings, destruction, rebuildCity, gnmState, propsState,
+  buildings, buildingMesh, damageBuildings, destruction, rebuildCity, gnmState, propsState, blenderCatState,
   dash, charge, startCharge, detonate, clawMarks, meowSound, joySet, JOY_DEAD,
   pushables, groundSupport, dynamicSurfaces, updateVertical,
   police, crowdLog, driverLog, queues, startGather, startFlee, crowdCounts,

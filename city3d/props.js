@@ -1,5 +1,5 @@
 /**
- * sculta 道具渲染層（2026-12-23）。
+ * 道具渲染層（2026-12-23 sculta，2026-12-27 起 Blender 資產同管線）。
  *
  * 道具 GLB 由 assets-src/props/gen_props.py 用 sculta CLI（外部工具，
  * GPL-3.0，引擎不進 runtime）量產，資產在 city3d/props/。
@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 export function createPropsState() {
     return { loaded: 0, failed: 0, instances: 0, glowMats: [] };
 }
@@ -87,6 +88,7 @@ function addInstanced(scene, geo, mat, placements, shadow) {
  */
 export function loadProps(scene, defs, state) {
     const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder); // Blender 道具 meshopt 壓縮 (2026-12-27)
     const solidMat = new THREE.MeshStandardMaterial({
         vertexColors: true,
         roughness: 0.78,

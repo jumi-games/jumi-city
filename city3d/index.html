@@ -528,12 +528,12 @@ function groundTexMat(url, texScale, gain, rough = 0.96, tint = 0xffffff) {
       + sh.fragmentShader.replace('#include <map_fragment>', `
       vec4 sampledDiffuseColor = texture2D(map, vWorldPos.xz / uTexScale);
       float macro = texture2D(map, vWorldPos.zx / (uTexScale * 5.3)).g; // tiling breakup
-      vec3 texCol = clamp(mix(vec3(0.40), sampledDiffuseColor.rgb, 1.25), 0.0, 1.0);
+      vec3 texCol = clamp((sampledDiffuseColor.rgb - 0.06) * 2.2 + 0.34, 0.0, 1.0); // linear-space contrast lift
       diffuseColor.rgb *= texCol * uTexGain * (0.68 + macro * 0.64);`);
   };
   return mat;
 }
-const asphaltMat = groundTexMat('./props/tex-asphalt.webp', 2.6, 3.6, 0.96, 0xb9c8de);
+const asphaltMat = groundTexMat('./props/tex-asphalt.webp', 2.6, 1.15, 0.96, 0xb9c8de);
 const sidewalkMat = groundTexMat('./props/tex-sidewalk.webp', 2.3, 1.05);
 
 /* ================= city grid & districts =================

@@ -984,7 +984,7 @@ const buildingMesh = instanced(BOX, buildingMat, buildings, { shadow: true, rece
    street carry relief. Side pieces go to the no-shadow lite layer and
    far-lite density is trimmed to hold the spawn tris budget.
    Sign boards carry real shop names via one canvas atlas (below). */
-const facadeSolid = [], facadeLite = [], signBoards = [];
+const facadeSolid = [], facadeLite = [], signBoards = [], acFans = [];
 const SIGN_H_N = 24, SIGN_V_N = 16;
 {
   const AWN_COLS = [0xc93a2e, 0x1f9a8a, 0xe8a13a, 0x3a6ad8, 0xb84a6e, 0x2e8a5a];
@@ -1034,19 +1034,39 @@ const SIGN_H_N = 24, SIGN_V_N = 16;
           ? { x: b.x + along, y, z: b.z + fc.sign * off, ry, w, h, cell }
           : { x: b.x + fc.sign * off, y, z: b.z + along, ry, w, h, cell });
       };
-      // 陽台: 陽台板 + 扶手 + 直欄杆 (透空, 指認得出是欄杆不是實心板)
+      // 陽台: 陽台板 + 扶手/中橫杆 + 密直欄杆 (env2-fix3: 3 根 0.09
+      // 深色杆中距不可辨; 7 根 0.14 淺色杆+中橫杆, 透空且指認得出)
       const balcony = (arr, fy, prob) => {
         if (R() >= prob) return;
         const bw = fw * (0.55 + R() * 0.3), bo = (R() - 0.5) * fw * 0.25;
         put(arr, bo, fy, 0.52, bw, 0.17, 1.05, trim); // 陽台板
-        put(arr, bo, fy + 0.92, 1.0, bw, 0.1, 0.15, trim); // 扶手
-        for (let k = 0; k < 3; k++) // 直欄杆
-          put(arr, bo - bw / 2 + bw * (k + 0.5) / 3, fy + 0.5, 1.0,
-            0.09, 0.82, 0.09, dark);
-        if (fc.side) for (const e of [-1, 1]) // 側扶手 (街側面斜視角讀深度)
-          put(arr, bo + e * bw / 2, fy + 0.92, 0.52, 0.09, 0.09, 1.0, trim);
+        put(arr, bo, fy + 0.95, 1.0, bw, 0.13, 0.17, trim); // 扶手
+        put(arr, bo, fy + 0.52, 1.0, bw, 0.09, 0.11, trim); // 中橫杆
+        for (let k = 0; k < 7; k++) // 直欄杆 (加密加粗, 淺色對深窗)
+          put(arr, bo - bw / 2 + bw * (k + 0.5) / 7, fy + 0.5, 1.0,
+            0.14, 0.88, 0.14, trim);
+        if (fc.side) for (const e of [-1, 1]) { // 側欄杆 (斜視角讀深度)
+          put(arr, bo + e * bw / 2, fy + 0.95, 0.52, 0.11, 0.11, 1.0, trim);
+          put(arr, bo + e * bw / 2, fy + 0.52, 0.52, 0.09, 0.09, 1.0, trim);
+          put(arr, bo + e * bw / 2, fy + 0.5, 0.55, 0.12, 0.88, 0.12, trim);
+        }
         if (hero && R() < 0.4) put(arr, bo + (R() - 0.5) * bw * 0.6, fy + 0.42, 0.45,
           0.55, 0.65, 0.55, AWN_COLS[Math.floor(R() * AWN_COLS.length)]);
+      };
+      // 冷氣機 (env2-fix3): 機身+雙支架+風扇圓格柵面 (canvas 貼圖平面,
+      // 深色同心圓格柵+扇葉+下格柵對淺機身, 中距指認得出是冷氣;
+      // 原深色實心前板讀成無特徵方塊)。貼圖平面 chunk culling 守 tris。
+      const acUnit = (arr, fy) => {
+        const ao = (R() < 0.5 ? -1 : 1) * fw * 0.3, ay = fy + 0.68;
+        put(arr, ao, ay, 0.34, 1.18, 0.92, 0.66, 0xc9ccd2); // 機身
+        put(arr, ao, ay + 0.5, 0.36, 1.26, 0.09, 0.72, 0x9aa0aa); // 頂蓋滴水邊
+        for (const e of [-1, 1]) // 支架 (牆面三角托的直板讀法)
+          put(arr, ao + e * 0.42, ay - 0.62, 0.3, 0.1, 0.42, 0.6, 0x4a505c);
+        const off = fd / 2 + 0.69;
+        const ry = fc.axis === 'z' ? (fc.sign > 0 ? 0 : Math.PI) : fc.sign * Math.PI / 2;
+        acFans.push(fc.axis === 'z'
+          ? { x: b.x + ao, y: ay, z: b.z + fc.sign * off, sx: 1.06, sy: 0.8, sz: 1, ry }
+          : { x: b.x + fc.sign * off, y: ay, z: b.z + ao, sx: 1.06, sy: 0.8, sz: 1, ry });
       };
       if (fc.side) {
         // 街側面 lean 浮雕 (env2-fix2): 柱+真字刀旗+樓板帶/窗框/陽台/冷氣,
@@ -1068,11 +1088,7 @@ const SIGN_H_N = 24, SIGN_V_N = 16;
             put(arr, wc, fl * 2.5 + 2.17, 0.09, 1.32, 0.2, 0.28, trim); // 窗楣
           }
           balcony(arr, fy, fl >= 2 && fl <= 3 ? 0.48 : 0); // fl1 陽台會撞店面招牌/雨棚, 從 fl2 起
-          if (fl >= 2 && R() < 0.55) { // 冷氣機 (fl1 會坐在雨棚上)
-            const ao = (R() < 0.5 ? -1 : 1) * fw * 0.3;
-            put(arr, ao, fy + 0.62, 0.32, 1.05, 0.82, 0.62, 0xc9ccd2);
-            put(arr, ao, fy + 0.62, 0.64, 0.86, 0.64, 0.04, 0x3a3f4a);
-          }
+          if (fl >= 2 && R() < 0.55) acUnit(arr, fy); // 冷氣機 (fl1 會坐在雨棚上)
         }
         put(arr, 0, b.sy - 0.05, 0.14, fw + 0.35, 0.45, 0.34, trim); // cornice
         continue;
@@ -1125,11 +1141,7 @@ const SIGN_H_N = 24, SIGN_V_N = 16;
         }
         // 陽台: fl2 起 (fl1 撞店面招牌/雨棚), mid/lite 至 fl3, 欄杆透空
         balcony(solid, fy, fl < 2 ? 0 : hero ? 0.62 : fl <= 3 ? (lite ? 0.48 : 0.52) : 0);
-        if (fl >= 2 && R() < (hero ? 0.6 : lite ? 0.55 : 0.52)) { // 冷氣機 fl2 起
-          const ao = (R() < 0.5 ? -1 : 1) * fw * 0.3;
-          put(solid, ao, fy + 0.62, 0.3, 0.98, 0.78, 0.58, 0xc9ccd2);
-          put(solid, ao, fy + 0.62, 0.6, 0.8, 0.6, 0.04, 0x3a3f4a);
-        }
+        if (fl >= 2 && R() < (hero ? 0.6 : lite ? 0.55 : 0.52)) acUnit(solid, fy); // 冷氣機 fl2 起
       }
       put(solid, 0, b.sy - 0.05, 0.14, fw + 0.35, 0.45, 0.34, trim); // cornice
     }
@@ -1148,8 +1160,43 @@ const SIGN_H_N = 24, SIGN_V_N = 16;
 }
 // 上層浮雕擴 mid/lite + 街側面後 facade 件數大增, chunk 格縮小換
 // frustum culling, spawn tris 守 1.6M 預算 (env2-fix2 量測見 qa/env2)
-chunkedInstanced(BOX, std(0xffffff, 0.85), facadeSolid, { shadow: true, receive: true, cell: 56 });
-chunkedInstanced(BOX, std(0xffffff, 0.85), facadeLite, { receive: true, cell: 36 });
+chunkedInstanced(BOX, std(0xffffff, 0.85), facadeSolid, { shadow: true, receive: true, cell: 38 });
+chunkedInstanced(BOX, std(0xffffff, 0.85), facadeLite, { receive: true, cell: 24 });
+/* 冷氣風扇面 (env2-fix3): 一張 canvas (淺機身底+深色風扇圓/同心格柵/
+   扇葉/軸心+下排橫格柵), instanced 平面貼機身正面, 受光材質夜裡不自亮。
+   對比拉滿: 中距先讀到深圓, 近看格柵扇葉成立。 */
+{
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 192;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#c9ccd2'; c.fillRect(0, 0, 256, 192);
+  c.strokeStyle = '#7d838e'; c.lineWidth = 6; c.strokeRect(4, 4, 248, 184);
+  const cx = 92, cy = 88;
+  c.fillStyle = '#23272f'; c.beginPath(); c.arc(cx, cy, 74, 0, 7); c.fill(); // 風扇圓腔
+  c.fillStyle = '#4d5563'; // 扇葉 (五片扇形)
+  for (let k = 0; k < 5; k++) {
+    const a = k / 5 * Math.PI * 2;
+    c.beginPath(); c.moveTo(cx, cy);
+    c.arc(cx, cy, 62, a, a + 0.72); c.closePath(); c.fill();
+  }
+  c.strokeStyle = '#aeb4be'; c.lineWidth = 5; // 同心格柵圈
+  for (const r of [26, 44, 62, 74]) { c.beginPath(); c.arc(cx, cy, r, 0, 7); c.stroke(); }
+  c.lineWidth = 4; // 放射格柵
+  for (let k = 0; k < 12; k++) {
+    const a = k / 12 * Math.PI * 2;
+    c.beginPath(); c.moveTo(cx + Math.cos(a) * 14, cy + Math.sin(a) * 14);
+    c.lineTo(cx + Math.cos(a) * 74, cy + Math.sin(a) * 74); c.stroke();
+  }
+  c.fillStyle = '#23272f'; c.beginPath(); c.arc(cx, cy, 15, 0, 7); c.fill(); // 軸心
+  c.fillStyle = '#aeb4be'; c.beginPath(); c.arc(cx, cy, 6, 0, 7); c.fill();
+  c.fillStyle = '#3a3f4a'; // 右側直格柵 (散熱鰭片)
+  for (let x = 184; x < 244; x += 12) c.fillRect(x, 26, 6, 124);
+  c.fillRect(20, 170, 216, 7); // 下緣排水槽
+  const fanTex = new THREE.CanvasTexture(cv);
+  fanTex.colorSpace = THREE.SRGBColorSpace; fanTex.anisotropy = 8;
+  chunkedInstanced(new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshStandardMaterial({ map: fanTex, roughness: 0.85 }),
+    acFans, { cell: 30 });
+}
 /* 招牌真字: 一張 1024 canvas atlas (橫式 24 格 256x64 + 攤位物種 5 格
    + 地標/道具 3 格 + 直式 16 格 128x256), instanced 雙面平面 +
    per-instance UV cell。材質 color 跟晝夜 (白天讀字, 夜裡霓虹亮),
@@ -1253,7 +1300,10 @@ let makeSignMesh = null; // (boards[{x,y,z,ry,w,h,cell}]) -> InstancedMesh
   };
   makeSignMesh(signBoards);
 }
-chunkedInstanced(new THREE.ConeGeometry(1, 1, 4), std(0xffffff, 0.95), roofs, { shadow: true });
+roofs.forEach((r, i) => { r._fi = i; });
+const roofSlots = []; // chunk 後屋頂 slot 對映 (倒塌時屋頂跟著落, env2-fix3 修 roofMesh 未定義)
+chunkedInstanced(new THREE.ConeGeometry(1, 1, 4), std(0xffffff, 0.95), roofs,
+  { shadow: true, indexMap: roofSlots });
 chunkedInstanced(BOX, std(0xffffff, 0.9), roofProps);
 chunkedInstanced(new THREE.CylinderGeometry(0.55, 0.55, 1, 10), std(0xffffff, 0.7, 0.35), waterTowers);
 chunkedInstanced(new THREE.ConeGeometry(1, 1, 6), glowMat, spires);
@@ -2400,27 +2450,46 @@ const sigPoleMesh = new THREE.InstancedMesh(BOX, std(0x2b2f3a, 0.65, 0.3), SIG_P
 const sigHeadMesh = new THREE.InstancedMesh(BOX, std(0x171a22, 0.6, 0.2), SIG_POLES);
 const sigLampMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.46, 7, 5), // env2: 1728 顆燈球段數砍半省 ~145k tris
   new THREE.MeshBasicMaterial({ toneMapped: false }), SIG_POLES * 3);
-// 行人號誌: 小綠人圖紋 (env2-fix2: 原實心橘/綠方塊讀成無字色板;
-// 貼圖暗底+白人形, instanceColor 染橘/綠, 人形亮、底暗)
-const pedCv = document.createElement('canvas'); pedCv.width = pedCv.height = 128;
-{
-  const c = pedCv.getContext('2d');
-  c.fillStyle = '#14161c'; c.fillRect(0, 0, 128, 128);
-  c.strokeStyle = '#ffffff'; c.fillStyle = '#ffffff';
-  c.lineWidth = 13; c.lineCap = 'round';
-  c.beginPath(); c.arc(70, 26, 11, 0, 7); c.fill(); // 頭
-  c.beginPath(); c.moveTo(66, 42); c.lineTo(58, 74); c.stroke(); // 軀幹
-  c.beginPath(); c.moveTo(62, 52); c.lineTo(38, 68); c.stroke(); // 後臂
-  c.beginPath(); c.moveTo(62, 52); c.lineTo(88, 62); c.stroke(); // 前臂
-  c.beginPath(); c.moveTo(58, 74); c.lineTo(84, 92); c.lineTo(90, 114); c.stroke(); // 前腿
-  c.beginPath(); c.moveTo(58, 74); c.lineTo(36, 90); c.lineTo(28, 112); c.stroke(); // 後腿
-}
-const pedTex = new THREE.CanvasTexture(pedCv); pedTex.colorSpace = THREE.SRGBColorSpace;
-const sigPedMesh = new THREE.InstancedMesh(BOX,
-  new THREE.MeshBasicMaterial({ map: pedTex, toneMapped: false }), SIG_POLES);
-for (const m of [sigPoleMesh, sigHeadMesh, sigLampMesh, sigPedMesh]) {
+// 行人號誌 (env2-fix3): env2-fix2 白人形貼圖 x instanceColor 染色
+// (boost 至 1.9) 在玩家視角仍讀成鮮綠/橙純色方板, 圖紋沒呈現。
+// 改烘焙雙貼圖: 暗底+粗人形直接畫成綠(走)/橙(站), 無 instanceColor
+// 染色; 平面只朝路口中心, 背面是暗色燈箱, 全城無純色方板。
+// 狀態切換 = 兩平面縮放開關 (updateTrafficLights)。
+const pedTexOf = (col, walk) => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#101216'; c.fillRect(0, 0, 256, 256); // 暗底 (佔大半)
+  c.strokeStyle = col; c.lineWidth = 10; c.strokeRect(12, 12, 232, 232); // 燈框
+  c.fillStyle = col; c.lineCap = 'round'; c.lineWidth = 34; // 粗人形填滿框
+  if (walk) {
+    c.beginPath(); c.arc(142, 52, 24, 0, 7); c.fill(); // 頭
+    c.beginPath(); c.moveTo(134, 84); c.lineTo(116, 150); c.stroke(); // 軀幹
+    c.beginPath(); c.moveTo(126, 104); c.lineTo(76, 140); c.stroke(); // 後臂
+    c.beginPath(); c.moveTo(126, 104); c.lineTo(180, 126); c.stroke(); // 前臂
+    c.beginPath(); c.moveTo(116, 150); c.lineTo(168, 186); c.lineTo(182, 232); c.stroke(); // 前腿
+    c.beginPath(); c.moveTo(116, 150); c.lineTo(72, 184); c.lineTo(54, 230); c.stroke(); // 後腿
+  } else { // 站立人形 (紅燈等)
+    c.beginPath(); c.arc(128, 50, 24, 0, 7); c.fill();
+    c.beginPath(); c.moveTo(128, 82); c.lineTo(128, 152); c.stroke();
+    c.beginPath(); c.moveTo(128, 102); c.lineTo(88, 148); c.stroke();
+    c.beginPath(); c.moveTo(128, 102); c.lineTo(168, 148); c.stroke();
+    c.beginPath(); c.moveTo(128, 152); c.lineTo(104, 232); c.stroke();
+    c.beginPath(); c.moveTo(128, 152); c.lineTo(152, 232); c.stroke();
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+};
+const sigPedBoxMesh = new THREE.InstancedMesh(BOX, std(0x171a22, 0.6, 0.2), SIG_POLES);
+const sigPedWalkMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
+  new THREE.MeshBasicMaterial({ map: pedTexOf('#2eff6a', true), toneMapped: false }), SIG_POLES);
+const sigPedStopMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
+  new THREE.MeshBasicMaterial({ map: pedTexOf('#ff5a1e', false), toneMapped: false }), SIG_POLES);
+for (const m of [sigPoleMesh, sigHeadMesh, sigLampMesh,
+  sigPedBoxMesh, sigPedWalkMesh, sigPedStopMesh]) {
   m.frustumCulled = false; scene.add(m);
 }
+const sigPedMeta = []; // {x,y,z,face} 平面開關重寫矩陣用
 const sigPoleMeta = []; // {j: junction, axis} 每根桿管一個軸向
 signalJunctions.forEach((j, ji) => {
   const ox = faceDist(j.ki) - 0.85, oz = faceDist(j.kj) - 0.85;
@@ -2445,9 +2514,9 @@ signalJunctions.forEach((j, ji) => {
     });
     dummy.rotation.set(0, face, 0);
     dummy.position.set(px + fx * 0.3, 2.75, pz + fz * 0.3);
-    dummy.scale.set(0.82, 0.82, 0.2); dummy.updateMatrix();
-    sigPedMesh.setMatrixAt(idx, dummy.matrix);
-    sigPedMesh.setColorAt(idx, tmpColor.set(0x222222));
+    dummy.scale.set(1.08, 1.08, 0.22); dummy.updateMatrix();
+    sigPedBoxMesh.setMatrixAt(idx, dummy.matrix); // 暗色燈箱 (背面/側面)
+    sigPedMeta.push({ x: px + fx * 0.43, y: 2.75, z: pz + fz * 0.43, face });
     const entry = { x: px, z: pz, hw: 0.24, hd: 0.24, h: 5.8, base: 0,
       top: 5.8, kind: 'signal-pole' };
     colliders.push(entry);
@@ -2476,14 +2545,20 @@ function updateTrafficLights(dt, t, force = false) {
       cols.forEach((c, li) => sigLampMesh.setColorAt(idx * 3 + li,
         tmpColor.set(c).multiplyScalar(boost)));
       const ped = axis === 'ns' ? sig.pedNs : sig.pedEw;
-      const pedCol = ped === 'walk' ? 0x2eff6a
-        : ped === 'flashing' ? ((t * 2) % 1 < 0.55 ? 0x2eff6a : 0x7a4a10)
-        : 0xff5a1e; // 小綠人/閃爍/紅手掌
-      sigPedMesh.setColorAt(idx, tmpColor.set(pedCol).multiplyScalar(boost));
+      // 小綠人/閃爍綠人/橙站人: 烘焙貼圖平面縮放開關 (無染色方板)
+      const showWalk = ped === 'walk'
+        || (ped === 'flashing' && (t * 2) % 1 < 0.55);
+      const pm = sigPedMeta[idx];
+      dummy.rotation.set(0, pm.face, 0); dummy.position.set(pm.x, pm.y, pm.z);
+      dummy.scale.setScalar(showWalk ? 0.98 : 0); dummy.updateMatrix();
+      sigPedWalkMesh.setMatrixAt(idx, dummy.matrix);
+      dummy.scale.setScalar(showWalk ? 0 : 0.98); dummy.updateMatrix();
+      sigPedStopMesh.setMatrixAt(idx, dummy.matrix);
     }
   });
   if (sigLampMesh.instanceColor) sigLampMesh.instanceColor.needsUpdate = true;
-  if (sigPedMesh.instanceColor) sigPedMesh.instanceColor.needsUpdate = true;
+  sigPedWalkMesh.instanceMatrix.needsUpdate = true;
+  sigPedStopMesh.instanceMatrix.needsUpdate = true;
 }
 updateTrafficLights(0, 0, true);
 let trafficLineCd = 0;
@@ -3216,8 +3291,9 @@ function setBuildingInstance(b) {
     const rs = b.state === 2 ? lerp(1, 0.55, ease) : 1;
     _bd.scale.set(r.sx * rs, r.sy * rs, r.sz * rs);
     _bd.updateMatrix();
-    roofMesh.setMatrixAt(b.roofIdx, _bd.matrix);
-    roofMesh.instanceMatrix.needsUpdate = true;
+    const slot = roofSlots[b.roofIdx];
+    if (slot) { slot.mesh.setMatrixAt(slot.li, _bd.matrix);
+      slot.mesh.instanceMatrix.needsUpdate = true; }
   }
 }
 // flying rubble chunks (one instanced pool)
@@ -7365,7 +7441,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
     dashActive: dash.active, dashImpacts: dash.impacts, chargePower: charge.power,
     propsLoaded: propsState.loaded, propsFailed: propsState.failed,
     propsInstances: propsState.instances, parkedCars: parkedCars.length,
-    carFleet: { loaded: carFleet.loaded, failed: carFleet.failed, lodCount: carFleet.lodCount, policeGlb: !!carFleet.policeScene }, signBoards: signBoards.length, facadeLite: facadeLite.length, rideables: rideables.length, scooters: scooters.length, drivableCars: cars.length, bikes: bikes.length,
+    carFleet: { loaded: carFleet.loaded, failed: carFleet.failed, lodCount: carFleet.lodCount, policeGlb: !!carFleet.policeScene }, signBoards: signBoards.length, facadeLite: facadeLite.length, acFans: acFans.length, rideables: rideables.length, scooters: scooters.length, drivableCars: cars.length, bikes: bikes.length,
     roadWidths: { avenue: ROAD.avenue.corridor, secondary: ROAD.secondary.corridor,
       alley: ROAD.alley.corridor } }) };
 </script>

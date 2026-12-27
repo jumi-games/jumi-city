@@ -5,6 +5,7 @@ import {
   createInteriorState,
   decideActivity,
   doorPoint,
+  hideWitnessedByClerk,
   interiorDef,
   isInside,
   markVisited,
@@ -115,4 +116,19 @@ void test('interiors: first visit bonus once, hideout decay by stars', () => {
   assert.ok(!refused.ok && refused.reason === 'wanted');
   const quiet = decideActivity(store2, rest2, st2, 0, 40, null, 0, 3);
   assert.ok(quiet.ok);
+});
+
+void test('interiors: clerk witness blocks hideout wash in every interior', () => {
+  // 超商阿珠立刻目擊（1 星空店也算）；廟殿/小吃店約 8 秒後察覺
+  assert.equal(hideWitnessedByClerk('store', 1, 0), true);
+  assert.equal(hideWitnessedByClerk('temple', 1, 0), false);
+  assert.equal(hideWitnessedByClerk('temple', 1, 7.9), false);
+  assert.equal(hideWitnessedByClerk('temple', 1, 8), true);
+  assert.equal(hideWitnessedByClerk('eatery', 3, 8), true);
+  assert.equal(hideWitnessedByClerk('eatery', 0, 999), false);
+  // 目擊後衰減不加速：換哪間躲都 45 秒/筆同室外
+  for (const kind of ['store', 'temple', 'eatery'] as const) {
+    const witnessed = hideWitnessedByClerk(kind, 2, 30);
+    assert.equal(wantedDecaySec(true, 2, witnessed), 45, kind);
+  }
 });

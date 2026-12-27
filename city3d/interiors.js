@@ -5,8 +5,10 @@
  * 挖空，門在南牆（+z），玩家用身體走進去；進去後屋頂掀開成娃娃屋
  * 視角（手機鏡頭看得進去），家具可跳上站，店員在櫃台後招呼。
  * 室內是玩法不是佈景：買罐頭叼走送人、吃東西補幸福、洗碗打工賺
- * 罐蓋、拜拜抽籤；被通緝時躲進室內，警察看不見、通緝淡得快
- * （GTA 躲藏邏輯），但店員會怕，星數越高淡得越慢。
+ * 罐蓋、拜拜抽籤；被通緝躲進室內不是洗星捷徑：店員/主持人在場
+ * 會目擊（超商阿珠立刻目擊，廟公伯/阿嬤約 8 秒後察覺），目擊後
+ * 衰減不加速（45 秒/筆同室外）。短暫鑽進去甩開警車視線可以，
+ * 長躲洗白不行——換哪間躲都一樣。
  *
  * 本模組是純規則層（零 import，可單檔編譯給 live）：佈局/碰撞盒/
  * 活動冷卻/獎勵在這裡，渲染與膠水由 live 負責。座標皆為室內局部
@@ -287,7 +289,10 @@ export function createInteriorState() {
  * 全圖三間輪刷上限約 (2+1+6)/5 分鐘 ≈ 108 罐蓋/時，低於事件
  * 全勤 350/時（2026-12-25 模擬），室內是休息站不是印鈔機。
  */
-export function decideActivity(def, spot, state, now, caps, carrying, roll, stars = 0) {
+export function decideActivity(def, spot, state, now, caps, carrying, roll, stars = 0, 
+/** 店員記憶價格（shop.ts priceFor：常客折扣/通緝加價）；未給用定價。 */
+costOverride) {
+    const cost = costOverride ?? spot.cost;
     // 紅隊審(2026-12-26):躲藏不是領獎門票。2 星以上店員拒絕買賣/打工,
     // 只能安靜休息/拜拜躲著;洗星期間不能順手刷點。
     if (stars >= 2 && (spot.caps > 0 || spot.cost > 0)) {
@@ -322,13 +327,13 @@ export function decideActivity(def, spot, state, now, caps, carrying, roll, star
             waitSec: 0,
         };
     }
-    if (caps < spot.cost) {
+    if (caps < cost) {
         return {
             ok: false,
             reason: 'caps',
             capsDelta: 0,
             happiness: 0,
-            line: `罐蓋不夠啦，要 ${String(spot.cost)} 個（現有 ${String(caps)}）`,
+            line: `罐蓋不夠啦，要 ${String(cost)} 個（現有 ${String(caps)}）`,
             waitSec: 0,
         };
     }
@@ -337,7 +342,7 @@ export function decideActivity(def, spot, state, now, caps, carrying, roll, star
     const line = spot.lines[Math.floor(roll * spot.lines.length) % spot.lines.length];
     return {
         ok: true,
-        capsDelta: spot.caps - spot.cost,
+        capsDelta: spot.caps - cost,
         happiness: spot.happiness,
         carry: spot.carry,
         line: line ?? spot.label,
@@ -353,13 +358,24 @@ export function markVisited(state, kind) {
 }
 /**
  * 躲室內通緝衰減：每消一筆 offense 的秒數。
- * 室外 45 秒（現行）；室內警察看不見，1 星 15 秒、2 星 22 秒、
- * 3 星 30 秒（店員緊張、警車在門外繞）。躲藏有意義但不是瞬間
- * 洗白，進門前被警車貼著追仍然要先甩開距離。
+ * 室外 45 秒（現行）；室內未被目擊的短窗口 1 星 15 秒、2 星 22 秒、
+ * 3 星 30 秒。witnessed 含警車看見進門、阿珠/客人目擊、廟公伯/
+ * 阿嬤察覺——目擊後 45 秒同室外，躲藏不加速。
  */
 export function wantedDecaySec(inside, stars, witnessed = false) {
-    // 被警車目擊進門:躲藏無效,警察知道你在裡面(門口布哨)
     if (!inside || witnessed)
         return 45;
     return stars >= 3 ? 30 : stars === 2 ? 22 : 15;
+}
+/**
+ * 店員/主持人目擊延遲（秒）：超商阿珠面對門口立刻目擊（0）；
+ * 廟公伯/阿嬤忙自己的事，通緝玩家躲約 8 秒後察覺——短鑽有
+ * 風險窗口，長躲必被目擊，堵住換間躲的最優解。
+ */
+export function clerkWitnessDelaySec(kind) {
+    return kind === 'store' ? 0 : 8;
+}
+/** 通緝玩家在室內連續躲 secondsInside 秒，是否已被店員目擊。 */
+export function hideWitnessedByClerk(kind, stars, secondsInside) {
+    return stars >= 1 && secondsInside >= clerkWitnessDelaySec(kind);
 }

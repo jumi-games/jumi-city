@@ -773,13 +773,13 @@ buildingMat.onBeforeCompile = sh => {
           if (v < 1.05) {
             diffuseColor.rgb *= 0.52; // stone plinth
           } else if (v < 4.15 && vScale.y > 6.0) {
-            // storefront layer: sign band / awning stripe / big glass panes
+            // storefront layer: neutral fascia (real sign board carries the
+            // shop name in front of it; no wordless colour board) / awning
+            // stripe / big glass panes
             float shop = step(whash(vec4(vId, face, 5.0, 5.0)), 0.82);
             if (v > 3.45) {
-              vec3 signCol = mix(vec3(0.75, 0.16, 0.12), vec3(0.05, 0.45, 0.5), step(0.5, bh));
-              signCol = mix(signCol, vec3(0.95, 0.55, 0.08), step(0.78, bh));
-              diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, signCol, shop);
-              gWin = shop; gLit = 0.85; gWinCol = signCol * 1.15; // neon at night
+              diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, vec3(0.13, 0.14, 0.17), shop);
+              gWin = shop; gLit = 0.22; gWinCol = vec3(1.0, 0.8, 0.55);
             } else if (v > 3.18) {
               float stripe = step(0.5, fract(u * 1.4 + v * 0.8));
               diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.85,0.82,0.75), vec3(0.62,0.2,0.16), stripe), shop * 0.9);
@@ -967,16 +967,21 @@ for (let k = 0; k <= N; k += 8) for (let s = -HALF + 27; s < HALF - 10; s += 36)
 }
 
 const buildingMesh = instanced(BOX, buildingMat, buildings, { shadow: true, receive: true });
-/* ===== façade grammar (2026-12-27 去盒子化 + env2 擴覆蓋/真字招牌/雨棚垂邊):
+/* ===== façade grammar (2026-12-27 去盒子化 + env2 擴覆蓋/真字招牌/雨棚垂邊
+   + env2-fix 上層浮雕擴 mid/lite):
    massing -> bays -> modules. Deterministic per-building hash RNG (never
    touches city layout rand). Tiers by distance to spawn: hero <98 full
-   modules 2 faces, mid <185 storefront+AC, lite <270 secondary streets
-   storefront relief only (awning stripes+valance, pillars, cornice, sign).
+   modules 2 faces, mid <185, lite <270 secondary streets. Every tier gets
+   storefront relief (awning stripes+valance, pillars, cornice, real-text
+   signs) AND upper-floor relief: string-course band per floor, window
+   frames (sill/jambs/lintel aligned to the shader window grid), balconies,
+   AC units — checker FAIL was lite upper floors staying flat window
+   texture with wordless colour boards; both fixed here, no colour boards
+   remain (vertical signs carry real text at every tier).
    Sign boards carry real shop names via one canvas atlas (below). */
-const facadeSolid = [], facadeLite = [], facadeGlow = [], signBoards = [];
+const facadeSolid = [], facadeLite = [], signBoards = [];
 const SIGN_H_N = 24, SIGN_V_N = 16;
 {
-  const SIGN_COLS = [0xff3b30, 0xff9500, 0xffd60a, 0x30d158, 0x64d2ff, 0xff6482, 0xbf5af2];
   const AWN_COLS = [0xc93a2e, 0x1f9a8a, 0xe8a13a, 0x3a6ad8, 0xb84a6e, 0x2e8a5a];
   const frand = (seed) => { let t = seed | 0; return () => { t = t + 0x6D2B79F5 | 0;
     let x = Math.imul(t ^ t >>> 15, 1 | t); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x;
@@ -993,7 +998,7 @@ const SIGN_H_N = 24, SIGN_V_N = 16;
     const faces = [];
     faces.push({ axis: 'z', sign: b.z > 30 ? -1 : 1 });
     if (hero) faces.push({ axis: 'x', sign: b.x > 0 ? -1 : 1 });
-    const floors = Math.min(Math.floor(b.sy / 2.5), hero ? 6 : lite ? 2 : 3);
+    const floors = Math.min(Math.floor(b.sy / 2.5), hero ? 6 : lite ? 5 : 4);
     for (const fc of faces) {
       const fw = fc.axis === 'z' ? b.sx : b.sz;
       const fd = fc.axis === 'z' ? b.sz : b.sx;
@@ -1030,33 +1035,42 @@ const SIGN_H_N = 24, SIGN_V_N = 16;
       }
       for (const e of [-1, 1]) put(solid, e * (fw / 2 - 0.22), 1.62, 0.1, 0.42, 3.25, 0.42, trim);
       // 橫式招牌: 真字店名 (canvas atlas), 背板+字面
-      if (R() < 0.9) {
+      if (R() < 0.95) {
         put(solid, 0, 3.98, 0.15, fw * 0.86, 1.02, 0.2, 0x2a2f3a);
         signPut(0, 3.98, 0.27, fc.axis === 'z' ? (fc.sign > 0 ? 0 : Math.PI) : fc.sign * Math.PI / 2,
           fw * 0.8, 0.92, Math.floor(R() * SIGN_H_N));
       }
-      // 直式招牌: hero/mid 真字刀旗, lite 保留霓虹色塊 (遠距讀色不讀字)
+      // 直式招牌: 全 tier 真字刀旗 (env2-fix: lite 無字霓虹色塊移除)
       if (R() < 0.72) {
         const along = (R() < 0.5 ? -1 : 1) * (fw / 2 - 0.55);
-        if (lite) put(facadeGlow, along, 5.1, 0.62, 0.2, 2.9, 1.05,
-          SIGN_COLS[Math.floor(R() * SIGN_COLS.length)]);
-        else {
-          put(solid, along, 5.1, 0.85, 0.16, 3.05, 1.5, 0x2a2f3a);
-          signPut(along, 5.1, 0.85, fc.axis === 'z' ? Math.PI / 2 : 0,
-            1.42, 2.9, SIGN_H_N + Math.floor(R() * SIGN_V_N));
-        }
+        put(solid, along, 5.1, 0.85, 0.16, 3.05, 1.5, 0x2a2f3a);
+        signPut(along, 5.1, 0.85, fc.axis === 'z' ? Math.PI / 2 : 0,
+          1.42, 2.9, SIGN_H_N + Math.floor(R() * SIGN_V_N));
       }
       for (let fl = 1; fl < floors; fl++) {
         const fy = fl * 2.5 + 0.35;
-        if (hero && R() < 0.58) {
+        if (!hero) {
+          // 上層浮雕 (mid/lite): 樓板帶 + 窗框, 對齊 shader 窗格
+          // (cell 1.7 寬/2.5 高, 窗心 along=±0.85,±2.55, 窗 y 偏移 .78-2.08)
+          put(solid, 0, fl * 2.5 + 0.14, 0.06, fw + 0.14, 0.26, 0.18, trim);
+          for (const wc of [-2.55, -0.85, 0.85, 2.55]) {
+            if (Math.abs(wc) > fw / 2 - 0.62) continue;
+            put(solid, wc, fl * 2.5 + 0.68, 0.1, 1.2, 0.14, 0.28, trim); // 窗台
+            put(solid, wc - 0.54, fl * 2.5 + 1.42, 0.05, 0.15, 1.44, 0.16, trim); // 側框
+            put(solid, wc + 0.54, fl * 2.5 + 1.42, 0.05, 0.15, 1.44, 0.16, trim);
+            put(solid, wc, fl * 2.5 + 2.17, 0.07, 1.22, 0.17, 0.2, trim); // 窗楣
+          }
+        }
+        // 陽台: hero 全層, mid/lite 街道可見的低上層 (fl<=3)
+        if (R() < (hero ? 0.58 : fl <= 3 ? (lite ? 0.36 : 0.42) : 0)) {
           const bw = fw * (0.55 + R() * 0.3), bo = (R() - 0.5) * fw * 0.25;
           put(solid, bo, fy, 0.48, bw, 0.17, 0.98, trim);
           put(solid, bo, fy + 0.48, 0.93, bw, 0.8, 0.08, dark);
           put(solid, bo, fy + 0.9, 0.93, bw, 0.09, 0.14, trim);
-          if (R() < 0.4) put(solid, bo + (R() - 0.5) * bw * 0.6, fy + 0.42, 0.45,
+          if (hero && R() < 0.4) put(solid, bo + (R() - 0.5) * bw * 0.6, fy + 0.42, 0.45,
             0.55, 0.65, 0.55, AWN_COLS[Math.floor(R() * AWN_COLS.length)]);
         }
-        if (R() < (hero ? 0.55 : lite ? 0.3 : 0.35)) {
+        if (R() < (hero ? 0.55 : lite ? 0.48 : 0.45)) {
           const ao = (R() < 0.5 ? -1 : 1) * fw * 0.3;
           put(solid, ao, fy + 0.62, 0.3, 0.98, 0.78, 0.58, 0xc9ccd2);
           put(solid, ao, fy + 0.62, 0.6, 0.8, 0.6, 0.04, 0x3a3f4a);
@@ -1077,14 +1091,17 @@ const SIGN_H_N = 24, SIGN_V_N = 16;
         z: b.z + (R() - 0.5) * b.sz * 0.4, sx: 1.7, sy: b.sy * 0.42, sz: b.sz * 0.62, c: dark });
   });
 }
-chunkedInstanced(BOX, std(0xffffff, 0.85), facadeSolid, { shadow: true, receive: true });
-chunkedInstanced(BOX, std(0xffffff, 0.85), facadeLite, { receive: true });
-const facadeGlowMat = new THREE.MeshBasicMaterial({ toneMapped: false });
-chunkedInstanced(BOX, facadeGlowMat, facadeGlow);
-/* 招牌真字: 一張 1024 canvas atlas (橫式 24 格 256x64 + 直式 16 格 64x256),
-   instanced 雙面平面 + per-instance UV cell, 全城招牌 1 draw call。
-   材質 color 跟晝夜 (白天讀字, 夜裡霓虹亮), 見 applyDayNight signMat。 */
+// 上層浮雕擴 mid/lite 後 facade 件數大增, chunk 格縮小換 frustum culling,
+// spawn tris 守 1.55M 預算 (env2-fix 量測見 qa/env2)
+chunkedInstanced(BOX, std(0xffffff, 0.85), facadeSolid, { shadow: true, receive: true, cell: 85 });
+chunkedInstanced(BOX, std(0xffffff, 0.85), facadeLite, { receive: true, cell: 65 });
+/* 招牌真字: 一張 1024 canvas atlas (橫式 24 格 256x64 + 攤位物種 5 格
+   + 直式 16 格 128x256), instanced 雙面平面 + per-instance UV cell。
+   材質 color 跟晝夜 (白天讀字, 夜裡霓虹亮), 見 applyDayNight signMat。
+   cell 編號: 0-23 橫式店名, 24-39 直式店名, 40-44 攤位物種
+   (罐頭店/小吃攤/玩具店/飲料攤/花店, env2-fix 取代無字物種色板)。 */
 const signMat = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide });
+let makeSignMesh = null; // (boards[{x,y,z,ry,w,h,cell}]) -> InstancedMesh
 {
   const H_NAMES = ['焗米罐頭', '焗米夜市', '阿貓麵攤', '罐頭大王', '焗米茶飲', '貓掌雞排',
     '焗米書局', '阿嬤滷味', '貓城藥局', '焗米五金', '珍珠奶茶', '焗米旅社',
@@ -1106,6 +1123,17 @@ const signMat = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.Dou
     c.fillStyle = bg === '#f2ead8' || bg === '#e8a13a' ? '#40260f' : '#fff7e8';
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.font = `900 ${name.length > 4 ? 40 : 46}px ${FONT}`;
+    c.fillText(name, x + 128, y + 34);
+  });
+  // 攤位物種格 (cell 40-44 -> atlas 橫式格 24-28, 底色=物種色, 字=物種名)
+  [['罐頭店', '#ff8a2e'], ['小吃攤', '#ff6b8a'], ['玩具店', '#4ac9e0'],
+   ['飲料攤', '#3d8bfd'], ['花店', '#d65df2']].forEach(([name, bg], k) => {
+    const i = 24 + k, x = (i % 4) * 256, y = Math.floor(i / 4) * 64;
+    c.fillStyle = bg; c.fillRect(x, y, 256, 64);
+    c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 4;
+    c.strokeRect(x + 4, y + 4, 248, 56);
+    c.fillStyle = '#fff7e8'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = `900 46px ${FONT}`;
     c.fillText(name, x + 128, y + 34);
   });
   V_NAMES.forEach((name, i) => {
@@ -1137,24 +1165,33 @@ const signMat = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.Dou
     g.translate(0, 0, zo);
     return g;
   };
-  const signGeo = mergeGeometries([mkPlane(0.085, false), mkPlane(-0.085, true)]);
-  const cells = new Float32Array(signBoards.length * 4);
-  signBoards.forEach((s, i) => {
-    if (s.cell < SIGN_H_N) // 橫式格: 256x64, 上半部
-      cells.set([(s.cell % 4) * 0.25, 1 - (Math.floor(s.cell / 4) + 1) * 0.0625, 0.25, 0.0625], i * 4);
-    else { const v = s.cell - SIGN_H_N; // 直式格: 128x256, 下半部 (只用左 8 欄寬)
-      cells.set([(v % 8) * 0.125, 1 - (0.5 + (Math.floor(v / 8) + 1) * 0.25), 0.125, 0.25], i * 4); }
-  });
-  signGeo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cells, 4));
-  const signMesh = new THREE.InstancedMesh(signGeo, signMat, signBoards.length);
-  signBoards.forEach((s, i) => {
-    dummy.position.set(s.x, s.y, s.z); dummy.rotation.set(0, s.ry, 0);
-    dummy.scale.set(s.w, s.h, 1); dummy.updateMatrix();
-    signMesh.setMatrixAt(i, dummy.matrix);
-  });
-  signMesh.instanceMatrix.needsUpdate = true;
-  signMesh.frustumCulled = false; // 平面 tris 可忽略, 省 chunk draw calls
-  scene.add(signMesh);
+  const cellUV = cell => {
+    if (cell >= 40) cell -= 16; // 攤位物種格 40-44 -> atlas 橫式格 24-28
+    else if (cell >= SIGN_H_N) { // 直式格 24-39: 128x256, 下半部
+      const v = cell - SIGN_H_N;
+      return [(v % 8) * 0.125, 1 - (0.5 + (Math.floor(v / 8) + 1) * 0.25), 0.125, 0.25];
+    }
+    // 橫式格: 256x64, 上半部
+    return [(cell % 4) * 0.25, 1 - (Math.floor(cell / 4) + 1) * 0.0625, 0.25, 0.0625];
+  };
+  makeSignMesh = boards => {
+    const geo = mergeGeometries([mkPlane(0.085, false), mkPlane(-0.085, true)]);
+    const cells = new Float32Array(boards.length * 4);
+    boards.forEach((s, i) => cells.set(cellUV(s.cell), i * 4));
+    geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cells, 4));
+    const mesh = new THREE.InstancedMesh(geo, signMat, Math.max(boards.length, 1));
+    boards.forEach((s, i) => {
+      dummy.position.set(s.x, s.y, s.z); dummy.rotation.set(0, s.ry, 0);
+      dummy.scale.set(s.w, s.h, 1); dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    });
+    mesh.count = boards.length;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false; // 平面 tris 可忽略, 省 chunk draw calls
+    scene.add(mesh);
+    return mesh;
+  };
+  makeSignMesh(signBoards);
 }
 chunkedInstanced(new THREE.ConeGeometry(1, 1, 4), std(0xffffff, 0.95), roofs, { shadow: true });
 chunkedInstanced(BOX, std(0xffffff, 0.9), roofProps);
@@ -1506,8 +1543,7 @@ function applyDayNight(hour) {
   const glow = 0.32 + nightF * 1.35;
   lampGlobeMat.color.setRGB(glow, glow * 0.84, glow * 0.52);
   lanternMat.color.setScalar(0.42 + nightF * 1.15);
-  facadeGlowMat.color.setScalar(0.55 + nightF * 1.25); // neon signs wake at night
-  signMat.color.setScalar(0.92 + nightF * 0.85); // 招牌字白天讀得清, 夜裡亮
+  signMat.color.setScalar(0.92 + nightF * 0.85); // 招牌字白天讀得清, 夜裡亮 (無字色板已移除)
   // 黃昏路面抬升 (env2: 390 h17.5 路面偏暗): 只在黃昏鐘形窗內加暖色
   // emissive, 白天/深夜歸零, 不洗白白天
   const duskF = Math.max(0, 1 - Math.abs(hour - 17.6) / 1.7);
@@ -2573,8 +2609,7 @@ function checkPlayerRedLight(dt, t) {
    常炸→膽大市民留下、常餵→貪吃擴散、常闖紅燈→守法者離開。
    世代節奏:遊戲內一天=180 秒,每代換 25% 市民,不是一幀全變。 */
 const EVO_DAY_SEC = 180;
-const SHOP_COLORS = { can: 0xff8a2e, snack: 0xff6b8a, toy: 0x4ac9e0,
-  drink: 0x3d8bfd, flower: 0xd65df2 };
+// 攤位物種色在招牌 atlas 格底色 (can/snack/toy/drink/flower), 見 makeSignMesh
 const evo = { generation: 1, dayT: 0, genomes: [], shops: [], mutations: [],
   behavior: { blasts: 0, dashes: 0, meows: 0, rubs: 0, feeds: 0,
     redLights: 0, drives: 0 },
@@ -2619,21 +2654,16 @@ function updateHats() { // 好奇心>0.68 戴帽子:基因的看得見標記
   if (hatMesh.instanceColor) hatMesh.instanceColor.needsUpdate = true;
 }
 let shopSignMesh = null;
-function buildShopSigns() { // 招牌色=店家物種,大小=吸引力,演化看得見
-  if (shopSignMesh) { scene.remove(shopSignMesh); shopSignMesh.dispose(); }
-  shopSignMesh = new THREE.InstancedMesh(BOX,
-    new THREE.MeshBasicMaterial({ toneMapped: false }), counters.length);
-  shopSignMesh.frustumCulled = false; scene.add(shopSignMesh);
-  counters.forEach((c, i) => {
+const SHOP_KIND_CELL = { can: 40, snack: 41, toy: 42, drink: 43, flower: 44 };
+function buildShopSigns() { // 真字物種牌: 字+底色=店家物種,大小=吸引力,演化看得見
+  // (env2-fix: 原無字色板換 atlas 真字, 無字色板全城移除)
+  if (shopSignMesh) { scene.remove(shopSignMesh); shopSignMesh.geometry.dispose(); }
+  shopSignMesh = makeSignMesh(counters.map((c, i) => {
     const sh = evo.shops[i];
-    dummy.rotation.set(0, c.ry || 0, 0);
-    dummy.position.set(c.x, 3.85, c.z);
-    dummy.scale.set(1.6 + (sh ? sh.appeal : 0.5) * 2.2, 0.72, 0.18);
-    dummy.updateMatrix(); shopSignMesh.setMatrixAt(i, dummy.matrix);
-    shopSignMesh.setColorAt(i,
-      tmpColor.set(SHOP_COLORS[sh ? sh.kind : 'can']).multiplyScalar(0.55 + nightF * 0.7));
-  });
-  if (shopSignMesh.instanceColor) shopSignMesh.instanceColor.needsUpdate = true;
+    const w = 1.6 + (sh ? sh.appeal : 0.5) * 2.2;
+    return { x: c.x, y: 3.85, z: c.z, ry: c.ry || 0, w, h: w / 4,
+      cell: SHOP_KIND_CELL[sh ? sh.kind : 'can'] ?? 40 };
+  }));
 }
 function applyEcology() { // 貓族群量/毛色、樹冠茂盛度
   cats.forEach((c, i) => {
@@ -7220,7 +7250,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
   get trafficTime() { return trafTime; },
   evo, advanceGeneration, recordBehavior,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
-    trees: foliage.length, facadeParts: facadeSolid.length + facadeGlow.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
+    trees: foliage.length, facadeParts: facadeSolid.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,
     drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
     fps: fpsNow, hour: curHour, night: nightF, score: game.score,

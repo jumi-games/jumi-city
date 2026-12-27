@@ -9,7 +9,7 @@
 ```bash
 ~/workspace/tools/blender/blender-4.5.3-linux-x64/blender -b --factory-startup \
   --python assets-src/blender/gen_assets.py -- all
-# 單件: cat | can | stall | scooter | shop | keyart
+# 單件: cat | can | stall | scooter | shop | car | keyart
 ```
 
 產出 GLB 到 `city3d/props/`，預覽圖到 `assets-src/blender/qa/`。
@@ -20,11 +20,13 @@ keyart 1600x1100 約 4 分鐘）。
 
 | 檔案 | 內容 | 備註 |
 |---|---|---|
-| jumi-cat.glb | 焗米貓本體 | 節點名 leg0..3/head/earL/earR/tail0..3/spike0..6 是 runtime 動畫介面，不准改名；左眼霧重右眼霧輕不修好 |
+| jumi-cat.glb | 焗米貓本體 | 節點名 leg0..3/head/earL/earR/tail0..3/spike0..6 是 runtime 動畫介面，不准改名；左眼霧重右眼霧輕不修好。2026-12-27 likeness 重修: 瘦長身/窄長臉/小半瞇眼霧度不對稱/鼻樑白 blaze/奶橘降飽和淡虎斑/一耳微垂, 對照圖 qa/env/cat-likeness-compare.png |
+| tex-asphalt.webp / tex-sidewalk.webp | 路面/人行道貼圖 512 | Poly Haven CC0 (clean_asphalt / concrete_pavement, 授權 https://polyhaven.com/license), 官方 API 下載 md5 核對後去飽和壓 webp; runtime 世界座標取樣+macro 破 tiling (index.html groundTexMat) |
 | can.glb | 罐頭 | 拉環、爪印標籤 |
 | stall-red/yellow/teal.glb | 夜市攤車 | 取代 sculta 版，同尺寸同擺放 |
 | scooter-red/teal/cream.glb | 機車 | 取代 sculta 版，同尺寸同擺放 |
 | shopfront.glb | 店面建築 | 招牌字、條紋雨棚、冷氣機、貨架罐頭、屋頂水塔 |
+| car-sedan.glb / car-taxi.glb / car-van.glb | 轎車/黃計程車(車頂燈箱)/廂型車 | 取代盒子車, 寬1.9 高~2.0 長4.6 (van 長5.2 高2.6); 輪子節點 wheelFL/FR/RL/RR (左=-X, 前=-Y, 軸心原點, 繞 X 轉) 是 runtime 介面; 材質 paint(白底供改色, taxi 黃)/glass/tire/lightF/lightR/trim; 靜態件依材質合併, export 用 car 模式 (optimize 不 flatten/join) |
 
 座標約定：Blender Z-up、正面朝 -Y；glTF 匯出 Y-up、正面朝 +Z（與 props.ts 一致）。
 

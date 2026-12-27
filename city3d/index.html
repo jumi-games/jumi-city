@@ -309,6 +309,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createEconomy, resetEconomy, addCaps as addCapsPure, refreshDerived,
   crateCount, boostedDistricts, tryBoostDistrict, tickEconomy as tickEconomyPure }
   from './economy.js'; // 經濟系統唯一實作在 app/src/systems/economy.ts,此為編譯產物
@@ -407,13 +408,28 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1026);
 scene.fog = new THREE.Fog(0x0b1026, 620, 1900);
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 2400);
+/* gradient sky dome (one sun: dome glow, disc, light, shadows share sun.userData.dir) */
+const skyUniforms = { uTop:{value:new THREE.Color(0x2a4a8a)}, uHorizon:{value:new THREE.Color(0x0b1026)},
+  uSunDir:{value:new THREE.Vector3(0,1,0)}, uSunCol:{value:new THREE.Color(0xffe9a8)}, uNight:{value:1} };
+const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1600, 24, 14), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite:false, fog:false, uniforms: skyUniforms,
+  vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `varying vec3 vDir; uniform vec3 uTop,uHorizon,uSunDir,uSunCol; uniform float uNight;
+    void main(){ float h = clamp(vDir.y, -0.08, 1.0);
+      vec3 col = mix(uHorizon, uTop, pow(max(h,0.0), 0.55));
+      float s = max(dot(normalize(vDir), normalize(uSunDir)), 0.0);
+      col += uSunCol * (pow(s, 350.0) * 1.6 + pow(s, 18.0) * 0.28) * (1.0 - uNight * 0.85);
+      col = mix(col, uHorizon, smoothstep(0.12, -0.05, vDir.y) * 0.85); // horizon haze band = fog colour
+      gl_FragColor = vec4(col, 1.0); }`}));
+skyDome.renderOrder = -10; skyDome.frustumCulled = false; scene.add(skyDome);
 
-const hemi = new THREE.HemisphereLight(0x8fb4ff, 0x3a2a1a, 0.9);
+
+const hemi = new THREE.HemisphereLight(0x8fb4ff, 0x3d4450, 0.55); // sky fill only; sun is key (diffuse/direct ~0.15)
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff2d8, 2.4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(window.innerWidth < 560 ? 1024 : 2048, window.innerWidth < 560 ? 1024 : 2048); // 手機1024夠銳,省一半陰影填充
-sun.shadow.bias = -0.0006; sun.shadow.normalBias = 1.2;
+sun.shadow.bias = -0.00015; sun.shadow.normalBias = 0.09; // texel=R*2/2048~0.06; old 1.2 erased all contact/relief shadows
 scene.add(sun, sun.target);
 // a few warm point lights at hero spots (physical units: candela, decay 2)
 const warmLights = [];
@@ -449,7 +465,76 @@ function instanced(geo, mat, items, { shadow = false, receive = false } = {}) {
   scene.add(mesh);
   return mesh;
 }
+
+/* Spatial-chunk instancing: one InstancedMesh per 160u cell with a real
+   bounding sphere, so frustum culling drops off-screen detail (facade
+   parts, foliage, parked fleet) instead of drawing the whole city. */
+function chunkedInstanced(geo, mat, items, { shadow = false, receive = false } = {}) {
+  const chunks = new Map();
+  for (const it of items) {
+    const key = Math.floor(it.x / 160) + ',' + Math.floor(it.z / 160);
+    if (!chunks.has(key)) chunks.set(key, []);
+    chunks.get(key).push(it);
+  }
+  const meshes = [];
+  for (const list of chunks.values()) {
+    const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+    let cx = 0, cz = 0;
+    list.forEach((it, i) => {
+      dummy.position.set(it.x, it.y, it.z);
+      dummy.rotation.set(it.rx || 0, it.ry || 0, it.rz || 0);
+      dummy.scale.set(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1);
+      dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix);
+      if (it.c !== undefined) mesh.setColorAt(i, tmpColor.set(it.c));
+      cx += it.x; cz += it.z;
+    });
+    cx /= list.length; cz /= list.length;
+    let r = 12;
+    for (const it of list) r = Math.max(r, Math.hypot(it.x - cx, it.z - cz) + 8);
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 14, cz), r + 30);
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.castShadow = shadow; mesh.receiveShadow = receive;
+    scene.add(mesh); meshes.push(mesh);
+  }
+  return meshes;
+}
 const BOX = new THREE.BoxGeometry(1, 1, 1);
+/* Ground texture by world XZ (instanced strips have stretched box UVs).
+   Poly Haven CC0 diffuse, async swap-in over a noise placeholder. */
+function groundTexMat(url, texScale, gain, rough = 0.96, tint = 0xffffff) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const c = cv.getContext('2d'); c.fillStyle = '#8a8d94'; c.fillRect(0, 0, 128, 128);
+  for (let k = 0; k < 2600; k++) { const g = 90 + Math.random() * 90 | 0;
+    c.fillStyle = `rgb(${g},${g},${g + 6})`; c.fillRect(Math.random() * 128, Math.random() * 128, 2, 2); }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  new THREE.TextureLoader().load(url, t => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    mat.map = t; mat.needsUpdate = true;
+  }, undefined, () => {}); // missing texture = placeholder noise, city still plays
+  const mat = new THREE.MeshStandardMaterial({ map: tex, color: tint, roughness: rough, metalness: 0 });
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uTexScale = { value: texScale }; sh.uniforms.uTexGain = { value: gain };
+    sh.vertexShader = 'varying vec3 vWorldPos;\n' + sh.vertexShader.replace(
+      '#include <begin_vertex>', `#include <begin_vertex>
+      vec4 gwp = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        gwp = instanceMatrix * gwp;
+      #endif
+      vWorldPos = (modelMatrix * gwp).xyz;`);
+    sh.fragmentShader = 'varying vec3 vWorldPos; uniform float uTexScale; uniform float uTexGain;\n'
+      + sh.fragmentShader.replace('#include <map_fragment>', `
+      vec4 sampledDiffuseColor = texture2D(map, vWorldPos.xz / uTexScale);
+      float macro = texture2D(map, vWorldPos.zx / (uTexScale * 5.3)).g; // tiling breakup
+      vec3 texCol = clamp(mix(vec3(0.40), sampledDiffuseColor.rgb, 1.25), 0.0, 1.0);
+      diffuseColor.rgb *= texCol * uTexGain * (0.68 + macro * 0.64);`);
+  };
+  return mat;
+}
+const asphaltMat = groundTexMat('./props/tex-asphalt.webp', 2.6, 3.6, 0.96, 0xb9c8de);
+const sidewalkMat = groundTexMat('./props/tex-sidewalk.webp', 2.3, 1.05);
 
 /* ================= city grid & districts =================
    44×44 blocks, pitch 18 → city is 792×792 units. i: west→east,
@@ -466,7 +551,7 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(1500, 1500), groundMat);
 ground.rotation.x = -Math.PI / 2; ground.position.y = -0.25; ground.receiveShadow = true;
 scene.add(ground);
 const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(N * P + 10, N * P + 10),
-  new THREE.MeshLambertMaterial({ color: 0x4d5263 })); // alley asphalt readable, not a black trench
+  asphaltMat); // Poly Haven asphalt, world-XZ mapped (alleys read as real road)
 asphalt.rotation.x = -Math.PI / 2; asphalt.position.y = -0.05; asphalt.receiveShadow = true;
 scene.add(asphalt);
 
@@ -505,21 +590,21 @@ for (let k = 0; k <= N; k++) {
   const spec = ROAD[cls], rc = roadCoord(k);
   const horizLen = roadCoord(41) + HALF, horizCx = (roadCoord(41) - HALF) / 2;
   // 車行道條帶(水平大道不進東側水域;垂直線 k<=40)
-  roadStrips.push({ x: horizCx, y: 0.16, z: rc, sx: horizLen, sy: 0.1, sz: spec.roadway, c: 0x3c414f });
-  if (k <= 40) roadStrips.push({ x: rc, y: 0.16, z: 0, sx: spec.roadway, sy: 0.1, sz: 2 * HALF, c: 0x3c414f });
+  roadStrips.push({ x: horizCx, y: 0.16, z: rc, sx: horizLen, sy: 0.1, sz: spec.roadway, c: 0x7e8ca3 });
+  if (k <= 40) roadStrips.push({ x: rc, y: 0.16, z: 0, sx: spec.roadway, sy: 0.1, sz: 2 * HALF, c: 0x7e8ca3 });
   // 人行道:逐街區段(路口留空給斑馬線/轉彎)
   for (let i = 0; i < 40; i += 2) for (const side of [-1, 1])
     sidewalkStrips.push({ x: cellX(i + 0.5), y: 0.24, z: rc + side * spec.citizenLane,
-      sx: 2 * P - 5.6, sy: 0.16, sz: spec.sidewalk + 0.5, c: 0x8a8fa3 });
+      sx: 2 * P - 5.6, sy: 0.16, sz: spec.sidewalk + 0.5, c: 0xe2e6ee });
   if (k <= 40) for (let j = 0; j < N; j += 2) for (const side of [-1, 1])
     sidewalkStrips.push({ x: rc + side * spec.citizenLane, y: 0.24, z: cellZ(j + 0.5),
-      sx: spec.sidewalk + 0.5, sy: 0.16, sz: 2 * P - 5.6, c: 0x8a8fa3 });
+      sx: spec.sidewalk + 0.5, sy: 0.16, sz: 2 * P - 5.6, c: 0xe2e6ee });
   if (cls === 'avenue') {
     // 中央分隔島(次要路口留缺口)+分隔島路燈
     for (let i = 0; i < 40; i += 2)
-      medians.push({ x: cellX(i + 0.5), y: 0.32, z: rc, sx: 2 * P - 8.8, sy: 0.3, sz: 1.2, c: 0x4a7a52 });
+      medians.push({ x: cellX(i + 0.5), y: 0.32, z: rc, sx: 2 * P - 8.8, sy: 0.3, sz: 1.2, c: 0x4a3826 });
     if (k <= 40) for (let j = 0; j < N; j += 2)
-      medians.push({ x: rc, y: 0.32, z: cellZ(j + 0.5), sx: 1.2, sy: 0.3, sz: 2 * P - 8.8, c: 0x4a7a52 });
+      medians.push({ x: rc, y: 0.32, z: cellZ(j + 0.5), sx: 1.2, sy: 0.3, sz: 2 * P - 8.8, c: 0x4a3826 });
     for (let s = -HALF + 18; s < roadCoord(41); s += 36) {
       lampPoles.push({ x: s, y: 2.6, z: rc, sx: .18, sy: 5.2, sz: .18, c: 0x2a2f45 });
       lampGlobes.push({ x: s, y: 5.4, z: rc, sx: .42, sy: .42, sz: .42, c: 0xffd98a });
@@ -529,9 +614,9 @@ for (let k = 0; k <= N; k++) {
       }
     }
     // 車道分隔虛線(±3.4)+停車帶邊線(±6.2)
-    for (let s = -HALF + 5; s < roadCoord(41); s += 18) for (const off of [-3.4, 3.4])
+    for (let s = -HALF + 5; s < roadCoord(41); s += 9) for (const off of [-3.4, 3.4])
       dashes.push({ x: s, y: 0.23, z: rc + off, sx: 3.2, sy: 0.05, sz: 0.3, c: 0xf2f2f2 });
-    if (k <= 40) for (let s = -HALF + 5; s < HALF; s += 18) for (const off of [-3.4, 3.4])
+    if (k <= 40) for (let s = -HALF + 5; s < HALF; s += 9) for (const off of [-3.4, 3.4])
       dashes.push({ x: rc + off, y: 0.23, z: s, sx: 0.3, sy: 0.05, sz: 3.2, c: 0xf2f2f2 });
     // 路邊停車帶:逐街區隨機停一台(不擋路口)
     for (let i = 0; i < 40; i++) for (const side of [-1, 1])
@@ -568,19 +653,66 @@ for (let ki = 0; ki <= 40; ki += 4) for (let kj = 0; kj <= N; kj += 4) {
 }
 // 每 4 台路邊停車是真可開的車(GTA:看到的車要能開),其餘裝飾
 parkedCars.forEach((c, i) => { if (i % 4 === 0) c.drivable = true; });
-instanced(BOX, new THREE.MeshLambertMaterial({ color: 0xffffff }), pads, { receive: true });
-instanced(BOX, std(0xffffff, 0.95), roadStrips, { receive: true });
-instanced(BOX, std(0xffffff, 0.95), sidewalkStrips, { receive: true });
+/* continuous road paint + median planting (hash RNG, layout seed untouched):
+   double-yellow centre + white edge lines per block segment (gaps at
+   intersections), bushes/flowers turn the median slab into a planter. */
+const medianBushes = [], medianFlowers = [];
+{
+  let hs = 0x51ab3;
+  const hr = () => { hs = hs + 0x6D2B79F5 | 0; let t = Math.imul(hs ^ hs >>> 15, 1 | hs);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const BUSH = [0x2e7a4a, 0x3a8a54, 0x256b3e, 0x4a9a5a];
+  const FLOWER = [0xff6482, 0xffd60a, 0xff9500, 0xffffff];
+  for (let k = 0; k <= N; k++) {
+    const cls = roadClass(k); if (cls === 'alley') continue;
+    const spec = ROAD[cls], rc = roadCoord(k), edge = spec.roadway / 2 - 0.4;
+    for (let i = 0; i < 40; i++) { // horizontal segments between cross streets
+      const cx = cellX(i), len = P - 9.5;
+      for (const off of [-edge, edge])
+        dashes.push({ x: cx, y: 0.225, z: rc + off, sx: len, sy: 0.04, sz: 0.28, c: 0xe8ecf2 });
+      if (cls === 'avenue') for (const off of [-0.85, 0.85])
+        dashes.push({ x: cx, y: 0.225, z: rc + off, sx: len, sy: 0.04, sz: 0.26, c: 0xf2c230 });
+      if (k <= 40) {
+        for (const off of [-edge, edge])
+          dashes.push({ x: rc + off, y: 0.225, z: cellZ(i), sx: 0.28, sy: 0.04, sz: len, c: 0xe8ecf2 });
+        if (cls === 'avenue') for (const off of [-0.85, 0.85])
+          dashes.push({ x: rc + off, y: 0.225, z: cellZ(i), sx: 0.26, sy: 0.04, sz: len, c: 0xf2c230 });
+      }
+    }
+    if (cls !== 'avenue') continue;
+    for (let i = 0; i < 40; i += 2) for (let s2 = -12; s2 <= 12; s2 += 2.2) {
+      const bx = cellX(i + 0.5) + s2 + (hr() - 0.5), sc = 0.52 + hr() * 0.34;
+      medianBushes.push({ x: bx, y: 0.78, z: rc + (hr() - 0.5) * 0.4, ry: hr() * 3,
+        sx: sc, sy: sc * 0.82, sz: sc, c: BUSH[Math.floor(hr() * 4)] });
+      if (hr() < 0.3) medianFlowers.push({ x: bx + (hr() - 0.5), y: 1.12, z: rc + (hr() - 0.5) * 0.7,
+        sx: 0.17, sy: 0.17, sz: 0.17, c: FLOWER[Math.floor(hr() * 4)] });
+      if (k <= 40) {
+        const bz = cellZ(i + 0.5) + s2 + (hr() - 0.5);
+        medianBushes.push({ x: rc + (hr() - 0.5) * 0.4, y: 0.78, z: bz, ry: hr() * 3,
+          sx: sc, sy: sc * 0.82, sz: sc, c: BUSH[Math.floor(hr() * 4)] });
+        if (hr() < 0.3) medianFlowers.push({ x: rc + (hr() - 0.5) * 0.7, y: 1.12, z: bz + (hr() - 0.5),
+          sx: 0.17, sy: 0.17, sz: 0.17, c: FLOWER[Math.floor(hr() * 4)] });
+      }
+    }
+  }
+}
+instanced(BOX, sidewalkMat, pads, { receive: true });
+instanced(BOX, asphaltMat, roadStrips, { receive: true });
+instanced(BOX, sidewalkMat, sidewalkStrips, { receive: true });
 instanced(BOX, std(0xffffff, 0.95), medians);
+chunkedInstanced(new THREE.IcosahedronGeometry(1, 0),
+  new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }),
+  medianBushes, { shadow: true });
+instanced(new THREE.SphereGeometry(1, 6, 5), glowMat, medianFlowers);
 instanced(BOX, glowMat, dashes);
 instanced(BOX, glowMat, crosswalks);
 instanced(BOX, std(0xffffff, 0.8), lampPoles);
 const lampGlobeMesh = instanced(new THREE.SphereGeometry(1, 6, 5),
   new THREE.MeshBasicMaterial({ toneMapped: false }), lampGlobes);
 // 路邊停車:車身+車頂兩 instanced mesh
-instanced(BOX, std(0xffffff, 0.6, 0.2), parkedCars.filter(c => !c.drivable).map(c => (
+const parkedBoxBody = instanced(BOX, std(0xffffff, 0.6, 0.2), parkedCars.filter(c => !c.drivable).map(c => (
   { x: c.x, y: 0.85, z: c.z, ry: c.ry, sx: 1.8, sy: 1.1, sz: 4.6, c: c.c })), { shadow: true });
-instanced(BOX, std(0x2e3a52, 0.5, 0.3), parkedCars.filter(c => !c.drivable).map(c => (
+const parkedBoxTop = instanced(BOX, std(0x2e3a52, 0.5, 0.3), parkedCars.filter(c => !c.drivable).map(c => (
   { x: c.x, y: 1.65, z: c.z, ry: c.ry, sx: 1.8, sy: 0.7, sz: 2.4, c: 0x2e3a52 })));
 
 /* ================= buildings + procedural lit windows =================
@@ -605,24 +737,67 @@ buildingMat.onBeforeCompile = sh => {
       .replace('#include <color_fragment>', `#include <color_fragment>
         gWin = 0.0; gLit = 0.0; gWinCol = vec3(1.0, 0.66, 0.32);
         gFade = smoothstep(580.0, 240.0, length(vViewPosition));
+        float bh = whash(vec4(vId, 3.1, 7.7, 1.3)); // per-building identity
+        diffuseColor.rgb *= 0.92 + bh * 0.16;
         if (abs(vNormO.y) > 0.5) {
-          diffuseColor.rgb *= 0.8; // roof slightly darker
+          float rn = whash(vec4(vId, floor(vLocal.x * vScale.x), floor(vLocal.z * vScale.z), 9.0));
+          diffuseColor.rgb *= 0.62 + rn * 0.14; // weathered roof slab
+          vec2 e = abs(vLocal.xz); // parapet rim reads from street + air
+          float rim = step(0.44, max(e.x, e.y));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + vec3(0.05), rim);
         } else {
           float u = abs(vNormO.x) > 0.5 ? vLocal.z * vScale.z : vLocal.x * vScale.x;
           float v = (vLocal.y + 0.5) * vScale.y;
-          vec2 cell = vec2(floor(u / 1.7), floor(v / 2.5));
-          vec2 f = vec2(fract(u / 1.7), fract(v / 2.5));
           float face = abs(vNormO.x) > 0.5 ? (vNormO.x > 0.0 ? 1.0 : 2.0)
                                             : (vNormO.z > 0.0 ? 3.0 : 4.0);
+          vec2 cell = vec2(floor(u / 1.7), floor(v / 2.5));
+          vec2 f = vec2(fract(u / 1.7), fract(v / 2.5));
           float h = whash(vec4(vId, cell.x, cell.y, face));
-          float inWin = step(0.24, f.x) * step(f.x, 0.76) * step(0.3, f.y) * step(f.y, 0.84);
-          float storefront = step(v, 3.2) * step(h, 0.8); // ground floor glows more
-          gWin = inWin;
-          gLit = max(step(h, 0.38) * (0.45 + 0.55 * fract(h * 7.31)), storefront * 0.85);
-          gWinCol = mix(vec3(1.0, 0.55, 0.2), vec3(1.0, 0.8, 0.45), fract(h * 3.7));
-          if (h > 0.97) gWinCol = vec3(0.62, 0.84, 1.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb,
-            diffuseColor.rgb * 0.45 + vec3(0.05, 0.07, 0.11), inWin * (1.0 - uNight * 0.4) * mix(0.35, 1.0, gFade));
+          float h2 = whash(vec4(vId, cell.y, face, cell.x + 40.0));
+          // wall material: tile joints + grime streaks + base AO (causal wear)
+          float tile = whash(vec4(vId, floor(u / 0.85), floor(v / 0.85), face + 20.0));
+          diffuseColor.rgb *= 0.96 + tile * 0.07;
+          float streak = whash(vec4(vId, floor(u / 1.7), 0.0, face + 30.0));
+          diffuseColor.rgb *= 1.0 - step(0.72, streak) * 0.13 * smoothstep(14.0, 2.0, v);
+          diffuseColor.rgb *= 0.72 + 0.28 * smoothstep(0.0, 3.2, v); // street-level AO/grime
+          diffuseColor.rgb *= 0.94 + 0.06 * step(0.055, fract(v / 2.5)); // floor slab shadow line
+          diffuseColor.rgb *= 0.95 + 0.05 * step(0.045, fract(u / 1.7)); // pilaster joint
+          vec3 glassDay = mix(vec3(0.16, 0.24, 0.34), vec3(0.45, 0.58, 0.72), f.y)
+                        * (0.75 + h2 * 0.5);
+          if (v < 1.05) {
+            diffuseColor.rgb *= 0.52; // stone plinth
+          } else if (v < 4.15 && vScale.y > 6.0) {
+            // storefront layer: sign band / awning stripe / big glass panes
+            float shop = step(whash(vec4(vId, face, 5.0, 5.0)), 0.82);
+            if (v > 3.45) {
+              vec3 signCol = mix(vec3(0.75, 0.16, 0.12), vec3(0.05, 0.45, 0.5), step(0.5, bh));
+              signCol = mix(signCol, vec3(0.95, 0.55, 0.08), step(0.78, bh));
+              diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, signCol, shop);
+              gWin = shop; gLit = 0.85; gWinCol = signCol * 1.15; // neon at night
+            } else if (v > 3.18) {
+              float stripe = step(0.5, fract(u * 1.4 + v * 0.8));
+              diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.85,0.82,0.75), vec3(0.62,0.2,0.16), stripe), shop * 0.9);
+            } else {
+              float pane = step(0.08, f.x) * step(f.x, 0.92);
+              diffuseColor.rgb = mix(diffuseColor.rgb, glassDay * 1.15, pane * shop);
+              gWin = pane * shop; gLit = 0.75; gWinCol = vec3(1.0, 0.72, 0.4);
+            }
+          } else {
+            // upper windows: frame, glass gradient, mullion, blinds, sill shadow
+            float inFrame = step(0.19, f.x) * step(f.x, 0.81) * step(0.26, f.y) * step(f.y, 0.88);
+            float inWin = step(0.24, f.x) * step(f.x, 0.76) * step(0.31, f.y) * step(f.y, 0.83);
+            float mull = inWin * max(step(abs(f.x - 0.5), 0.022), step(abs(f.y - 0.57), 0.03));
+            vec3 glass = mix(glassDay, vec3(0.62, 0.58, 0.5), step(0.68, h2) * step(0.58, f.y)); // blinds
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.8, 0.74), inFrame * (1.0 - inWin) * gFade);
+            diffuseColor.rgb = mix(diffuseColor.rgb, glass, inWin * mix(0.4, 1.0, gFade));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.32, 0.36), mull * gFade);
+            float sill = step(0.2, f.x) * step(f.x, 0.8) * step(0.2, f.y) * step(f.y, 0.26);
+            diffuseColor.rgb *= 1.0 - sill * 0.28 * gFade;
+            gWin = inWin;
+            gLit = step(h, 0.38) * (0.45 + 0.55 * fract(h * 7.31));
+            gWinCol = mix(vec3(1.0, 0.55, 0.2), vec3(1.0, 0.8, 0.45), fract(h * 3.7));
+            if (h > 0.97) gWinCol = vec3(0.62, 0.84, 1.0);
+          }
         }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += gWinCol * (gWin * gLit * uNight * 1.05 * mix(0.3, 1.0, gFade));`);
@@ -670,9 +845,17 @@ function addTree(x, z, s = 1) {
   if (inInteriorFootprint(x, z, 1.2)) return; // 室內不長樹
   trunks.push({ x, y: 1.1 * s, z, sx: 0.36 * s, sy: 2.2 * s, sz: 0.36 * s, c: 0x4a3220 });
   const pink = rand() < 0.1, autumn = !pink && rand() < 0.1;
-  foliage.push({ x, y: rr(3.2, 4.2) * s, z, ry: rand() * 3,
-    sx: rr(1.7, 2.5) * s, sy: rr(2.2, 3.2) * s, sz: rr(1.7, 2.5) * s,
-    c: pink ? 0xf2a8c4 : autumn ? 0xe08a3a : pick(TREE_COLORS) });
+  const tc = pink ? 0xf2a8c4 : autumn ? 0xe08a3a : pick(TREE_COLORS);
+  const ty = rr(3.2, 4.2) * s;
+  foliage.push({ x, y: ty, z, ry: rand() * 3,
+    sx: rr(1.7, 2.5) * s, sy: rr(2.2, 3.2) * s, sz: rr(1.7, 2.5) * s, c: tc });
+  // canopy breakup: two offset blobs (hash offsets, layout RNG untouched)
+  const th = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453, tf = th - Math.floor(th);
+  const tc2 = new THREE.Color(tc).offsetHSL(0.01, 0, 0.05).getHex();
+  foliage.push({ x: x + (tf - 0.5) * 2.2 * s, y: ty + 0.9 * s, z: z + (0.5 - tf) * 1.8 * s,
+    ry: tf * 3, sx: 1.25 * s, sy: 1.5 * s, sz: 1.25 * s, c: tc2 });
+  foliage.push({ x: x + (0.5 - tf) * 2.0 * s, y: ty - 0.55 * s, z: z + (tf - 0.5) * 2.1 * s,
+    ry: tf * 5, sx: 1.05 * s, sy: 1.25 * s, sz: 1.05 * s, c: tc });
 }
 function addStall(x, z, ry, awningColor) {
   if (inInteriorFootprint(x, z, 1.2)) return; // 攤位不進室內
@@ -769,6 +952,83 @@ for (let k = 0; k <= N; k += 8) for (let s = -HALF + 27; s < HALF - 10; s += 36)
 }
 
 const buildingMesh = instanced(BOX, buildingMat, buildings, { shadow: true, receive: true });
+/* ===== façade grammar (2026-12-27 去盒子化): massing -> bays -> modules.
+   Deterministic per-building hash RNG (never touches city layout rand).
+   Detail tiers by distance to spawn: hero <125 full modules, mid <235
+   sign/awning/parapet/AC only. Compiled by material slot: 2 draws total.
+   Relief depth 0.5-0.9 >> shadow texel+bias, so balconies cast real shadows. */
+const facadeSolid = [], facadeGlow = [];
+{
+  const SIGN_COLS = [0xff3b30, 0xff9500, 0xffd60a, 0x30d158, 0x64d2ff, 0xff6482, 0xbf5af2];
+  const AWN_COLS = [0xc93a2e, 0x1f9a8a, 0xe8a13a, 0x3a6ad8, 0xe8e0c8, 0xb84a6e];
+  const frand = (seed) => { let t = seed | 0; return () => { t = t + 0x6D2B79F5 | 0;
+    let x = Math.imul(t ^ t >>> 15, 1 | t); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x;
+    return ((x ^ x >>> 14) >>> 0) / 4294967296; }; };
+  buildings.forEach((b, bi) => {
+    const distSpawn = Math.hypot(b.x, b.z - 30);
+    if (distSpawn > 185 || b.sy < 4.5) return;
+    const hero = distSpawn < 98;
+    const R = frand(0x9e3779b9 ^ Math.imul(bi + 1, 2654435761));
+    const base = new THREE.Color(b.c);
+    const trim = base.clone().offsetHSL(0, -0.05, 0.16).getHex();
+    const dark = base.clone().offsetHSL(0, 0, -0.18).getHex();
+    // faces turned toward spawn/main streets get the modules (visible ownership)
+    const faces = [];
+    faces.push({ axis: 'z', sign: b.z > 30 ? -1 : 1 });
+    if (hero) faces.push({ axis: 'x', sign: b.x > 0 ? -1 : 1 });
+    const floors = Math.min(Math.floor(b.sy / 2.5), hero ? 6 : 3);
+    for (const fc of faces) {
+      const fw = fc.axis === 'z' ? b.sx : b.sz;      // face width
+      const fd = fc.axis === 'z' ? b.sz : b.sx;      // building depth behind face
+      const put = (arr, along, y, out, wAlong, h, depth, c, tilt = 0) => {
+        const off = fd / 2 + out;
+        const it = fc.axis === 'z'
+          ? { x: b.x + along, y, z: b.z + fc.sign * off, sx: wAlong, sy: h, sz: depth, c, rx: fc.sign * tilt }
+          : { x: b.x + fc.sign * off, y, z: b.z + along, sx: depth, sy: h, sz: wAlong, c, rz: -fc.sign * tilt };
+        arr.push(it);
+      };
+      // storefront: awning + pillars + vertical neon sign (Taiwan street wall)
+      if (R() < 0.85) put(facadeSolid, 0, 3.02, 0.62, fw * 0.92, 0.13, 1.55,
+        AWN_COLS[Math.floor(R() * AWN_COLS.length)], 0.32);
+      for (const e of [-1, 1]) put(facadeSolid, e * (fw / 2 - 0.22), 1.62, 0.1, 0.42, 3.25, 0.42, trim);
+      if (R() < 0.72) put(facadeGlow, (R() < 0.5 ? -1 : 1) * (fw / 2 - 0.55), 5.1, 0.62,
+        0.2, 2.9, 1.05, SIGN_COLS[Math.floor(R() * SIGN_COLS.length)]);
+      // upper floors: balcony slab+rail, AC unit with dark fan face
+      for (let fl = 1; fl < floors; fl++) {
+        const fy = fl * 2.5 + 0.35;
+        if (hero && R() < 0.58) {
+          const bw = fw * (0.55 + R() * 0.3), bo = (R() - 0.5) * fw * 0.25;
+          put(facadeSolid, bo, fy, 0.48, bw, 0.17, 0.98, trim);                    // slab
+          put(facadeSolid, bo, fy + 0.48, 0.93, bw, 0.8, 0.08, dark);              // rail
+          put(facadeSolid, bo, fy + 0.9, 0.93, bw, 0.09, 0.14, trim);              // rail cap
+          if (R() < 0.4) put(facadeSolid, bo + (R() - 0.5) * bw * 0.6, fy + 0.42, 0.45,
+            0.55, 0.65, 0.55, AWN_COLS[Math.floor(R() * AWN_COLS.length)]);       // balcony clutter/plant pot
+        }
+        if (R() < (hero ? 0.55 : 0.35)) {
+          const ao = (R() < 0.5 ? -1 : 1) * fw * 0.3;
+          put(facadeSolid, ao, fy + 0.62, 0.3, 0.98, 0.78, 0.58, 0xc9ccd2);        // AC box
+          put(facadeSolid, ao, fy + 0.62, 0.6, 0.8, 0.6, 0.04, 0x3a3f4a);          // fan face
+        }
+      }
+      put(facadeSolid, 0, b.sy - 0.05, 0.14, fw + 0.35, 0.45, 0.34, trim);         // cornice band
+    }
+    // parapet rim (4 sides) + rooftop penthouse on hero towers: silhouette break
+    if (hero) { const py = b.sy + 0.42;
+      facadeSolid.push({ x: b.x, y: py, z: b.z + b.sz / 2, sx: b.sx + 0.3, sy: 0.55, sz: 0.3, c: trim });
+      facadeSolid.push({ x: b.x, y: py, z: b.z - b.sz / 2, sx: b.sx + 0.3, sy: 0.55, sz: 0.3, c: trim });
+      facadeSolid.push({ x: b.x + b.sx / 2, y: py, z: b.z, sx: 0.3, sy: 0.55, sz: b.sz + 0.3, c: trim });
+      facadeSolid.push({ x: b.x - b.sx / 2, y: py, z: b.z, sx: 0.3, sy: 0.55, sz: b.sz + 0.3, c: trim }); }
+    if (hero && b.sy > 13 && R() < 0.55)
+      facadeSolid.push({ x: b.x + (R() - 0.5) * b.sx * 0.3, y: b.sy + 1.35, z: b.z + (R() - 0.5) * b.sz * 0.3,
+        sx: b.sx * 0.52, sy: 2.4, sz: b.sz * 0.52, c: dark });
+    if (hero && R() < 0.3) // side annex: compound footprint, not one extruded box
+      facadeSolid.push({ x: b.x + (R() < 0.5 ? -1 : 1) * (b.sx / 2 + 0.85), y: b.sy * 0.21,
+        z: b.z + (R() - 0.5) * b.sz * 0.4, sx: 1.7, sy: b.sy * 0.42, sz: b.sz * 0.62, c: dark });
+  });
+}
+chunkedInstanced(BOX, std(0xffffff, 0.85), facadeSolid, { shadow: true, receive: true });
+const facadeGlowMat = new THREE.MeshBasicMaterial({ toneMapped: false });
+chunkedInstanced(BOX, facadeGlowMat, facadeGlow);
 const roofMesh = instanced(new THREE.ConeGeometry(1, 1, 4), std(0xffffff, 0.95), roofs, { shadow: true });
 instanced(BOX, std(0xffffff, 0.9), roofProps);
 instanced(new THREE.CylinderGeometry(0.55, 0.55, 1, 10), std(0xffffff, 0.7, 0.35), waterTowers);
@@ -964,7 +1224,7 @@ const lanternMesh2 = instanced(new THREE.SphereGeometry(1, 6, 5),
 const trunkMesh2 = instanced(new THREE.CylinderGeometry(0.5, 0.65, 1, 6), std(0xffffff, 0.95), trunks);
 const foliageMesh2 = instanced(new THREE.IcosahedronGeometry(1, 0),
   new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }),
-  foliage);
+  foliage, { shadow: true });
 instanced(BOX, std(0xffffff, 0.9), counters);
 instanced(BOX, std(0xffffff, 0.85), awnings);
 instanced(BOX, new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide }), clothes);
@@ -1086,11 +1346,14 @@ function applyDayNight(hour) {
   const t = clamp((hour - a[0]) / Math.max(b[0] - a[0], 0.001), 0, 1);
   scene.background.copy(_c1.set(a[1])).lerp(_c2.set(b[1]), t);
   scene.fog.color.copy(_c1.set(a[2])).lerp(_c2.set(b[2]), t);
+  skyUniforms.uHorizon.value.copy(scene.fog.color);
+  skyUniforms.uTop.value.copy(scene.background).lerp(_c2.set(0x1c3a72), 0.45);
+  skyUniforms.uNight.value = lerp(a[6], b[6], t);
   // pavement is warm grey by day (fog-blue ground made the spawn alley a black
   // trench at 08:00 while citizens/cat floated bright on top of it)
   groundMat.color.copy(scene.fog.color).multiplyScalar(0.82)
     .lerp(_c2.set(0x6e6252), (1 - lerp(a[6], b[6], t)) * 0.55);
-  hemi.intensity = lerp(a[3], b[3], t);
+  hemi.intensity = lerp(a[3], b[3], t) * 0.62; // calibrated fill, not a second sun
   hemi.color.copy(_c1.set(0x8fb4ff)).lerp(_c2.set(0x46589e), lerp(a[6], b[6], t));
   sun.intensity = lerp(a[4], b[4], t);
   sun.color.copy(_c1.set(a[5])).lerp(_c2.set(b[5]), t);
@@ -1104,6 +1367,7 @@ function applyDayNight(hour) {
   const moonPos = new THREE.Vector3(-380, 520, -420);
   const lightPos = nightF > 0.62 ? moonPos : sunPos;
   sun.userData.dir = lightPos.clone().normalize();
+  skyUniforms.uSunDir.value.copy(sunPos).normalize(); skyUniforms.uSunCol.value.copy(sun.color);
   sunDisc.position.copy(sunPos).multiplyScalar(1.55);
   sunDisc.material.opacity = clamp(Math.sin(ang) * 3 + 0.25, 0, 1);
   sunDisc.lookAt(camera.position);
@@ -1114,6 +1378,7 @@ function applyDayNight(hour) {
   const glow = 0.32 + nightF * 1.35;
   lampGlobeMesh.material.color.setRGB(glow, glow * 0.84, glow * 0.52);
   lanternMesh2.material.color.setScalar(0.42 + nightF * 1.15);
+  facadeGlowMat.color.setScalar(0.55 + nightF * 1.25); // neon signs wake at night
   for (const m of propsState.glowMats) m.color.setScalar(0.45 + nightF * 1.1); // sculta 道具燈光跟晝夜
   waterMat.emissiveIntensity = 0.12 + nightF * 0.5;
   for (const l of warmLights) l.intensity = l.userData.base * (0.12 + nightF);
@@ -1352,11 +1617,30 @@ function updateAgents(dt, t) {
       dummy.scale.setScalar(1); dummy.updateMatrix();
       truckLamp.setMatrixAt(i * 2 + (s + 1) / 2, dummy.matrix);
     }
+    if (carFleet.vanParts) { // Blender van body + rotating wheels follow the agent
+      const { parts, meshes } = carFleet.vanParts;
+      a.wheelRot = (a.wheelRot || 0) + (a.curSpeed ?? a.speed) * dt / 0.42;
+      dummy.rotation.set(0, ry, a.tilt || 0); dummy.scale.setScalar(1);
+      dummy.position.set(p.x, 0, p.z); dummy.updateMatrix();
+      for (const key of ['paint', 'solid', 'glow'])
+        if (meshes[key]) meshes[key].setMatrixAt(i, dummy.matrix);
+      if (meshes.wheels) parts.wheels.forEach((w, wi) => {
+        const c = Math.cos(ry), sn = Math.sin(ry);
+        dummy.position.set(p.x + w.off.x * c + w.off.z * sn, w.off.y,
+                           p.z - w.off.x * sn + w.off.z * c);
+        dummy.rotation.order = 'YXZ'; dummy.rotation.set(a.wheelRot, ry, 0);
+        dummy.updateMatrix();
+        meshes.wheels.setMatrixAt(i * parts.wheels.length + wi, dummy.matrix);
+        dummy.rotation.order = 'XYZ';
+      });
+    }
     a.x = p.x; a.z = p.z;
   });
   truckBox.instanceMatrix.needsUpdate = true;
   truckCab.instanceMatrix.needsUpdate = true;
   truckLamp.instanceMatrix.needsUpdate = true;
+  if (carFleet.vanParts) for (const m of Object.values(carFleet.vanParts.meshes))
+    m.instanceMatrix.needsUpdate = true;
   const tl = 0.25 + nightF * 1.7;
   truckLamp.material.color.setRGB(tl, tl * 0.88, tl * 0.55);
 
@@ -4361,13 +4645,170 @@ function makeCar(c) {
   }
   const heading = c.ry;
   g.position.set(c.x, 0, c.z); g.rotation.y = heading; scene.add(g);
-  const v = { kind: 'car', x: c.x, z: c.z, heading, speed: 0, group: g, label: '🚗 汽車', damage: 0 };
+  const v = { kind: 'car', x: c.x, z: c.z, heading, speed: 0, group: g, label: '🚗 汽車', damage: 0, paintColor: c.c };
   vehicleCollider(v, Math.abs(Math.sin(heading)) > 0.7 ? 2.3 : 0.95,
     Math.abs(Math.sin(heading)) > 0.7 ? 0.95 : 2.3);
   cars.push(v); return v;
 }
 for (const c of parkedCars) if (c.drivable) makeCar(c);
 const rideables = [...bikes, ...scooters, ...cars];
+/* ===== Blender cars (2026-12-27 去盒子化): sedan/taxi/van GLB replace
+   parked box cars, traffic box trucks, drivable box cars. Material-slot
+   instancing: paint (instance colour) / solid (vertex colour) / glow /
+   wheels (separate, traffic wheels rotate). Box fallbacks stay visible
+   until each GLB actually loads; load failure = old boxes, city plays. */
+const carFleet = { loaded: 0, failed: 0, vanParts: null };
+{
+  const bakeGeo = (mesh, world) => {
+    const src = mesh.geometry, geo = new THREE.BufferGeometry();
+    const pos = src.getAttribute('position'), nor = src.getAttribute('normal');
+    const positions = new Float32Array(pos.count * 3), normals = new Float32Array(pos.count * 3);
+    const colors = new Float32Array(pos.count * 3);
+    const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    const base = mat && mat.color ? mat.color : new THREE.Color(0xffffff);
+    const tint = mat && mat.emissive && (mat.emissive.r + mat.emissive.g + mat.emissive.b > 0.02)
+      ? mat.emissive.clone().lerp(base, 0.3) : base;
+    const v = new THREE.Vector3(), n = new THREE.Vector3();
+    const nm = new THREE.Matrix3().getNormalMatrix(world);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(world);
+      positions.set([v.x, v.y, v.z], i * 3);
+      if (nor) { n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
+        normals.set([n.x, n.y, n.z], i * 3); }
+      colors.set([tint.r, tint.g, tint.b], i * 3);
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    if (src.getIndex()) geo.setIndex(src.getIndex().clone());
+    return geo;
+  };
+  const extractCar = (gltf) => {
+    const buckets = { paint: [], solid: [], glow: [] }, wheels = [];
+    gltf.scene.updateMatrixWorld(true);
+    const wheelMeshes = new Set();
+    gltf.scene.traverse(o => { // wheel root nodes own submeshes (tire/trim/hub)
+      if (!/^wheel(FL|FR|RL|RR)$/.test(o.name || '')) return;
+      const wp = new THREE.Vector3(); o.getWorldPosition(wp);
+      const rel = new THREE.Matrix4().makeTranslation(-wp.x, -wp.y, -wp.z);
+      const parts = [];
+      o.traverse(m => { if (m.isMesh) { wheelMeshes.add(m);
+        parts.push(bakeGeo(m, rel.clone().multiply(m.matrixWorld))); } });
+      if (parts.length) wheels.push({ geo: mergeGeometries(parts), off: wp });
+    });
+    gltf.scene.traverse(o => {
+      if (!o.isMesh || wheelMeshes.has(o)) return;
+      const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+      const mname = (mat && mat.name) || '';
+      const emissive = mat && mat.emissive &&
+        (mat.emissive.r + mat.emissive.g + mat.emissive.b > 0.02);
+      const bucket = /paint/i.test(mname) ? 'paint' : emissive ? 'glow' : 'solid';
+      buckets[bucket].push(bakeGeo(o, o.matrixWorld));
+    });
+    const merge = arr => arr.length ? mergeGeometries(arr) : null;
+    return { paint: merge(buckets.paint), solid: merge(buckets.solid),
+             glow: merge(buckets.glow), wheels };
+  };
+  const paintMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.25 });
+  const solidMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.1 });
+  const glowMatCar = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  propsState.glowMats.push(glowMatCar);
+  const addParts = (parts, placements, dynamic = false) => {
+    if (!dynamic && placements.length > 24) { // spatial chunks for frustum culling
+      const chunks = new Map();
+      for (const pl of placements) {
+        const key = Math.floor(pl.x / 110) + ',' + Math.floor(pl.z / 110);
+        if (!chunks.has(key)) chunks.set(key, []);
+        chunks.get(key).push(pl);
+      }
+      const all = {};
+      for (const list of chunks.values()) {
+        const m = addParts(parts, list, false);
+        for (const [k, mesh] of Object.entries(m)) {
+          let cx = 0, cz = 0;
+          for (const pl of list) { cx += pl.x; cz += pl.z; }
+          cx /= list.length; cz /= list.length;
+          mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 2, cz), 86);
+          mesh.frustumCulled = true;
+          (all[k] = all[k] || []).push(mesh);
+        }
+      }
+      return all;
+    }
+    const meshes = {};
+    for (const [key, mat] of [['paint', paintMat], ['solid', solidMat], ['glow', glowMatCar]]) {
+      if (!parts[key]) continue;
+      const m = new THREE.InstancedMesh(parts[key], mat, Math.max(placements.length, 1));
+      m.count = placements.length; m.frustumCulled = false;
+      m.castShadow = key !== 'glow'; m.receiveShadow = true;
+      if (dynamic) m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      placements.forEach((pl, i) => {
+        dummy.position.set(pl.x, pl.y || 0, pl.z); dummy.rotation.set(0, pl.ry, 0);
+        dummy.scale.setScalar(1); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix);
+        if (key === 'paint') m.setColorAt(i, tmpColor.set(pl.c ?? 0xffffff));
+      });
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      scene.add(m); meshes[key] = m;
+    }
+    // wheels: one instanced mesh, offsets rotated by placement heading
+    if (parts.wheels.length) {
+      const wheelGeo = parts.wheels[0].geo;
+      const wm = new THREE.InstancedMesh(wheelGeo, solidMat,
+        Math.max(placements.length * parts.wheels.length, 1));
+      wm.count = placements.length * parts.wheels.length; wm.frustumCulled = false;
+      wm.castShadow = false; // body shadow grounds the car; wheel shadow pass not worth it
+      if (dynamic) wm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      placements.forEach((pl, i) => parts.wheels.forEach((w, wi) => {
+        const c = Math.cos(pl.ry), sn = Math.sin(pl.ry);
+        dummy.position.set(pl.x + w.off.x * c + w.off.z * sn, (pl.y || 0) + w.off.y,
+                           pl.z - w.off.x * sn + w.off.z * c);
+        dummy.rotation.set(0, pl.ry, 0); dummy.scale.setScalar(1);
+        dummy.updateMatrix(); wm.setMatrixAt(i * parts.wheels.length + wi, dummy.matrix);
+      }));
+      wm.instanceMatrix.needsUpdate = true; scene.add(wm); meshes.wheels = wm;
+    }
+    return meshes;
+  };
+  const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+  const parked = parkedCars.filter(c => !c.drivable);
+  const assign = parked.map((c, i) => {
+    const h = Math.sin(i * 127.1) * 43758.5453, f = h - Math.floor(h);
+    return f < 0.58 ? 'car-sedan' : f < 0.74 ? 'car-taxi' : 'car-van';
+  });
+  for (const model of ['car-sedan', 'car-taxi', 'car-van']) {
+    loader.load(`./props/${model}.glb`, gltf => {
+      const parts = extractCar(gltf);
+      const near = c => Math.hypot(c.x, c.z - 30) < 205;
+      const mine = parked.filter((c, i) => assign[i] === model && near(c))
+        .map(c => ({ x: c.x, z: c.z, ry: c.ry, c: model === 'car-taxi' ? 0xffffff : c.c }));
+      addParts(parts, mine);
+      // hide box fallback only where the GLB car now stands (far fleet stays boxes)
+      parked.forEach((c, i) => { if (assign[i] !== model || !near(c)) return;
+        dummy.position.set(c.x, -50, c.z); dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(0.001); dummy.updateMatrix();
+        parkedBoxBody.setMatrixAt(i, dummy.matrix); parkedBoxTop.setMatrixAt(i, dummy.matrix); });
+      parkedBoxBody.instanceMatrix.needsUpdate = true;
+      parkedBoxTop.instanceMatrix.needsUpdate = true;
+      if (model === 'car-van') { // traffic trucks become vans, wheels rotate
+        carFleet.vanParts = { parts, meshes: addParts(parts,
+          trucks.map(a => ({ x: a.x || 0, z: a.z || 0, ry: 0, c: a.color })), true) };
+        truckBox.visible = false; truckCab.visible = false; truckLamp.visible = false;
+      }
+      if (model === 'car-sedan') { // drivable cars swap box group for the real car
+        for (const v of cars) {
+          const clone = gltf.scene.clone(true);
+          clone.traverse(o => { if (o.isMesh) { o.castShadow = true;
+            const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+            if (mat && /paint/i.test(mat.name || '')) {
+              o.material = mat.clone(); o.material.color.set(v.paintColor ?? 0xffffff); } } });
+          v.group.clear(); v.group.add(clone);
+        }
+      }
+      carFleet.loaded++;
+    }, undefined, () => { carFleet.failed++; });
+  }
+}
 
 /* 可推模型 (2026-12-24「跳不到場景上/其他模型互動」):
    箱子推著走/推倒/站上去,三角錐撞翻滾走。不是裝飾,是物理物件。 */
@@ -6599,7 +7040,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
   get trafficTime() { return trafTime; },
   evo, advanceGeneration, recordBehavior,
   stats: () => ({ buildings: buildings.length, blocks: N * N, districts: 8,
-    trees: foliage.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
+    trees: foliage.length, facadeParts: facadeSolid.length + facadeGlow.length, lanterns: lanterns.length, citizens: CIT_N, trucks: TRUCK_N,
     stalls: counters.length, containers: containers.length, clothes: clothes.length,
     drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
     fps: fpsNow, hour: curHour, night: nightF, score: game.score,
@@ -6616,7 +7057,7 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
     dashActive: dash.active, dashImpacts: dash.impacts, chargePower: charge.power,
     propsLoaded: propsState.loaded, propsFailed: propsState.failed,
     propsInstances: propsState.instances, parkedCars: parkedCars.length,
-    rideables: rideables.length, scooters: scooters.length, drivableCars: cars.length, bikes: bikes.length,
+    carFleet: { loaded: carFleet.loaded, failed: carFleet.failed }, rideables: rideables.length, scooters: scooters.length, drivableCars: cars.length, bikes: bikes.length,
     roadWidths: { avenue: ROAD.avenue.corridor, secondary: ROAD.secondary.corridor,
       alley: ROAD.alley.corridor } }) };
 </script>

@@ -459,3 +459,167 @@ void test('shop: 1-star greet keeps relation line, price label shows actual', ()
   assert.equal(spotLabelWithPrice('🥫 買罐頭（2罐蓋）', 1), '🥫 買罐頭（1罐蓋）');
   assert.equal(spotLabelWithPrice('🍙 吃三角飯糰（4罐蓋）', 5), '🍙 吃三角飯糰（5罐蓋）');
 });
+
+/* ---- 2026-12-28 顧客是人：身份/互動/後果/庫存 ---- */
+import {
+  bookEntry,
+  consumeStock,
+  interactCustomer,
+  isRegularCustomer,
+  restoreShopBook,
+  serializeShopBook,
+  type CustomerIdentity,
+} from '../src/systems/shop.js';
+
+const AZHEN: CustomerIdentity = {
+  key: '阿珍',
+  name: '阿珍',
+  persona: 'foodie',
+  grudge: 0,
+  grateful: 0,
+};
+
+function enterShop(state: ShopState, identity: CustomerIdentity | null, rng: () => number) {
+  const c = spawnCustomer(state, { x: -3.4, z: 16 }, rng, identity);
+  assert.ok(c);
+  // 走完進店路徑（身體模擬同契約）
+  for (let i = 0; i < 8 && c.path.length > 0; i++) arriveCustomer(state, c.id, rng);
+  return c;
+}
+
+void test('shop people: identity persona shapes patience/spend, no duplicate citizen', () => {
+  const rng = rng32(7);
+  const state = createShopState();
+  const foodie = spawnCustomer(state, { x: 0, z: 16 }, rng, AZHEN);
+  assert.ok(foodie);
+  assert.equal(foodie.identity?.name, '阿珍');
+  assert.ok(foodie.spend >= 6, 'foodie spends more');
+  assert.equal(
+    spawnCustomer(state, { x: 0, z: 16 }, rng, AZHEN),
+    null,
+    'same citizen cannot be two customers',
+  );
+  const grumpy = spawnCustomer(state, { x: 0, z: 16 }, rng, {
+    key: '老王',
+    name: '老王',
+    persona: 'grumpy',
+    grudge: 5,
+    grateful: 0,
+  });
+  assert.ok(grumpy);
+  assert.equal(grumpy.mood, -1, 'hostile citizen enters wary');
+  assert.ok(grumpy.patienceT < SHOP.patienceMax * 0.6, 'grumpy+hostile patience cut');
+});
+
+void test('shop people: regular customer greeted by name, book persists', () => {
+  const rng = rng32(11);
+  const state = createShopState();
+  bookEntry(state, '阿珍').visits = SHOP.regularCustomerVisits;
+  const c = spawnCustomer(state, { x: 0, z: 16 }, rng, AZHEN);
+  assert.ok(c);
+  assert.ok(isRegularCustomer(state, c));
+  let greet = '';
+  for (let i = 0; i < 8 && c.path.length > 0; i++)
+    for (const ev of arriveCustomer(state, c.id, rng))
+      if (ev.type === 'clerk-greet-customer') greet = ev.line ?? '';
+  assert.ok(greet.includes('阿珍'), 'clerk greets regular by name');
+  assert.equal(bookEntry(state, '阿珍').visits, SHOP.regularCustomerVisits + 1);
+  const restored = createShopState();
+  assert.equal(
+    restoreShopBook(restored, JSON.parse(JSON.stringify(serializeShopBook(state))) as unknown),
+    true,
+  );
+  assert.equal(bookEntry(restored, '阿珍').visits, SHOP.regularCustomerVisits + 1);
+  assert.equal(restoreShopBook(createShopState(), 'junk'), false);
+});
+
+void test('shop people: give-can/help once per visit, rub gives no gratitude farm', () => {
+  const rng = rng32(13);
+  const state = createShopState();
+  const c = enterShop(state, AZHEN, rng);
+  assert.equal(c.phase, 'browse');
+  const p0 = c.patienceT;
+  const give = interactCustomer(state, c.id, 'give-can');
+  assert.equal(give.ok, true);
+  assert.equal(give.gratefulDelta, 1);
+  assert.ok(give.line.includes('阿珍'));
+  assert.ok(c.patienceT > p0);
+  assert.equal(interactCustomer(state, c.id, 'give-can').ok, false, 'no gift farming');
+  assert.equal(interactCustomer(state, c.id, 'help-checkout').ok, false, 'not queueing yet');
+  const rub = interactCustomer(state, c.id, 'rub');
+  assert.equal(rub.ok, true);
+  assert.equal(rub.gratefulDelta, 0, 'rub is not gratitude currency');
+  assert.equal(interactCustomer(state, c.id, 'rub').ok, false, 'rub cooldown');
+  assert.equal(bookEntry(state, '阿珍').grateful, 1);
+});
+
+void test('shop people: repeated bumps make customer leave angry with grudge writeback', () => {
+  const rng = rng32(17);
+  const state = createShopState();
+  const c = enterShop(
+    state,
+    { key: '小玉', name: '小玉', persona: 'timid', grudge: 0, grateful: 0 },
+    rng,
+  );
+  const first = interactCustomer(state, c.id, 'bump');
+  assert.equal(first.ok, true);
+  assert.equal(first.grudgeDelta, 1);
+  assert.equal(interactCustomer(state, c.id, 'bump').ok, false, 'bump cooldown anti-spam');
+  c.bumpCdT = 0;
+  const second = interactCustomer(state, c.id, 'bump');
+  assert.equal(second.left, true, 'mood bottoms out -> leaves');
+  assert.equal(c.phase, 'leave');
+  assert.equal(bookEntry(state, '小玉').grudge, 2);
+  assert.equal(bookEntry(state, '小玉').angryLeaves, 1);
+});
+
+void test('shop people: stock is real - checkout depletes, empty shelf sends browsers home, parcel restocks', () => {
+  const rng = rng32(19);
+  const state = createShopState();
+  state.stock = 2;
+  const c = enterShop(state, AZHEN, rng);
+  c.items = 3;
+  c.spend = 9;
+  // 逛完 -> 排隊 -> 結帳（貨不夠少買）
+  c.timerT = 0.01;
+  tickShop(state, 0.1, { playerNear: false, stars: 0, now: 10 }, rng);
+  for (let i = 0; i < 8 && c.path.length > 0; i++) arriveCustomer(state, c.id, rng);
+  tickShop(state, 0.1, { playerNear: false, stars: 0, now: 11 }, rng);
+  assert.equal(c.phase, 'checkout');
+  const evs = tickShop(
+    state,
+    SHOP.checkoutSec + 0.1,
+    { playerNear: false, stars: 0, now: 20 },
+    rng,
+  );
+  const co = evs.find((ev) => ev.type === 'checkout');
+  assert.ok(co);
+  assert.equal(co.spend, 6, 'only 2 of 3 items in stock -> pays 6 not 9');
+  assert.equal(state.stock, 0);
+  assert.ok(evs.some((ev) => ev.type === 'stock-low'));
+  // 空貨架：新客人逛完空手走
+  const c2 = enterShop(state, null, rng);
+  c2.timerT = 0.01;
+  const evs2 = tickShop(state, 0.1, { playerNear: false, stars: 0, now: 30 }, rng);
+  assert.ok(evs2.some((ev) => ev.type === 'stock-out'));
+  assert.equal(c2.phase, 'leave');
+  // 玩家買罐頭扣庫存、包裹訂單補貨
+  state.stock = 5;
+  assert.equal(consumeStock(state, 2), 2);
+  assert.equal(state.stock, 3);
+  state.order = { kind: 'door', customerId: null, reward: 7, state: 'carrying', expiresAt: 999 };
+  assert.equal(completeOrder(state, 40, rng, 'parcel'), 7);
+  assert.equal(state.stock, 3 + SHOP.parcelRestock);
+});
+
+void test('shop people: scared named customer writes grudge delta for citizen memory', () => {
+  const rng = rng32(23);
+  const state = createShopState();
+  enterShop(state, AZHEN, rng);
+  const evs = scareCustomers(state, rng);
+  const scared = evs.find((ev) => ev.type === 'scared');
+  assert.ok(scared);
+  assert.equal(scared.citizenKey, '阿珍');
+  assert.equal(scared.grudgeDelta, 1);
+  assert.equal(bookEntry(state, '阿珍').scaredLeaves, 1);
+});

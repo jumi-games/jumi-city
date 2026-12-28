@@ -339,7 +339,8 @@ import { SHOP, createShopState, tickShop, spawnCustomer, deferSpawn, arriveCusto
   scareCustomers, customersInside, customerById, clerkRelation, clerkGreetLine,
   priceFor, notePlayerVisit, notePlayerSpend, noteWantedWitness,
   acceptOrder, completeOrder, orderTarget, orderCarryKind, claimRegularGift,
-  serializeClerkMemory, restoreClerkMemory, pickCounterInteract, spotLabelWithPrice }
+  serializeClerkMemory, restoreClerkMemory, pickCounterInteract, spotLabelWithPrice,
+  interactCustomer, consumeStock, serializeShopBook, restoreShopBook }
   from './shop.js'; // 超商活人循環規則唯一實作在 app/src/systems/shop.ts
 import { mulberry32, randomGenome, nextGeneration, meanGenome, evolveShops,
   shopDemand, jumiMutationFor, ecologyStep, generationLine, SHOP_KINDS,
@@ -3905,6 +3906,13 @@ function updateNamed(dt, t) {
         n.fleeX /= fl; n.fleeZ /= fl; }
       continue;
     }
+    if (n.shopId) { // 在超商當顧客：身體由 shop 迴圈驅動，作息暫停不瞬移
+      n.bubble.update(dt);
+      const pdS = Math.hypot(player.x - n.x, player.z - n.z);
+      n.nameSp.material.opacity = clamp((26 - pdS) / 12, 0, 1) * 0.92;
+      n.nameSp.visible = n.nameSp.material.opacity > 0.02 && !n.bubble.talking;
+      continue;
+    }
     const cyc = (namedClock + n.phase) % 84; // 去上班24 工作24 回家24 在家12
     let p, moving = true;
     // 警察市民建國:通緝2星以上追焗米,抓到罰罐蓋清通緝(GTA式後果)
@@ -3933,6 +3941,18 @@ function updateNamed(dt, t) {
     else if (cyc < 48) { p = n.jobPos; moving = false; }
     else if (cyc < 72) p = pathPoint(n.jobPos, n.homePos, (cyc - 48) / 24);
     else { p = n.homePos; moving = false; }
+    if (n.shopReturn) { // 逛完超商走回作息位置，不瞬移回崗位
+      const rd = Math.hypot(p.x - n.x, p.z - n.z);
+      if (rd < 2.5) n.shopReturn = false;
+      else { const rsp = Math.min(rd, 13 * dt);
+        const rx = n.x + (p.x - n.x) / rd * rsp, rz = n.z + (p.z - n.z) / rd * rsp;
+        // 回作息不穿牆：軸向滑動，兩軸都擋就原地等（作息點會移動）
+        if (!hitsSolid(rx, rz, 0.4, 0)) p = { x: rx, z: rz };
+        else if (!hitsSolid(rx, n.z, 0.4, 0)) p = { x: rx, z: n.z };
+        else if (!hitsSolid(n.x, rz, 0.4, 0)) p = { x: n.x, z: rz };
+        else p = { x: n.x, z: n.z };
+        moving = true; }
+    }
     if (n.fleeT > 0) { n.fleeT -= dt;
       p = { x: p.x + n.fleeX * n.fleeT * 6, z: p.z + n.fleeZ * n.fleeT * 6 }; moving = true; }
     if (n.rubCd > 0) n.rubCd -= dt;
@@ -6254,6 +6274,10 @@ function doInteriorSpot(site, spot) {
   const relation = site.def.kind === 'store'
     ? clerkRelation(shopState.memory, game.elapsed, stars) : null;
   const costOverride = relation && spot.cost > 0 ? priceFor(spot.cost, relation) : undefined;
+  if (site.def.kind === 'store' && spot.cost > 0 && shopState.stock <= 0) {
+    site.clerk.bubble.say('貨架空啦市長！等阿珠補貨，或幫忙叼包裹回來', 3.2);
+    return { ok: false };
+  }
   const r = decideActivity(site.def, spot, interiorState, game.elapsed,
     economy.caps, player.carrying, rand(), stars, costOverride);
   if (!r.ok) {
@@ -6269,6 +6293,7 @@ function doInteriorSpot(site, spot) {
   let line = r.line;
   if (relation && spot.cost > 0) {
     notePlayerSpend(shopState, costOverride);
+    consumeStock(shopState, 1); saveShopBook(); // 買走一罐，貨架少一罐
     if (costOverride < spot.cost) line += '（常客價）';
     else if (costOverride > spot.cost) line += '（阿珠還在生氣，加價）';
     maybeRegularGift(); saveShopMemory();
@@ -6288,8 +6313,19 @@ const shopSite = INTERIOR_SITES.find(s => s.def.kind === 'store');
 const shopState = createShopState();
 // 阿珠記憶存檔:比照具名市民 store 模式(memory_<name>),跨場次記得你
 restoreClerkMemory(shopState, store.get('shop_clerk_memory', null), 0);
+restoreShopBook(shopState, store.get('shop_customer_book', null));
 function saveShopMemory() {
   store.set('shop_clerk_memory', serializeClerkMemory(shopState.memory, game.elapsed));
+}
+function saveShopBook() { store.set('shop_customer_book', serializeShopBook(shopState)); }
+/* 恩怨寫回具名市民記憶：店裡發生的事，街上見面還記得 */
+function applyCitizenDelta(key, grudgeDelta, gratefulDelta) {
+  if (!key || (!grudgeDelta && !gratefulDelta)) return;
+  const n = named.find(o => o.name === key);
+  if (!n) return;
+  n.grudge = Math.max(0, n.grudge + (grudgeDelta || 0));
+  n.grateful = Math.max(0, n.grateful + (gratefulDelta || 0));
+  saveNamed(n);
 }
 function maybeRegularGift() { // 禮物綁消費/訂單,不綁進門次數
   if (claimRegularGift(shopState, game.elapsed, wantedStars(player.offenses))) {
@@ -6310,8 +6346,35 @@ function releaseShopCitizen(a) {
   a.shop = null; a.shopScared = false;
   releaseCitizen(a); // 接回路網作息（平滑滑回人行道，不瞬移）
 }
+function releaseNamedCustomer(n) {
+  if (n.shopId) shopBodies.delete(n.shopId);
+  n.shopId = null; n.shopScared = false; n.shopReturn = true; // 走回作息
+  saveShopBook();
+}
 function recruitShopCustomer() {
   const doorX = shopSite.x + shopSite.def.doorX, doorZ = shopSite.z + shopSite.def.d / 2;
+  // 優先徵用具名市民本人（帶名字/人格/恩怨進店）；阿珠是店員本人、
+  // 建國要追通緝犯、跟隨中與委託發起人不徵用。太遠不徵（走太久）。
+  const namedCand = named
+    .filter(n => { const cyc = (namedClock + n.phase) % 84;
+      return !n.shopId && !n.shopReturn && n.followT <= 0 && !(n.flyT > 0)
+      && n.name !== '阿珠' && n.name !== '建國'
+      && n.grudge < 4 // 討厭市長到記仇 4 的人迴避這間店（帳本要被讀）
+      && !(cyc >= 24 && cyc < 48); }) // 上班時段不徵用
+      && !quests.some(q => q.giver === n.idx && q.state === 'active')
+      && Math.hypot(n.x - doorX, n.z - doorZ) < 240)
+    .sort((u, v) => Math.hypot(u.x - doorX, u.z - doorZ)
+      - Math.hypot(v.x - doorX, v.z - doorZ));
+  if (namedCand.length && rand() < 0.85) {
+    const n = namedCand[Math.floor(rand() * Math.min(3, namedCand.length))]; // 輪替，不永遠最近者
+    const c = spawnCustomer(shopState, { x: n.x - shopSite.x, z: n.z - shopSite.z }, rand,
+      { key: n.name, name: n.name, persona: n.persona, grudge: n.grudge, grateful: n.grateful });
+    if (c) {
+      n.shopId = c.id; n.shopScared = false;
+      shopBodies.set(c.id, n);
+      return;
+    }
+  }
   const cand = citizens
     .filter(a => !a.crowd && !a.shop && !(a.flyT > 0))
     .map(a => ({ a, p: citizenPos(a) }))
@@ -6330,6 +6393,10 @@ function recruitShopCustomer() {
 function clearOrderCarry() {
   if (orderCarrying) { player.carrying = null; orderCarrying = false; }
 }
+function sayCustomer(body, line) {
+  if (body && body.bubble) body.bubble.say(line.replace(/^[^：]+：/, ''), 3);
+  else if (body) crowdShout(body.x, body.z, line, body);
+}
 function handleShopEvents(events) {
   for (const ev of events) {
     const body = ev.customerId !== undefined ? shopBodies.get(ev.customerId) : null;
@@ -6347,15 +6414,28 @@ function handleShopEvents(events) {
       }
     } else if (ev.type === 'scared') {
       if (body) body.shopScared = true;
-      if (audible && ev.line) crowdShout(body.x, body.z, ev.line, body);
-    } else if (ev.type === 'browse-line' || ev.type === 'left-angry') {
-      if (audible && ev.line) crowdShout(body.x, body.z, ev.line, body);
+      applyCitizenDelta(ev.citizenKey, ev.grudgeDelta, ev.gratefulDelta);
+      if (audible && ev.line) sayCustomer(body, ev.line);
+      saveShopBook();
+    } else if (ev.type === 'browse-line' || ev.type === 'left-angry' || ev.type === 'stock-out') {
+      if (audible && ev.line) sayCustomer(body, ev.line);
+      if (ev.type !== 'browse-line') saveShopBook();
+    } else if (ev.type === 'clerk-greet-customer') {
+      if (ev.line && Math.hypot(player.x - shopSite.x, player.z - shopSite.z) < 42)
+        shopSite.clerk.bubble.say(ev.line, 3);
+    } else if (ev.type === 'stock-low') {
+      if (ev.line && Math.hypot(player.x - shopSite.x, player.z - shopSite.z) < 42)
+        shopSite.clerk.bubble.say(ev.line, 3.4);
+      saveShopBook();
     } else if (ev.type === 'checkout') {
-      if (audible && ev.line) crowdShout(body.x, body.z, ev.line, body);
-      if (audible && rand() < 0.6) shopSite.clerk.bubble.say('謝謝惠顧！', 2.2);
+      if (audible && ev.line) sayCustomer(body, ev.line);
+      if (audible && rand() < 0.6)
+        shopSite.clerk.bubble.say(ev.name ? `謝謝${ev.name}，慢走喔` : '謝謝惠顧！', 2.2);
       burst(shopSite.x + 4.6, shopSite.floorY + 2.2, shopSite.z - 2.4, 0x57e6a9, 8, 3);
+      saveShopBook();
     } else if (ev.type === 'done' || ev.type === 'stuck') {
-      if (body) releaseShopCitizen(body);
+      if (body && body.shopId) releaseNamedCustomer(body);
+      else if (body) releaseShopCitizen(body);
     } else if (ev.type === 'order-offered') {
       shopSite.clerk.bubble.say(ev.line, 4);
       toast('📦 ' + ev.line);
@@ -6446,6 +6526,75 @@ function orderBodyLocal() { // 交單目標=客人本人身體(局部座標),不
   const body = o && o.customerId !== null ? shopBodies.get(o.customerId) : null;
   return body ? { x: body.x - shopSite.x, z: body.z - shopSite.z } : undefined;
 }
+/* 具名顧客身體一步：走 shop 路徑、面朝行進/貨架、腿臂擺動。
+   與路人顧客同契約（到站 arriveCustomer），但身體是市民本人。 */
+function namedCustomerStep(n, dt, t) {
+  const c = customerById(shopState, n.shopId);
+  if (!c || c.phase === 'done') { releaseNamedCustomer(n); return; }
+  const target = c.path[0];
+  let moving = false, heading = n.group.rotation.y;
+  if (target) {
+    const tx = shopSite.x + target.x, tz = shopSite.z + target.z;
+    const dx = tx - n.x, dz = tz - n.z, d = Math.hypot(dx, dz);
+    if (d < 0.55) handleShopEvents(arriveCustomer(shopState, c.id, rand));
+    else {
+      const speed = n.shopScared ? 7.2
+        : c.phase === 'approach' ? 7.0 : c.phase === 'leave' ? 5.2 : 3.7;
+      let dirx = dx / d, dirz = dz / d;
+      const ignore0 = ['shoulder', 'scooter', 'bike'];
+      if (!inInteriorFootprint(n.x, n.z, 1.5)
+        && hitsSolid(n.x + dirx * 2.4, n.z + dirz * 2.4, 0.4, shopSite.floorY, ignore0)) {
+        for (const rot of [0.95, -0.95, 1.7, -1.7]) {
+          const cs = Math.cos(rot), sn = Math.sin(rot);
+          const rx = dirx * cs - dirz * sn, rz = dirx * sn + dirz * cs;
+          if (!hitsSolid(n.x + rx * 2.4, n.z + rz * 2.4, 0.4, shopSite.floorY, ignore0)) {
+            dirx = rx; dirz = rz; break;
+          }
+        }
+      }
+      const step = Math.min(d, speed * dt);
+      const nx = n.x + dirx * step, nz = n.z + dirz * step;
+      const ignore = ['shoulder', 'scooter', 'bike'];
+      if (!hitsSolid(nx, nz, 0.4, shopSite.floorY, ignore)) { n.x = nx; n.z = nz; }
+      else if (!hitsSolid(nx, n.z, 0.4, shopSite.floorY, ignore)) n.x = nx;
+      else if (!hitsSolid(n.x, nz, 0.4, shopSite.floorY, ignore)) n.z = nz;
+      else { n.shopBlockT = (n.shopBlockT || 0) + dt;
+        if (n.shopBlockT > 2.5) { n.x = nx; n.z = nz; n.shopBlockT = 0; } }
+      heading = Math.atan2(dx, dz); moving = true;
+    }
+  } else heading = Math.PI; // 站定面北（貨架/櫃台）
+  const groundY = (Math.abs(n.x) < 26 && Math.abs(n.z) < 26) ? shopSite.floorY : 0;
+  n.shopY = (n.shopY ?? groundY) + (groundY - (n.shopY ?? groundY)) * Math.min(1, dt * 5);
+  n.group.position.set(n.x,
+    n.shopY + (moving ? Math.abs(Math.sin(t * 8 + n.phase)) * 0.14 : 0), n.z);
+  n.group.rotation.y = heading;
+  if (n.gnmLoaded) {
+    const swing = moving ? Math.sin(t * 8 + n.phase) * 0.62 : 0;
+    n.legs[0].rotation.x = swing; n.legs[1].rotation.x = -swing;
+    n.arms[0].rotation.x = -swing * 0.7; n.arms[1].rotation.x = swing * 0.7;
+    n.arms[1].rotation.z = 0.27;
+  }
+}
+function doCustomerInteract(customerId) {
+  const c = customerById(shopState, customerId);
+  if (!c) return;
+  const body = shopBodies.get(customerId);
+  const name = c.identity ? c.identity.name : '客人';
+  let action = 'rub';
+  if (player.carrying === 'can' && !orderCarrying && !c.gifted) action = 'give-can';
+  else if (!c.helped && (c.phase === 'queue' || c.phase === 'checkout' || c.phase === 'toQueue'))
+    action = 'help-checkout';
+  const r = interactCustomer(shopState, customerId, action);
+  if (!r.ok) return;
+  if (action === 'give-can') player.carrying = null;
+  applyCitizenDelta(c.identity?.key, r.grudgeDelta, r.gratefulDelta);
+  if (body) sayCustomer(body, r.line);
+  if (action === 'help-checkout') toast(`🧾 你幫${name}結帳，${name}記住了`);
+  if (action === 'give-can') { toast(`🥫 你把罐頭給了${name}`);
+    const nn = named.find(o => o.name === c.identity?.key);
+    if (nn) { nn.hearts = clamp(nn.hearts + 1, 0, 5); saveNamed(nn); } }
+  saveShopBook();
+}
 function updateShop(dt, t) {
   const stars = wantedStars(player.offenses);
   const inside = currentInterior() === shopSite;
@@ -6454,6 +6603,27 @@ function updateShop(dt, t) {
   // playerInsideStars:規則層目擊/嚇跑/堵新客(星數在店內升到2也照嚇)
   handleShopEvents(tickShop(shopState, dt,
     { playerNear, stars, now: game.elapsed, playerInsideStars: inside ? stars : 0 }, rand));
+  for (const n of named) if (n.shopId) namedCustomerStep(n, dt, t);
+  // 衝撞顧客：高速撞上店內客人=插隊被瞪+記仇（規則層冷卻防連環）
+  if (inside && player.speed > 9.5 && !player.vehicle) {
+    for (const c of shopState.customers) {
+      const body = shopBodies.get(c.id);
+      if (!body || Math.hypot(body.x - player.x, body.z - player.z) > 1.7) continue;
+      const r = interactCustomer(shopState, c.id, 'bump');
+      if (!r.ok) continue; // 這位冷卻中，檢查下一位
+      if (r.ok) {
+        player.vx *= 0.35; player.vz *= 0.35; // 撞到人貓也頓一下
+        const pd = Math.hypot(body.x - player.x, body.z - player.z) || 1;
+        body.x += (body.x - player.x) / pd * 0.9; // 客人被撞開一步
+        body.z += (body.z - player.z) / pd * 0.9;
+        applyCitizenDelta(c.identity?.key, r.grudgeDelta, r.gratefulDelta);
+        sayCustomer(body, r.line);
+        if (r.left) toast(`😡 ${c.identity ? c.identity.name : '客人'}被你撞到怒離，記仇了`);
+        saveShopBook();
+      }
+      break;
+    }
+  }
   const tgt = orderTarget(shopState, orderBodyLocal());
   orderRing.visible = !!tgt;
   if (tgt) {
@@ -6473,8 +6643,12 @@ function stepShop(dt = 0.25, steps = 1) {
 }
 function takeShopOrder() {
   if (!shopState.order) return;
+  if (shopState.order.kind === 'queue' && shopState.stock <= 0) {
+    shopSite.clerk.bubble.say('貨架空了，沒罐頭可叼啦市長', 3); return;
+  }
   if (player.carrying) { shopSite.clerk.bubble.say('嘴裡已經叼東西了啦，先放下', 2.6); return; }
   if (!acceptOrder(shopState, game.elapsed, player.carrying)) return;
+  if (shopState.order.kind === 'queue') { consumeStock(shopState, 1); saveShopBook(); }
   player.carrying = orderCarryKind(shopState.order);
   orderCarrying = true;
   shopSite.clerk.bubble.say('叼好！送到綠色光圈那裡', 3);
@@ -6523,6 +6697,26 @@ function scanInteract() {
               x: inSite.x + tgt.x, z: inSite.z + tgt.z }
           : { kind: 'shop-order-deliver', label: '🥫 交給客人',
               x: inSite.x + tgt.x, z: inSite.z + tgt.z };
+    }
+    if (inSite.def.kind === 'store') {
+      // 顧客是人：貼身可給罐頭/幫結帳/蹭（訂單交單優先於此）
+      let custBest = null, custD = SHOP.customerInteractRadius;
+      for (const c of shopState.customers) {
+        if ((c.phase === 'approach' && !c.entered) || c.phase === 'leave' || c.phase === 'done') continue;
+        const body = shopBodies.get(c.id);
+        if (!body) continue;
+        const d = Math.hypot(body.x - px, body.z - pz);
+        if (d < custD) { custD = d; custBest = c; }
+      }
+      if (custBest && (bestSpotD > 4.5 || custD < bestSpotD - 1.5)) { // spot 貼身時 spot 贏
+        const nm = custBest.identity ? custBest.identity.name : '客人';
+        const label = player.carrying === 'can' && !orderCarrying && !custBest.gifted
+          ? `🥫 給${nm}罐頭`
+          : !custBest.helped && custBest.phase !== 'browse'
+            ? `🧾 幫${nm}結帳` : `🐾 蹭${nm}`;
+        return { kind: 'shop-customer', customerId: custBest.id, label,
+          x: px, z: pz };
+      }
     }
     if (bestSpot) {
       let label = bestSpot.label;
@@ -6761,6 +6955,7 @@ interactBtn.onclick = () => {
     (() => { const s = exploreState.secret; s.claimed = true; secretRing.visible = false;
       addCaps(15); toast('🎁 挖到秘密寶藏！罐蓋 +15'); })();
   else if (t.kind === 'interior-spot') doInteriorSpot(t.site, t.spot);
+  else if (t.kind === 'shop-customer') doCustomerInteract(t.customerId);
   else if (t.kind === 'shop-order-take') takeShopOrder();
   else if (t.kind === 'shop-order-deliver') deliverShopOrder();
   else if (t.kind === 'interior-door') {
@@ -7408,7 +7603,8 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
   player, vehicle, joystick, bikes, scooters, cars, rideables, setMode, enterVehicle, exitVehicle,
   scanInteract, facingBlastPoint, catGroup, catParts, hitsSolid, moveSolid, moveVehicleSolid, camRayT, colliders,
   interiors: INTERIOR_SITES, currentInterior, doInteriorSpot, interiorState,
-  shop: { state: shopState, bodies: shopBodies,
+  shop: { state: shopState, bodies: shopBodies, interactCustomer: doCustomerInteract,
+    recruit: recruitShopCustomer,
     customersInside: () => customersInside(shopState),
     relation: () => clerkRelation(shopState.memory, game.elapsed, wantedStars(player.offenses)), step: stepShop },
   interiorDecaySec: () => wantedDecaySec(!!currentInterior(), wantedStars(player.offenses), hideWitnessed),

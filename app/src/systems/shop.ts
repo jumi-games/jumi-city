@@ -29,8 +29,8 @@ export const SHOP = {
   browseMin: 10,
   browseMax: 18,
   checkoutSec: 6.5,
-  patienceMin: 26,
-  patienceMax: 42,
+  patienceMin: 17,
+  patienceMax: 30,
   walkSpeed: 4.4,
   /** 訂單報酬與間隔：紅隊重算最短送達（櫃台→門口 12.2 距離/貓跑速
    *  11≈1.1 秒，排隊首位客人甚至貼櫃台≈0 秒），舊間隔 70 秒上限
@@ -56,6 +56,20 @@ export const SHOP = {
   wantedSurcharge: 1,
   /** 店員目擊通緝後記仇秒數：期間無訂單、無折扣、價格+1。 */
   wantedMemorySec: 150,
+  /** 庫存（till 接物價）：結帳/玩家買罐頭扣庫存，沒貨客人空手走；
+   *  阿珠慢慢補貨（7 秒/件，約 514 件/時高於需求約 430-470（紅隊模擬實測），玩家掃貨才見底），門口包裹訂單送達一次補 6 件——
+   *  打工同時是幫店補貨，不是印鈔。 */
+  stockStart: 24,
+  stockCap: 36,
+  stockLow: 6,
+  restockSecPerItem: 7,
+  parcelRestock: 6,
+  /** 常客顧客門檻（顧客帳本 visits）：阿珠叫得出名字、耐心與消費上升。 */
+  regularCustomerVisits: 3,
+  /** 顧客互動半徑（給罐頭/幫結帳/蹭）：貼身距離。 */
+  customerInteractRadius: 3.4,
+  /** 衝撞記仇冷卻：連續撞同一個人不會每幀疊記仇，但冷卻後再撞會。 */
+  bumpCooldownSec: 6,
 } as const;
 
 /** 超商局部佈局（對齊 interiors.ts store：門 x=-3.4、櫃台 x=4.6）。 */
@@ -97,8 +111,38 @@ export interface ShopPoint {
 export type CustomerPhase =
   'approach' | 'browse' | 'toQueue' | 'queue' | 'checkout' | 'leave' | 'done';
 
+/** 顧客身份：live 徵用具名市民本人時帶入（名字/人格/既有恩怨）；
+ *  路人顧客 identity=null，仍有心情與互動，但不寫帳本。 */
+export type CustomerPersona = 'foodie' | 'grumpy' | 'dancer' | 'timid' | 'showoff' | 'sleepy';
+export interface CustomerIdentity {
+  key: string;
+  name: string;
+  persona: CustomerPersona;
+  grudge: number;
+  grateful: number;
+}
+
+/** 顧客帳本：阿珠記得誰常來、誰被嚇跑過、誰欠誰——跨場次存檔。 */
+export interface CustomerBookEntry {
+  visits: number;
+  totalSpend: number;
+  grudge: number;
+  grateful: number;
+  angryLeaves: number;
+  scaredLeaves: number;
+}
+
 export interface ShopCustomer {
   id: number;
+  identity: CustomerIdentity | null;
+  /** 心情 -2..2：互動/衝撞改變，-2 直接怒離。 */
+  mood: number;
+  /** 本次來店要買的件數（結帳扣庫存）。 */
+  items: number;
+  gifted: boolean;
+  helped: boolean;
+  bumpCdT: number;
+  rubCdT: number;
   phase: CustomerPhase;
   /** 待走路徑點（局部座標），live 身體走到 path[0] 呼叫 arrive。 */
   path: ShopPoint[];
@@ -146,6 +190,13 @@ export interface ShopState {
   witnessNotified: boolean;
   order: ShopOrder | null;
   orderT: number;
+  /** 貨架庫存件數與阿珠補貨計時。 */
+  stock: number;
+  restockT: number;
+  /** 缺貨喊話節流：見底喊一次，補回低水位以上才重置。 */
+  stockLowNotified: boolean;
+  /** 顧客帳本（key=具名市民名字）。 */
+  book: Record<string, CustomerBookEntry>;
   stats: {
     spawned: number;
     served: number;
@@ -171,10 +222,18 @@ export interface ShopEvent {
     | 'done'
     | 'order-offered'
     | 'order-expired'
-    | 'order-target-gone';
+    | 'order-target-gone'
+    | 'clerk-greet-customer'
+    | 'stock-low'
+    | 'stock-out';
   customerId?: number | undefined;
   line?: string | undefined;
   spend?: number | undefined;
+  /** 身份與恩怨增量：live 把 grudge/grateful 寫回具名市民記憶存檔。 */
+  citizenKey?: string | undefined;
+  name?: string | undefined;
+  grudgeDelta?: number | undefined;
+  gratefulDelta?: number | undefined;
 }
 
 export function createShopState(): ShopState {
@@ -195,6 +254,10 @@ export function createShopState(): ShopState {
     witnessNotified: false,
     order: null,
     orderT: 16,
+    stock: SHOP.stockStart,
+    restockT: 0,
+    stockLowNotified: false,
+    book: {},
     stats: {
       spawned: 0,
       served: 0,
@@ -415,16 +478,56 @@ export function customerById(state: ShopState, id: number): ShopCustomer | undef
  * 生成一位顧客（live 已徵用到真市民身體時呼叫，startLocal 是該市民
  * 現在的局部座標）。容量滿回 null。顧客獨立於玩家存在。
  */
+const PERSONA_MOD: Record<CustomerPersona, { patience: number; browse: number; spend: number }> = {
+  foodie: { patience: 1.1, browse: 1.3, spend: 3 },
+  grumpy: { patience: 0.6, browse: 0.8, spend: 0 },
+  dancer: { patience: 0.9, browse: 0.7, spend: 1 },
+  timid: { patience: 0.8, browse: 0.9, spend: 0 },
+  showoff: { patience: 1.0, browse: 1.1, spend: 2 },
+  sleepy: { patience: 1.3, browse: 1.4, spend: 0 },
+};
+
+export function bookEntry(state: ShopState, key: string): CustomerBookEntry {
+  let e = state.book[key];
+  if (!e) {
+    e = { visits: 0, totalSpend: 0, grudge: 0, grateful: 0, angryLeaves: 0, scaredLeaves: 0 };
+    state.book[key] = e;
+  }
+  return e;
+}
+
+/** 這位顧客是不是阿珠叫得出名字的常客。 */
+export function isRegularCustomer(state: ShopState, c: ShopCustomer): boolean {
+  return (
+    c.identity !== null && (state.book[c.identity.key]?.visits ?? 0) >= SHOP.regularCustomerVisits
+  );
+}
+
 export function spawnCustomer(
   state: ShopState,
   _startLocal: { x: number; z: number },
   rng: () => number,
+  identity: CustomerIdentity | null = null,
 ): ShopCustomer | null {
   if (state.customers.length >= SHOP.maxCustomers) return null;
+  // 同一位具名市民不能同時是兩個顧客（身體只有一個）
+  if (identity && state.customers.some((o) => o.identity?.key === identity.key)) return null;
   const browseSpot = Math.floor(rng() * SHOP_LAYOUT.browseSpots.length);
   const spot = SHOP_LAYOUT.browseSpots[browseSpot] ?? SHOP_LAYOUT.browseSpots[0];
+  const mod = identity ? PERSONA_MOD[identity.persona] : { patience: 1, browse: 1, spend: 0 };
+  const book = identity ? state.book[identity.key] : undefined;
+  const regular = (book?.visits ?? 0) >= SHOP.regularCustomerVisits;
+  const hostile = identity !== null && identity.grudge >= 3 && identity.grudge > identity.grateful;
+  const spend = 3 + Math.floor(rng() * 7) + mod.spend + (regular ? 2 : 0);
   const c: ShopCustomer = {
     id: state.nextId++,
+    identity,
+    mood: hostile ? -1 : regular ? 1 : 0,
+    items: spend >= 9 ? 2 : 1, // 一籃一兩件：供需校準見 sim-shop-people
+    gifted: false,
+    helped: false,
+    bumpCdT: 0,
+    rubCdT: 0,
     phase: 'approach',
     path: [
       pt(SHOP_LAYOUT.stagingOut, 'staging'),
@@ -434,10 +537,14 @@ export function spawnCustomer(
     ],
     browseSpot,
     phaseT: 0,
-    timerT: SHOP.browseMin + rng() * (SHOP.browseMax - SHOP.browseMin),
+    timerT: (SHOP.browseMin + rng() * (SHOP.browseMax - SHOP.browseMin)) * mod.browse,
     arrived: false,
-    patienceT: SHOP.patienceMin + rng() * (SHOP.patienceMax - SHOP.patienceMin),
-    spend: 3 + Math.floor(rng() * 7),
+    patienceT:
+      (SHOP.patienceMin + rng() * (SHOP.patienceMax - SHOP.patienceMin)) *
+        mod.patience *
+        (hostile ? 0.7 : 1) +
+      (regular ? 10 : 0),
+    spend,
     entered: false,
   };
   // 身體起點由 live 持有，規則只給路徑（_startLocal 供未來路徑規劃）
@@ -500,14 +607,54 @@ export function arriveCustomer(state: ShopState, id: number, rng: () => number):
   const reached = c.path.shift();
   if (reached?.tag === 'door' && c.phase === 'approach' && !c.entered) {
     c.entered = true;
-    events.push({ type: 'entered', customerId: id });
+    events.push({
+      type: 'entered',
+      customerId: id,
+      citizenKey: c.identity?.key,
+      name: c.identity?.name,
+    });
+    if (c.identity) {
+      const entry = bookEntry(state, c.identity.key);
+      entry.visits++;
+      if (c.mood < 0) {
+        events.push({
+          type: 'clerk-greet-customer',
+          customerId: id,
+          citizenKey: c.identity.key,
+          name: c.identity.name,
+          line: `${c.identity.name}……你們上次吵架，阿珠還記得喔`,
+        });
+      } else if (entry.visits >= SHOP.regularCustomerVisits) {
+        events.push({
+          type: 'clerk-greet-customer',
+          customerId: id,
+          citizenKey: c.identity.key,
+          name: c.identity.name,
+          line: `${c.identity.name}來啦！老位子幫你留著，今天一樣嗎？`,
+        });
+      }
+    }
     // 通緝玩家在店內：新進門客人即目擊（不因已目擊過就放行 calm 逛貨架）
     if (state.wantedInsideStars >= 1) {
       events.push({ type: 'witnessed', customerId: id });
       if (state.wantedInsideStars >= 2) {
         startLeave(state, c, true);
         state.stats.scared++;
-        events.push({ type: 'scared', customerId: id, line: pick(SCARED_LINES, rng()) });
+        if (c.identity) {
+          const entry = bookEntry(state, c.identity.key);
+          entry.scaredLeaves++;
+          entry.grudge++;
+        }
+        events.push({
+          type: 'scared',
+          customerId: id,
+          line: c.identity
+            ? `${c.identity.name}：${pick(SCARED_LINES, rng())}`
+            : pick(SCARED_LINES, rng()),
+          citizenKey: c.identity?.key,
+          name: c.identity?.name,
+          grudgeDelta: c.identity ? 1 : undefined,
+        });
         return events;
       }
     }
@@ -540,17 +687,34 @@ export function scareCustomers(state: ShopState, rng: () => number): ShopEvent[]
     if (c.phase === 'browse' || (c.phase === 'approach' && c.entered)) {
       startLeave(state, c, true);
     } else if (c.phase === 'approach') {
-      // 還沒進門：直接轉身走人，不進店
+      // 還沒進門（可能還在幾百單位外）：沒看見玩家，不記仇、
+      // 不朝店門走來「離開」——就地取消這趟，身體回作息
       removeFromQueue(state, c.id);
-      c.phase = 'leave';
-      c.phaseT = 0;
-      c.arrived = false;
-      c.path = [pt({ x: SHOP_LAYOUT.doorX, z: 9.5 }, 'exit')];
+      c.phase = 'done';
+      c.path = [];
+      state.stats.scared++;
+      events.push({ type: 'done', customerId: c.id });
+      continue;
     } else {
       startLeave(state, c, false);
     }
     state.stats.scared++;
-    events.push({ type: 'scared', customerId: c.id, line: pick(SCARED_LINES, rng()) });
+    // 被通緝市長嚇跑是恩怨：寫帳本，也回報 live 寫回市民記憶
+    if (c.identity) {
+      const entry = bookEntry(state, c.identity.key);
+      entry.scaredLeaves++;
+      entry.grudge++;
+    }
+    events.push({
+      type: 'scared',
+      customerId: c.id,
+      line: c.identity
+        ? `${c.identity.name}：${pick(SCARED_LINES, rng())}`
+        : pick(SCARED_LINES, rng()),
+      citizenKey: c.identity?.key,
+      name: c.identity?.name,
+      grudgeDelta: c.identity ? 1 : undefined,
+    });
   }
   state.queue = [];
   return events;
@@ -566,7 +730,7 @@ export interface ShopTickCtx {
 }
 
 const PHASE_TIMEOUT: Partial<Record<CustomerPhase, number>> = {
-  approach: 55,
+  approach: 75, // 具名市民從 240 外趕來：7 速約 35 秒+繞障
   browse: 40,
   toQueue: 35,
   leave: 45,
@@ -600,6 +764,20 @@ export function tickShop(
     state.witnessNotified = false;
   }
 
+  // 阿珠補貨：慢慢補，補不滿被掃空的貨架——庫存是真約束不是裝飾
+  if (state.stock < SHOP.stockCap) {
+    state.restockT += dt;
+    while (state.restockT >= SHOP.restockSecPerItem && state.stock < SHOP.stockCap) {
+      state.restockT -= SHOP.restockSecPerItem;
+      state.stock++;
+      if (state.stock > SHOP.stockLow) state.stockLowNotified = false;
+    }
+  } else state.restockT = 0;
+  for (const c of state.customers) {
+    if (c.bumpCdT > 0) c.bumpCdT -= dt;
+    if (c.rubCdT > 0) c.rubCdT -= dt;
+  }
+
   state.spawnT -= dt;
   if (state.spawnT <= 0 && state.customers.length < SHOP.maxCustomers && insideStars < 2) {
     events.push({ type: 'want-customer' });
@@ -619,7 +797,21 @@ export function tickShop(
     if (c.phase === 'browse' && c.arrived) {
       c.timerT -= dt;
       if (c.timerT <= 0) {
-        if (state.queue.length < SHOP.queueCapacity) {
+        if (state.stock <= 0) {
+          // 貨架空了：逛完發現沒貨，空手走（庫存接 till 的後果）
+          state.stats.leftAngry++;
+          if (c.identity) bookEntry(state, c.identity.key).angryLeaves++;
+          events.push({
+            type: 'stock-out',
+            customerId: c.id,
+            line: c.identity
+              ? `${c.identity.name}：貨架都空了？阿珠我改天再來啦`
+              : '貨架都空了？改天再來啦',
+            citizenKey: c.identity?.key,
+            name: c.identity?.name,
+          });
+          startLeave(state, c, true);
+        } else if (state.queue.length < SHOP.queueCapacity) {
           state.queue.push(c.id);
           c.phase = 'toQueue';
           c.phaseT = 0;
@@ -632,7 +824,16 @@ export function tickShop(
           ];
         } else {
           state.stats.leftAngry++;
-          events.push({ type: 'left-angry', customerId: c.id, line: pick(ANGRY_LINES, rng()) });
+          if (c.identity) bookEntry(state, c.identity.key).angryLeaves++;
+          events.push({
+            type: 'left-angry',
+            customerId: c.id,
+            line: c.identity
+              ? `${c.identity.name}：${pick(ANGRY_LINES, rng())}`
+              : pick(ANGRY_LINES, rng()),
+            citizenKey: c.identity?.key,
+            name: c.identity?.name,
+          });
           startLeave(state, c, true);
         }
       }
@@ -640,7 +841,16 @@ export function tickShop(
       c.patienceT -= dt;
       if (c.patienceT <= 0) {
         state.stats.leftAngry++;
-        events.push({ type: 'left-angry', customerId: c.id, line: pick(ANGRY_LINES, rng()) });
+        if (c.identity) bookEntry(state, c.identity.key).angryLeaves++;
+        events.push({
+          type: 'left-angry',
+          customerId: c.id,
+          line: c.identity
+            ? `${c.identity.name}：${pick(ANGRY_LINES, rng())}`
+            : pick(ANGRY_LINES, rng()),
+          citizenKey: c.identity?.key,
+          name: c.identity?.name,
+        });
         startLeave(state, c, false);
       } else if (c.phase === 'queue' && c.arrived && state.queue[0] === c.id) {
         c.phase = 'checkout';
@@ -651,13 +861,37 @@ export function tickShop(
       c.timerT -= dt;
       if (c.timerT <= 0) {
         state.stats.served++;
-        state.stats.till += c.spend;
+        // 結帳扣庫存；貨不夠就少買（till 是真錢，庫存是真貨）
+        const got = Math.min(c.items, state.stock);
+        const actualSpend =
+          got >= c.items ? c.spend : Math.max(0, Math.ceil((c.spend * got) / c.items));
+        state.stock -= got;
+        state.stats.till += actualSpend;
+        if (c.identity) {
+          const entry = bookEntry(state, c.identity.key);
+          entry.totalSpend += actualSpend;
+          if (c.mood >= 0 && entry.grudge > 0) entry.grudge--; // 平安買完，恩怨淡一點
+        }
         events.push({
           type: 'checkout',
           customerId: c.id,
-          line: pick(CHECKOUT_LINES, rng()),
-          spend: c.spend,
+          line: c.identity
+            ? `${c.identity.name}：${pick(CHECKOUT_LINES, rng())}`
+            : pick(CHECKOUT_LINES, rng()),
+          spend: actualSpend,
+          citizenKey: c.identity?.key,
+          name: c.identity?.name,
         });
+        if (!state.stockLowNotified && state.stock <= SHOP.stockLow) {
+          state.stockLowNotified = true;
+          events.push({
+            type: 'stock-low',
+            line:
+              state.stock <= 0
+                ? '阿珠：貨架空啦！市長幫忙叼包裹補貨好不好'
+                : '阿珠：罐頭快沒了，貨架剩一點點啦',
+          });
+        }
         startLeave(state, c, false);
       }
     }
@@ -703,8 +937,8 @@ export function tickShop(
         type: 'order-offered',
         customerId: target ? target.id : undefined,
         line: target
-          ? '市長！幫阿珠叼個罐頭給排隊的客人，工錢 7 罐蓋！'
-          : '市長！這包幫阿珠叼到門口，工錢 7 罐蓋！',
+          ? `市長！幫阿珠叼個罐頭給排隊的${target.identity ? target.identity.name : '客人'}，工錢 7 罐蓋！`
+          : '市長！這包幫阿珠叼到門口（順便補貨），工錢 7 罐蓋！',
       });
     }
   }
@@ -738,6 +972,9 @@ export function completeOrder(
   if (state.order?.state !== 'carrying' || now >= state.order.expiresAt) return 0;
   if (carrying !== orderCarryKind(state.order)) return 0;
   const reward = state.order.reward;
+  // 門口包裹是補貨：送達同時把貨架補起來（打工=幫店活下去）
+  if (state.order.kind === 'door')
+    state.stock = Math.min(SHOP.stockCap, state.stock + SHOP.parcelRestock);
   state.order = null;
   state.memory.ordersDone++;
   state.stats.ordersDone++;
@@ -803,4 +1040,183 @@ export function minOrderDeliverySec(): number {
 /** 打工理論上限罐蓋/時（最快間隔+最短送達），校準證明用。 */
 export function orderRateCapPerHour(minDeliverySec: number): number {
   return (SHOP.orderReward / (SHOP.orderIntervalMin + minDeliverySec)) * 3600;
+}
+
+/* ---------------- 顧客是人：互動與後果（2026-12-28） ----------------
+ * 紅隊判昨日顧客是路徑點：對玩家零反應、身份後果丟棄。本段讓
+ * 顧客可被給罐頭/幫結帳/蹭/衝撞，心情與恩怨寫帳本並回報 live
+ * 寫回具名市民記憶（grudge/grateful 跨場次）。防刷：給罐頭與
+ * 幫結帳每位顧客每次來店各一次；蹭不給感恩只給耐心；衝撞有
+ * 冷卻但重複撞會怒離+記仇——刷好感與霸凌都有真成本/後果。 */
+
+export type CustomerAction = 'give-can' | 'help-checkout' | 'rub' | 'bump';
+
+export interface CustomerInteractResult {
+  ok: boolean;
+  line: string;
+  grudgeDelta: number;
+  gratefulDelta: number;
+  /** 這次互動後顧客是否怒離。 */
+  left: boolean;
+}
+
+const GIVE_LINES: Record<CustomerPersona, string> = {
+  foodie: '哇罐頭！市長你怎麼知道我餓了',
+  grumpy: '哼……算你有良心啦',
+  dancer: '謝謝市長～我跳一圈給你看',
+  timid: '給、給我的嗎？謝謝市長……',
+  showoff: '大家看！市長親自送我罐頭！',
+  sleepy: '唔……罐頭……謝謝……（打哈欠）',
+};
+const HELP_LINES: Record<CustomerPersona, string> = {
+  foodie: '市長幫我結帳？那我再多買一罐',
+  grumpy: '動作快一點啦……謝了',
+  dancer: '市長的手速跟節奏一樣快！',
+  timid: '謝謝市長，我剛才排隊好緊張',
+  showoff: '市長幫我結帳，這面子夠大了',
+  sleepy: '結好了？那我可以回家睡了……謝謝',
+};
+const BUMP_LINES: Record<CustomerPersona, string> = {
+  foodie: '欸！我的罐頭差點掉啦！',
+  grumpy: '走路不看路喔市長！',
+  dancer: '哎呀，節奏都被你撞亂了',
+  timid: '嗚……不要撞我啦……',
+  showoff: '市長！大家都在看欸！',
+  sleepy: '……被撞醒了啦',
+};
+const RUB_LINES: Record<CustomerPersona, string> = {
+  foodie: '市長的毛好軟……有罐頭味',
+  grumpy: '蹭什麼蹭……好啦好啦',
+  dancer: '市長也想跳舞嗎？',
+  timid: '市長好乖……我不怕了',
+  showoff: '市長最喜歡我了，大家看',
+  sleepy: '暖暖的……想睡……',
+};
+
+const personaOf = (c: ShopCustomer): CustomerPersona => c.identity?.persona ?? 'foodie';
+const displayName = (c: ShopCustomer): string => c.identity?.name ?? '客人';
+
+export function interactCustomer(
+  state: ShopState,
+  id: number,
+  action: CustomerAction,
+): CustomerInteractResult {
+  const fail: CustomerInteractResult = {
+    ok: false,
+    line: '',
+    grudgeDelta: 0,
+    gratefulDelta: 0,
+    left: false,
+  };
+  const c = customerById(state, id);
+  if (!c || c.phase === 'leave' || c.phase === 'done') return fail;
+  if (c.phase === 'approach' && !c.entered) return fail; // 還沒進門不互動
+  const entry = c.identity ? bookEntry(state, c.identity.key) : null;
+  if (action === 'give-can') {
+    if (c.gifted) return fail;
+    c.gifted = true;
+    c.mood = Math.min(2, c.mood + 1);
+    c.patienceT += 12;
+    if (entry) entry.grateful++;
+    return {
+      ok: true,
+      line: `${displayName(c)}：${GIVE_LINES[personaOf(c)]}`,
+      grudgeDelta: 0,
+      gratefulDelta: c.identity ? 1 : 0,
+      left: false,
+    };
+  }
+  if (action === 'help-checkout') {
+    if (c.helped || (c.phase !== 'queue' && c.phase !== 'checkout' && c.phase !== 'toQueue'))
+      return fail;
+    c.helped = true;
+    c.mood = Math.min(2, c.mood + 1);
+    c.patienceT += 15;
+    if (c.phase === 'checkout') c.timerT *= 0.4;
+    // 幫結帳零成本：只給耐心與心情，不給感恩（防免費感恩農場）
+    return {
+      ok: true,
+      line: `${displayName(c)}：${HELP_LINES[personaOf(c)]}`,
+      grudgeDelta: 0,
+      gratefulDelta: 0,
+      left: false,
+    };
+  }
+  if (action === 'rub') {
+    if (c.rubCdT > 0) return fail;
+    c.rubCdT = 10;
+    c.patienceT += 4;
+    if (c.mood < 0) c.mood++;
+    return {
+      ok: true,
+      line: `${displayName(c)}：${RUB_LINES[personaOf(c)]}`,
+      grudgeDelta: 0,
+      gratefulDelta: 0,
+      left: false,
+    };
+  }
+  // bump：衝撞/插隊被瞪——耐心大扣、記仇，心情到底或耐心歸零怒離
+  if (c.bumpCdT > 0) return fail;
+  c.bumpCdT = SHOP.bumpCooldownSec;
+  c.mood = Math.max(-2, c.mood - 1);
+  const hit = personaOf(c) === 'timid' ? 14 : personaOf(c) === 'grumpy' ? 10 : 8;
+  c.patienceT -= hit;
+  if (entry) entry.grudge++;
+  const left = c.mood <= -2 || (c.patienceT <= 0 && c.phase !== 'checkout');
+  if (left) {
+    state.stats.leftAngry++;
+    if (entry) entry.angryLeaves++;
+    startLeave(state, c, c.phase === 'browse');
+  }
+  return {
+    ok: true,
+    line: left
+      ? `${displayName(c)}：不買了啦！市長你給我記住！`
+      : `${displayName(c)}：${BUMP_LINES[personaOf(c)]}`,
+    grudgeDelta: c.identity ? 1 : 0,
+    gratefulDelta: 0,
+    left,
+  };
+}
+
+/** 玩家在店裡買東西扣庫存（買罐頭叼走就是貨架少一罐）。 */
+export function consumeStock(state: ShopState, n: number): number {
+  const got = Math.min(Math.max(0, n), state.stock);
+  state.stock -= got;
+  return got;
+}
+
+/* 顧客帳本+庫存存檔（live store JSON；壞存檔不炸、欄位夾值）。 */
+export interface ShopBookSave {
+  stock: number;
+  book: Record<string, CustomerBookEntry>;
+}
+
+export function serializeShopBook(state: ShopState): ShopBookSave {
+  return { stock: state.stock, book: JSON.parse(JSON.stringify(state.book)) as typeof state.book };
+}
+
+export function restoreShopBook(state: ShopState, saved: unknown): boolean {
+  if (typeof saved !== 'object' || saved === null) return false;
+  const s = saved as { stock?: unknown; book?: unknown };
+  const num = (v: unknown): number =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  if (typeof s.stock === 'number' && Number.isFinite(s.stock))
+    state.stock = Math.max(0, Math.min(SHOP.stockCap, Math.floor(s.stock)));
+  if (typeof s.book === 'object' && s.book !== null) {
+    state.book = {};
+    for (const [key, raw] of Object.entries(s.book as Record<string, unknown>)) {
+      if (typeof raw !== 'object' || raw === null) continue;
+      const e = raw as Partial<Record<keyof CustomerBookEntry, unknown>>;
+      state.book[key] = {
+        visits: num(e.visits),
+        totalSpend: num(e.totalSpend),
+        grudge: num(e.grudge),
+        grateful: num(e.grateful),
+        angryLeaves: num(e.angryLeaves),
+        scaredLeaves: num(e.scaredLeaves),
+      };
+    }
+  }
+  return true;
 }

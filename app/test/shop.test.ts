@@ -260,7 +260,9 @@ void test('shop: wanted player scares customers out, queue cleared', () => {
   simulate(state, bodies, 120, rng, { playerNear: false, stars: 0 });
   assert.ok(customersInside(state) > 0, 'shop has people before scare');
   const events = scareCustomers(state, rng);
-  assert.ok(events.length > 0 && events.every((ev) => ev.type === 'scared'));
+  // 還沒進門的 approach 客人就地取消（done、不記仇），進門者嚇跑
+  assert.ok(events.some((ev) => ev.type === 'scared'));
+  assert.ok(events.every((ev) => ev.type === 'scared' || ev.type === 'done'));
   assert.equal(state.queue.length, 0);
   assert.equal(customersInside(state), 0);
 });
@@ -463,6 +465,7 @@ void test('shop: 1-star greet keeps relation line, price label shows actual', ()
 /* ---- 2026-12-28 顧客是人：身份/互動/後果/庫存 ---- */
 import {
   bookEntry,
+  customerAvoidsShop,
   consumeStock,
   interactCustomer,
   isRegularCustomer,
@@ -503,7 +506,7 @@ void test('shop people: identity persona shapes patience/spend, no duplicate cit
     key: '老王',
     name: '老王',
     persona: 'grumpy',
-    grudge: 5,
+    grudge: 3,
     grateful: 0,
   });
   assert.ok(grumpy);
@@ -586,6 +589,7 @@ void test('shop people: stock is real - checkout depletes, empty shelf sends bro
   for (let i = 0; i < 8 && c.path.length > 0; i++) arriveCustomer(state, c.id, rng);
   tickShop(state, 0.1, { playerNear: false, stars: 0, now: 11 }, rng);
   assert.equal(c.phase, 'checkout');
+  state.restockT = -100; // 隔離補貨，只驗結帳扣貨
   const evs = tickShop(
     state,
     SHOP.checkoutSec + 0.1,
@@ -622,4 +626,174 @@ void test('shop people: scared named customer writes grudge delta for citizen me
   assert.equal(scared.citizenKey, '阿珍');
   assert.equal(scared.grudgeDelta, 1);
   assert.equal(bookEntry(state, '阿珍').scaredLeaves, 1);
+});
+
+void test('shop demand: need shapes browse/patience/items, hungry is fast and impatient', () => {
+  const mk = (need: 'hungry' | 'stock-up') => {
+    const state = createShopState();
+    const c = spawnCustomer(state, { x: 0, z: 16 }, rng32(41), {
+      ...AZHEN,
+      need,
+      hunger: need === 'hungry' ? 0.95 : 0.2,
+    });
+    assert.ok(c);
+    return c;
+  };
+  const hungry = mk('hungry');
+  const stockUp = mk('stock-up');
+  assert.equal(hungry.need, 'hungry');
+  assert.ok(hungry.timerT < stockUp.timerT, 'hungry browses faster');
+  assert.ok(hungry.patienceT < stockUp.patienceT, 'hungry patience lower');
+  assert.ok(stockUp.spend > hungry.spend, 'stock-up spends more');
+});
+
+void test('shop demand: grudge>=4 avoids shop, angry cooldown blocks then expires', () => {
+  const rng = rng32(43);
+  const state = createShopState();
+  const hostile = { key: '老王', name: '老王', persona: 'grumpy' as const, grudge: 4, grateful: 0 };
+  assert.equal(customerAvoidsShop(state, hostile), true);
+  assert.equal(
+    spawnCustomer(state, { x: 0, z: 16 }, rng, hostile),
+    null,
+    'avoidance is rule, not glue',
+  );
+  // 怒離冷卻：帳本冷卻中不進店，tick 遞減到期才回來
+  bookEntry(state, '阿珍').cooldownRemainSec = 5;
+  assert.equal(spawnCustomer(state, { x: 0, z: 16 }, rng, AZHEN), null);
+  for (let i = 0; i < 60; i++)
+    tickShop(state, 0.1, { playerNear: false, stars: 0, now: i * 0.1 }, rng);
+  assert.ok(spawnCustomer(state, { x: 0, z: 16 }, rng, AZHEN), 'cooldown expired, returns');
+});
+
+void test('shop demand: ledger line is read aloud next visit (bumped/stock-out)', () => {
+  const rng = rng32(47);
+  const state = createShopState();
+  const e = bookEntry(state, '阿珍');
+  e.visits = 2;
+  e.lastOutcome = 'bumped';
+  const c = spawnCustomer(state, { x: 0, z: 16 }, rng, AZHEN);
+  assert.ok(c);
+  const lines: string[] = [];
+  for (let i = 0; i < 8 && c.path.length > 0; i++)
+    for (const ev of arriveCustomer(state, c.id, rng))
+      if (ev.type === 'customer-memory-line') lines.push(ev.line ?? '');
+  assert.ok(
+    lines.some((l) => l.includes('上次市長撞我')),
+    'customer says the ledger',
+  );
+});
+
+void test('shop demand: checkout carries items home, needsMet and done report items', () => {
+  const rng = rng32(53);
+  const state = createShopState();
+  const c = enterShop(state, { ...AZHEN, need: 'after-work', hunger: 0.8 }, rng);
+  c.timerT = 0.01;
+  tickShop(state, 0.1, { playerNear: false, stars: 0, now: 10 }, rng);
+  for (let i = 0; i < 8 && c.path.length > 0; i++) arriveCustomer(state, c.id, rng);
+  tickShop(state, 0.1, { playerNear: false, stars: 0, now: 11 }, rng);
+  const evs = tickShop(
+    state,
+    SHOP.checkoutSec + 0.1,
+    { playerNear: false, stars: 0, now: 20 },
+    rng,
+  );
+  const co = evs.find((ev) => ev.type === 'checkout');
+  assert.ok(co);
+  assert.ok((co.items ?? 0) >= 1, 'bought something to carry');
+  assert.equal(c.carryingItems, co.items);
+  assert.ok((co.line ?? '').includes('回家'), 'after-work line says carry home');
+  assert.equal(bookEntry(state, '阿珍').needsMet, 1);
+  assert.equal(bookEntry(state, '阿珍').lastOutcome, 'served');
+  let doneItems = -1;
+  for (let i = 0; i < 8 && c.path.length > 0; i++)
+    for (const ev of arriveCustomer(state, c.id, rng))
+      if (ev.type === 'done') doneItems = ev.items ?? -1;
+  assert.equal(doneItems, co.items, 'done still carrying the bag');
+});
+
+void test('shop demand: customers chat with each other, patience only, once per pair', () => {
+  const rng = rng32(59);
+  const state = createShopState();
+  const a = enterShop(state, AZHEN, rng);
+  const b = enterShop(
+    state,
+    { key: '小芬', name: '小芬', persona: 'dancer', grudge: 0, grateful: 0 },
+    rng,
+  );
+  a.chatCdT = 0;
+  b.chatCdT = 0;
+  b.browseSpot = a.browseSpot; // 鄰居才聊天（距離門檻）
+  a.timerT = 999;
+  b.timerT = 999;
+  const p0 = a.patienceT + b.patienceT;
+  let chats = 0;
+  for (let i = 0; i < 3000 && chats === 0; i++)
+    for (const ev of tickShop(state, 0.1, { playerNear: false, stars: 0, now: i * 0.1 }, rng))
+      if (ev.type === 'customer-chat') {
+        chats++;
+        assert.ok((ev.line ?? '').includes('小芬') || (ev.line ?? '').includes('阿珍'));
+      }
+  assert.equal(chats, 1, 'neighbours actually talk');
+  assert.ok(a.patienceT + b.patienceT > p0, 'chat adds patience, not currency');
+  assert.equal(bookEntry(state, '阿珍').chats + bookEntry(state, '小芬').chats, 2);
+});
+
+void test('shop demand: book save/restore keeps outcome/cooldown, sanitizes junk', () => {
+  const state = createShopState();
+  const e = bookEntry(state, '阿珍');
+  e.lastOutcome = 'stock-out';
+  e.cooldownRemainSec = 42;
+  e.needsMet = 3;
+  const restored = createShopState();
+  assert.equal(
+    restoreShopBook(restored, JSON.parse(JSON.stringify(serializeShopBook(state))) as unknown),
+    true,
+  );
+  assert.equal(bookEntry(restored, '阿珍').lastOutcome, 'stock-out');
+  assert.equal(bookEntry(restored, '阿珍').cooldownRemainSec, 42);
+  const junk = createShopState();
+  restoreShopBook(junk, {
+    stock: 5,
+    book: { 阿珍: { lastOutcome: 'hacked', cooldownRemainSec: 99999 } },
+  });
+  assert.equal(bookEntry(junk, '阿珍').lastOutcome, 'none');
+  assert.ok(bookEntry(junk, '阿珍').cooldownRemainSec <= 300);
+});
+
+void test('shop demand red-team: avoidance is redeemable, gifted line survives checkout', () => {
+  const rng = rng32(61);
+  const state = createShopState();
+  // 記仇 5 但感恩 2 -> 淨 3，不迴避（贖回路徑存在）
+  const redeemed = {
+    key: '老王',
+    name: '老王',
+    persona: 'grumpy' as const,
+    grudge: 5,
+    grateful: 2,
+  };
+  assert.equal(customerAvoidsShop(state, redeemed), false);
+  assert.ok(spawnCustomer(state, { x: 0, z: 16 }, rng, redeemed));
+  // 給罐頭後正常結帳：gifted 不被 served 蓋掉，下次進門講得出來且只講一次
+  const s2 = createShopState();
+  const c = enterShop(s2, AZHEN, rng);
+  assert.equal(interactCustomer(s2, c.id, 'give-can').ok, true);
+  c.timerT = 0.01;
+  tickShop(s2, 0.1, { playerNear: false, stars: 0, now: 10 }, rng);
+  for (let i = 0; i < 8 && c.path.length > 0; i++) arriveCustomer(s2, c.id, rng);
+  tickShop(s2, 0.1, { playerNear: false, stars: 0, now: 11 }, rng);
+  tickShop(s2, SHOP.checkoutSec + 0.1, { playerNear: false, stars: 0, now: 20 }, rng);
+  assert.equal(bookEntry(s2, '阿珍').lastOutcome, 'gifted', 'served does not overwrite gifted');
+  for (let i = 0; i < 8 && c.path.length > 0; i++) arriveCustomer(s2, c.id, rng);
+  s2.customers = s2.customers.filter((o) => o.id !== c.id);
+  const c2 = spawnCustomer(s2, { x: 0, z: 16 }, rng, AZHEN);
+  assert.ok(c2);
+  const lines: string[] = [];
+  for (let i = 0; i < 8 && c2.path.length > 0; i++)
+    for (const ev of arriveCustomer(s2, c2.id, rng))
+      if (ev.type === 'customer-memory-line') lines.push(ev.line ?? '');
+  assert.ok(
+    lines.some((l) => l.includes('送我的罐頭')),
+    'gifted line actually spoken',
+  );
+  assert.equal(bookEntry(s2, '阿珍').lastOutcome, 'none', 'said once, then page turned');
 });

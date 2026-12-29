@@ -3782,6 +3782,7 @@ const named = NAMED_DATA.map(([name, persona, home, job, color], idx) => {
     x: homeC.x + off, z: homeC.z + off2, phase: idx * 6.1, fleeT: 0, fleeX: 0, fleeZ: 0,
     hearts: clamp(store.get('heart_' + name, 3) | 0, 0, 5),
     grudge: mem.grudge | 0, grateful: mem.grateful | 0,
+    hunger: clamp(+store.get('hunger_' + name, 0.3 + (idx % 7) * 0.09) || 0, 0, 1),
     followT: 0, rubCd: 0, greetCd: 0, waveT: 0, reactX: 0, reactZ: 0, seed: idx * 7 + 1 };
   const g = new THREE.Group();
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.62, 1.15, 3, 10), std(color, 0.88));
@@ -3828,6 +3829,13 @@ const named = NAMED_DATA.map(([name, persona, home, job, color], idx) => {
   n.markerA = textSprite('？', 'rgba(46,140,220,.95)', '#fff', [1.0, 1.0]);
   n.markerA.position.y = 3.62; n.markerA.visible = false; g.add(n.markerA);
   n.bubble = new SpeechBubble(4.6); n.bubble.sprite.position.y = 4.9; g.add(n.bubble.sprite);
+  // 購物袋：結帳買到的東西提著走回家才放下（需求有實體後果）
+  n.bag = new THREE.Group();
+  const bagBody = new THREE.Mesh(BOX, std(0xf2e3c2, 0.9));
+  bagBody.scale.set(0.55, 0.7, 0.35); bagBody.position.y = -0.35; n.bag.add(bagBody);
+  const bagTop = new THREE.Mesh(BOX, std(0xff8a4a, 0.85));
+  bagTop.scale.set(0.4, 0.22, 0.28); bagTop.position.y = 0.08; n.bag.add(bagTop);
+  n.bag.position.set(1.05, 1.15, 0.15); n.bag.visible = false; g.add(n.bag);
   g.position.set(n.x, 0, n.z);
   scene.add(g); n.group = g;
   return n;
@@ -3880,7 +3888,8 @@ const gnmState = { loaded: 0, failed: 0 };
   });
 }
 function saveNamed(n) { store.set('heart_' + n.name, n.hearts);
-  store.set('memory_' + n.name, { grudge: n.grudge, grateful: n.grateful }); }
+  store.set('memory_' + n.name, { grudge: n.grudge, grateful: n.grateful });
+  store.set('hunger_' + n.name, Math.round(n.hunger * 100) / 100); }
 let namedClock = 0;
 function pathPoint(a, b, t) { // Manhattan commute: home -> corner -> work
   const mx = b.x, mz = a.z;
@@ -3914,6 +3923,10 @@ function updateNamed(dt, t) {
       continue;
     }
     const cyc = (namedClock + n.phase) % 84; // 去上班24 工作24 回家24 在家12
+    // 飢餓是需求引擎：上班/通勤變餓（吃貨快、愛睡慢），在家吃飯降；
+    // 餓了或下班順路才會想去超商（recruitShopCustomer 讀這個）
+    const hungerRate = n.persona === 'foodie' ? 1 / 180 : n.persona === 'sleepy' ? 1 / 380 : 1 / 260;
+    n.hunger = clamp(n.hunger + (cyc >= 72 ? -dt / 150 : dt * hungerRate), 0, 1);
     let p, moving = true;
     // 警察市民建國:通緝2星以上追焗米,抓到罰罐蓋清通緝(GTA式後果)
     if (n.name === '建國' && game.started && wantedStars(player.offenses) >= 2
@@ -3936,6 +3949,12 @@ function updateNamed(dt, t) {
       n.group.rotation.y = Math.atan2(dx, dz);
       n.bubble.update(dt);
       continue;
+    }
+    if (cyc >= 72 && n.bag.visible
+        && Math.hypot(n.homePos.x - n.x, n.homePos.z - n.z) < 16) {
+      n.bag.visible = false; // 真到家才放下購物袋
+      if (Math.hypot(player.x - n.x, player.z - n.z) < 30)
+        n.bubble.say('到家了，今晚吃這個', 2.4);
     }
     if (cyc < 24) p = pathPoint(n.homePos, n.jobPos, cyc / 24);
     else if (cyc < 48) { p = n.jobPos; moving = false; }
@@ -4450,6 +4469,8 @@ function interactCitizen(n) {
     recordBehavior('feeds'); // 常餵→貪吃基因擴散
     player.carrying = null;
     n.hearts = clamp(n.hearts + 1, 0, 5); n.grateful++; n.followT = 16;
+    n.grudge = Math.max(0, n.grudge - 1); // 餵食贖回記仇，迴避不是放逐
+    n.hunger = Math.max(0, n.hunger - 0.5);
     n.bubble.say(personaLine(n.persona, 'can', n.seed++), 3.2);
     n.waveT = 1.8; saveNamed(n);
     burst(n.x, 3.2, n.z, 0xffb0c8, 16, 7);
@@ -6355,24 +6376,40 @@ function recruitShopCustomer() {
   const doorX = shopSite.x + shopSite.def.doorX, doorZ = shopSite.z + shopSite.def.d / 2;
   // 優先徵用具名市民本人（帶名字/人格/恩怨進店）；阿珠是店員本人、
   // 建國要追通緝犯、跟隨中與委託發起人不徵用。太遠不徵（走太久）。
+  // 需求驅動（2026-12-29）：餓了/下班順路/囤貨才來，不是隨機徵用。
+  // 沒需求的人不進店；記仇>=4 或剛怒離冷卻的人迴避（規則層也會擋）。
   const namedCand = named
-    .filter(n => { const cyc = (namedClock + n.phase) % 84;
-      return !n.shopId && !n.shopReturn && n.followT <= 0 && !(n.flyT > 0)
-      && n.name !== '阿珠' && n.name !== '建國'
-      && n.grudge < 4 // 討厭市長到記仇 4 的人迴避這間店（帳本要被讀）
-      && !(cyc >= 24 && cyc < 48); }) // 上班時段不徵用
-      && !quests.some(q => q.giver === n.idx && q.state === 'active')
-      && Math.hypot(n.x - doorX, n.z - doorZ) < 240)
-    .sort((u, v) => Math.hypot(u.x - doorX, u.z - doorZ)
-      - Math.hypot(v.x - doorX, v.z - doorZ));
-  if (namedCand.length && rand() < 0.85) {
-    const n = namedCand[Math.floor(rand() * Math.min(3, namedCand.length))]; // 輪替，不永遠最近者
-    const c = spawnCustomer(shopState, { x: n.x - shopSite.x, z: n.z - shopSite.z }, rand,
-      { key: n.name, name: n.name, persona: n.persona, grudge: n.grudge, grateful: n.grateful });
-    if (c) {
-      n.shopId = c.id; n.shopScared = false;
-      shopBodies.set(c.id, n);
-      return;
+    .map(n => { const cyc = (namedClock + n.phase) % 84;
+      const afterWork = cyc >= 48 && cyc < 72; // 下班回家路上
+      const need = n.hunger >= 0.6 ? 'hungry'
+        : afterWork && n.hunger >= 0.46 ? 'after-work'
+        : cyc >= 72 && n.hunger >= 0.4 && n.persona !== 'sleepy' ? 'treat'
+        : n.hunger >= 0.46 ? 'stock-up' : null;
+      const dist = Math.hypot(n.x - doorX, n.z - doorZ);
+      return { n, need, dist,
+        score: n.hunger * 2 + (afterWork ? 0.5 : 0) - dist / 240,
+        ok: need !== null && !n.shopId && !n.shopReturn && n.followT <= 0 && !(n.flyT > 0)
+          && n.name !== '阿珠' && n.name !== '建國' && n.grudge - n.grateful < 4
+          && !((shopState.book[n.name]?.cooldownRemainSec ?? 0) > 0) // 迴避冷卻中不佔名額
+          && !(cyc >= 24 && cyc < 48) // 上班時段不徵用
+          && !quests.some(q => q.giver === n.idx && q.state === 'active')
+          && dist < 240 }; })
+    .filter(o => o.ok)
+    .sort((u, v) => v.score - u.score);
+  if (namedCand.length && rand() < 0.9) {
+    // 需求最高三人輪替；被規則擋下就換下一位，不把名額讓給路人
+    const start = Math.floor(rand() * Math.min(3, namedCand.length));
+    for (let k = 0; k < Math.min(3, namedCand.length); k++) {
+      const pickN = namedCand[(start + k) % Math.min(3, namedCand.length)];
+      const n = pickN.n;
+      const c = spawnCustomer(shopState, { x: n.x - shopSite.x, z: n.z - shopSite.z }, rand,
+        { key: n.name, name: n.name, persona: n.persona, grudge: n.grudge,
+          grateful: n.grateful, need: pickN.need, hunger: n.hunger });
+      if (c) {
+        n.shopId = c.id; n.shopScared = false;
+        shopBodies.set(c.id, n);
+        return;
+      }
     }
   }
   const cand = citizens
@@ -6417,6 +6454,9 @@ function handleShopEvents(events) {
       applyCitizenDelta(ev.citizenKey, ev.grudgeDelta, ev.gratefulDelta);
       if (audible && ev.line) sayCustomer(body, ev.line);
       saveShopBook();
+    } else if (ev.type === 'customer-memory-line' || ev.type === 'customer-chat') {
+      if (audible && ev.line) sayCustomer(body, ev.line);
+      if (ev.type === 'customer-chat') saveShopBook();
     } else if (ev.type === 'browse-line' || ev.type === 'left-angry' || ev.type === 'stock-out') {
       if (audible && ev.line) sayCustomer(body, ev.line);
       if (ev.type !== 'browse-line') saveShopBook();
@@ -6429,6 +6469,14 @@ function handleShopEvents(events) {
       saveShopBook();
     } else if (ev.type === 'checkout') {
       if (audible && ev.line) sayCustomer(body, ev.line);
+      // 買到東西：提購物袋回家、飢餓解除（需求真的被滿足）
+      applyCitizenDelta(ev.citizenKey, ev.grudgeDelta, ev.gratefulDelta);
+      if (body && body.bag && (ev.items ?? 0) > 0) {
+        body.bag.visible = true;
+        // 買幾件解多少餓（半份不全清）
+        body.hunger = Math.max(0.08, body.hunger - 0.35 * ev.items);
+        saveNamed(body);
+      }
       if (audible && rand() < 0.6)
         shopSite.clerk.bubble.say(ev.name ? `謝謝${ev.name}，慢走喔` : '謝謝惠顧！', 2.2);
       burst(shopSite.x + 4.6, shopSite.floorY + 2.2, shopSite.z - 2.4, 0x57e6a9, 8, 3);
@@ -6592,10 +6640,18 @@ function doCustomerInteract(customerId) {
   if (action === 'help-checkout') toast(`🧾 你幫${name}結帳，${name}記住了`);
   if (action === 'give-can') { toast(`🥫 你把罐頭給了${name}`);
     const nn = named.find(o => o.name === c.identity?.key);
-    if (nn) { nn.hearts = clamp(nn.hearts + 1, 0, 5); saveNamed(nn); } }
+    if (nn) { nn.hearts = clamp(nn.hearts + 1, 0, 5);
+      nn.hunger = Math.max(0, nn.hunger - 0.5); saveNamed(nn); } }
   saveShopBook();
 }
+let hungerSaveT = 0;
 function updateShop(dt, t) {
+  hungerSaveT -= dt;
+  if (hungerSaveT <= 0) { // 飢餓自然增長也要存，跨場次需求才真
+    hungerSaveT = 15;
+    for (const n of named)
+      store.set('hunger_' + n.name, Math.round(n.hunger * 100) / 100);
+  }
   const stars = wantedStars(player.offenses);
   const inside = currentInterior() === shopSite;
   const playerNear = inside
@@ -6637,6 +6693,7 @@ function stepShop(dt = 0.25, steps = 1) {
   for (let k = 0; k < steps; k++) {
     game.elapsed += dt;
     updateShop(dt, game.elapsed);
+    updateNamed(dt, game.elapsed); // 作息/飢餓一起走,需求徵用才跟真迴圈一致
     updateAgents(dt, game.elapsed); // 路網市民/貨車一起動,徵用池才會補人
   }
   return shopState.stats;

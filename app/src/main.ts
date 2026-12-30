@@ -15,6 +15,7 @@ import { createCitizensSystem, hourOfDay, type Clock } from './systems/citizens.
 import { createCrisisSystem } from './systems/crisis.js';
 import { createExploreSystem } from './systems/explore.js';
 import { createPlayerSystem } from './systems/player.js';
+import { aabbFromCenter } from './systems/collision.js';
 import { createHud } from './ui/hud.js';
 
 function requireElement(id: string): HTMLElement {
@@ -66,8 +67,10 @@ for (let i = 0; i < N; i++) {
     });
   }
 }
+/** 建築 footprint 半寬：渲染盒與碰撞 AABB 共用同一常數，改尺寸不會一邊忘改。 */
+const BUILDING_HALF = 4.5;
 const cityMesh = new THREE.InstancedMesh(
-  new THREE.BoxGeometry(9, 1, 9),
+  new THREE.BoxGeometry(BUILDING_HALF * 2, 1, BUILDING_HALF * 2),
   new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }),
   blocks.length,
 );
@@ -153,8 +156,14 @@ const playerMarker = new THREE.Mesh(
 );
 scene.add(playerMarker);
 
+// 建築碰撞：同一份 blocks 資料轉 AABB（top=樓高，autostep 判定用）餵玩家移動，
+// 渲染與規則看同一批建築，不再穿牆。約 1500 盒全掃，單玩家 60Hz 成本可忽略；
+// 市民也要碰撞時再上空間雜湊。
+const buildingColliders = blocks.map((b) =>
+  aabbFromCenter(b.x, b.z, BUILDING_HALF, BUILDING_HALF, b.h),
+);
 world
-  .addSystem(createPlayerSystem())
+  .addSystem(createPlayerSystem(buildingColliders))
   .addSystem(createCitizensSystem(clock))
   .addSystem(createCrisisSystem())
   .addSystem(

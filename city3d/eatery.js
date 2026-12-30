@@ -1,0 +1,875 @@
+/**
+ * 阿嬤小吃店活人循環（2026-12-30，里程碑佇列「推廣小吃店/廟」第一片）。
+ *
+ * 超商的社會規則是排隊結帳；小吃店不是換皮超商，它的規則是
+ * 併桌與記口味：四張桌子八個位子，客滿就跟陌生人併桌（膽小
+ * 的不併、熟客桌友優先併），併桌聊天補耐心、記住上次跟誰坐；
+ * 阿嬤記得每個具名市民愛吃什麼——點過兩次的菜變「老樣子」，
+ * 常客自動加蛋不加價；廚房一次只煮一道，尖峰要等，等太久
+ * 會怒離且一段時間不回來。真市民本人進店坐下點餐等菜吃完
+ * 付錢離店，玩家不在也跑；吃一頓解的飢餓比超商買罐頭多，
+ * 但要花時間等——兩間店是兩種生活節奏，不是同一個販賣機。
+ *
+ * 純規則層（零 import，可單檔編譯給 live）：座位/併桌/口味帳本/
+ * 廚房佇列/耐心在這裡；市民身體移動與渲染由 live 膠水負責，
+ * 身體走到路徑點時呼叫 arriveDiner。座標為小吃店局部座標
+ * （原點=建築中心，門在 +z 牆），佈局數字與 interiors.ts 的
+ * eatery def 對齊（測試交叉驗證，改佈局要兩邊一起改）。
+ */
+export const EATERY = {
+    /** 同時在店內+路上食客上限（四桌八位，廚房是瓶頸不是位子）。 */
+    maxDiners: 7,
+    spawnIntervalMin: 11,
+    spawnIntervalMax: 17,
+    /** 等菜耐心（坐下起算）：廚房一次一道，排第三個約等 30 秒。 */
+    patienceMin: 42,
+    patienceMax: 68,
+    /** 吃飯時間：坐下來慢慢吃，不是結帳就走。 */
+    eatMin: 30,
+    eatMax: 48,
+    /** 常客門檻（帳本 visits）：阿嬤叫得出名字、自動加蛋。 */
+    regularVisits: 3,
+    /** 點過幾次的菜變老樣子。 */
+    favoriteCount: 2,
+    /** 記仇到門檻的人不進這間店（淨恩怨，餵食可贖回）。 */
+    avoidGrudge: 4,
+    angryCooldownSec: 120,
+    scaredCooldownSec: 90,
+    /** 吃飽後暫時不回來（同一位市民不該每幾分鐘吃一頓）。 */
+    satietyCooldownSec: 240,
+    /** 併桌聊天給的耐心（社交不是貨幣：不給感恩/罐蓋）。 */
+    chatPatienceBonus: 6,
+    /** 食客互動半徑（幫忙端菜/蹭）：貼身距離。 */
+    dinerInteractRadius: 3.4,
+    bumpCooldownSec: 6,
+};
+/** 小吃店局部佈局（對齊 interiors.ts eatery：門 x=3.4、櫃台 x=-4.4、
+ *  四張桌子 (0.6,-0.6)/(4.6,-0.6)/(0.6,2.8)/(4.6,2.8)，半寬 1.4 半深 0.9）。
+ *  每桌南北兩位面對面；中央走道 x=2.6 在兩排桌子之間。 */
+export const EATERY_LAYOUT = {
+    doorX: 3.4,
+    doorZ: 5.5,
+    stagingOut: { x: 3.4, z: 10.5 },
+    doorInside: { x: 3.4, z: 4.2 },
+    aisleX: 2.6,
+    counter: { x: -4.4, z: -3.1 },
+    tables: [
+        { x: 0.6, z: -0.6 },
+        { x: 4.6, z: -0.6 },
+        { x: 0.6, z: 2.8 },
+        { x: 4.6, z: 2.8 },
+    ],
+    /** 座位離桌心的 z 距離（桌半深 0.9 + 椅子空隙）。 */
+    seatOffset: 1.55,
+};
+export const DISHES = [
+    { id: 'lu-rou', name: '滷肉飯', price: 6, cookSec: 16, hungerClear: 0.85 },
+    { id: 'dry-noodle', name: '乾麵', price: 5, cookSec: 12, hungerClear: 0.7 },
+    { id: 'greens', name: '燙青菜', price: 4, cookSec: 9, hungerClear: 0.45 },
+    { id: 'soup', name: '貢丸湯', price: 4, cookSec: 10, hungerClear: 0.5 },
+];
+export function dishById(id) {
+    const d = DISHES.find((o) => o.id === id);
+    if (!d)
+        throw new Error(`unknown dish ${id}`);
+    return d;
+}
+export function createEateryState() {
+    return {
+        diners: [],
+        spawnT: 3,
+        nextId: 1,
+        kitchen: [],
+        cookT: 0,
+        wantedInsideStars: 0,
+        wantedAtDoorStars: 0,
+        witnessNotified: false,
+        book: {},
+        stats: {
+            spawned: 0,
+            served: 0,
+            sharedChats: 0,
+            usualOrders: 0,
+            eggs: 0,
+            leftAngry: 0,
+            scared: 0,
+            dineDash: 0,
+            stuck: 0,
+            till: 0,
+        },
+    };
+}
+const pt = (p, tag) => tag ? { x: p.x, z: p.z, tag } : { x: p.x, z: p.z };
+export function seatPoint(table, seat) {
+    const t = EATERY_LAYOUT.tables[table] ?? EATERY_LAYOUT.tables[0];
+    return pt({ x: t.x, z: t.z + (seat === 0 ? -EATERY_LAYOUT.seatOffset : EATERY_LAYOUT.seatOffset) }, 'seat');
+}
+/** 在店內（已進門未離開）的食客數。 */
+export function dinersInside(state) {
+    return state.diners.filter((d) => d.entered && (d.phase === 'waiting' || d.phase === 'eating' || d.phase === 'approach')).length;
+}
+export function dinerById(state, id) {
+    return state.diners.find((d) => d.id === id);
+}
+export function dinerBookEntry(state, key) {
+    let e = state.book[key];
+    if (!e) {
+        e = {
+            visits: 0,
+            servedVisits: 0,
+            totalSpend: 0,
+            dishCounts: { 'lu-rou': 0, 'dry-noodle': 0, greens: 0, soup: 0 },
+            sharedTables: 0,
+            angryLeaves: 0,
+            scaredLeaves: 0,
+            lastOutcome: 'none',
+            lastTablemate: '',
+            cooldownRemainSec: 0,
+            chats: 0,
+        };
+        state.book[key] = e;
+    }
+    return e;
+}
+/** 阿嬤記得的老樣子：點過 >= favoriteCount 次且最多次的菜。 */
+export function favoriteDish(entry) {
+    if (!entry)
+        return null;
+    let best = null;
+    let bestN = 0;
+    for (const d of DISHES) {
+        const n = entry.dishCounts[d.id];
+        if (n > bestN) {
+            bestN = n;
+            best = d.id;
+        }
+    }
+    return bestN >= EATERY.favoriteCount ? best : null;
+}
+/** 這位市民現在會不會迴避這間店（淨記仇門檻或怒離/嚇跑冷卻）。 */
+export function dinerAvoidsEatery(state, identity) {
+    if (identity.grudge - identity.grateful >= EATERY.avoidGrudge)
+        return true;
+    return (state.book[identity.key]?.cooldownRemainSec ?? 0) > 0;
+}
+const PERSONA_PATIENCE = {
+    foodie: 1.15,
+    grumpy: 0.6,
+    dancer: 0.9,
+    timid: 0.85,
+    showoff: 1.0,
+    sleepy: 1.3,
+};
+/** 人格口味權重（第一次來阿嬤還不認識你時照這個點）。 */
+const PERSONA_TASTE = {
+    foodie: { 'lu-rou': 5, 'dry-noodle': 3, greens: 1, soup: 2 },
+    grumpy: { 'lu-rou': 3, 'dry-noodle': 4, greens: 1, soup: 1 },
+    dancer: { 'lu-rou': 2, 'dry-noodle': 2, greens: 4, soup: 2 },
+    timid: { 'lu-rou': 2, 'dry-noodle': 2, greens: 2, soup: 4 },
+    showoff: { 'lu-rou': 5, 'dry-noodle': 2, greens: 1, soup: 1 },
+    sleepy: { 'lu-rou': 3, 'dry-noodle': 2, greens: 1, soup: 3 },
+};
+const NEED_LINES = {
+    hungry: ['餓扁了，阿嬤快上菜', '肚子叫整路了，就等這一碗'],
+    'after-work': ['下班來吃碗熱的，慰勞自己', '今天累死了，阿嬤的飯最療癒'],
+    treat: ['今天想吃點好的，來阿嬤這就對了', '犒賞自己，坐下來慢慢吃'],
+};
+const SCARED_LINES = [
+    '市長被通緝還敢來吃飯？！我先走了',
+    '警車在外面啦！這碗我不吃了',
+    '阿嬤我改天再來，今天太刺激了',
+];
+const ANGRY_LINES = [
+    '等太久了啦，阿嬤我改天再來',
+    '菜還沒好？我肚子都餓過頭了',
+    '尖峰時段等不起，先走了啦',
+];
+const pick = (arr, roll) => arr[Math.min(arr.length - 1, Math.floor(roll * arr.length))];
+const displayName = (d) => d.identity?.name ?? '客人';
+/** 願不願意跟這位桌友併桌：膽小只跟熟桌友併，暴躁會併但抱怨。 */
+function willingToShare(state, identity, persona, mate) {
+    if (persona !== 'timid')
+        return true;
+    if (!identity || !mate.identity)
+        return false;
+    return state.book[identity.key]?.lastTablemate === mate.identity.name;
+}
+/**
+ * 選位子：有空桌先坐空桌；但跟上次併桌聊得來的熟桌友在場時，
+ * 社交型人格會主動併過去。沒空桌才併陌生人（膽小拒併回 null，
+ * live 改徵別人或等位子空出來——併桌是社會規則不是硬塞）。
+ */
+export function chooseSeat(state, identity, persona, rng) {
+    const occupied = new Map();
+    for (const d of state.diners) {
+        // leave 的人還在桌邊起身走，座位不立刻釋放給下一個預約
+        if (d.phase === 'done')
+            continue;
+        occupied.set(d.table * 2 + d.seat, d);
+    }
+    const emptyTables = [];
+    const shareOptions = [];
+    for (let t = 0; t < EATERY_LAYOUT.tables.length; t++) {
+        const a = occupied.get(t * 2);
+        const b = occupied.get(t * 2 + 1);
+        if (!a && !b)
+            emptyTables.push(t);
+        else if (a && !b) {
+            if (willingToShare(state, identity, persona, a))
+                shareOptions.push({ table: t, seat: 1, shared: true, mateId: a.id });
+        }
+        else if (!a && b) {
+            if (willingToShare(state, identity, persona, b))
+                shareOptions.push({ table: t, seat: 0, shared: true, mateId: b.id });
+        }
+    }
+    // 熟桌友在場：社交型主動併過去（關係延續，不是每次重抽陌生人）
+    const knownMate = identity && persona !== 'timid' && persona !== 'grumpy'
+        ? shareOptions.find((o) => {
+            const mate = o.mateId !== null ? dinerById(state, o.mateId) : undefined;
+            return (mate?.identity !== undefined &&
+                mate.identity !== null &&
+                state.book[identity.key]?.lastTablemate === mate.identity.name);
+        })
+        : undefined;
+    if (knownMate && rng() < 0.8)
+        return knownMate;
+    if (emptyTables.length > 0) {
+        const table = pick(emptyTables, rng());
+        return { table, seat: rng() < 0.5 ? 0 : 1, shared: false, mateId: null };
+    }
+    if (shareOptions.length > 0)
+        return pick(shareOptions, rng());
+    return null;
+}
+function chooseDish(state, identity, persona, rng) {
+    const fav = identity ? favoriteDish(state.book[identity.key]) : null;
+    if (fav && rng() < 0.75)
+        return { dish: fav, usual: true };
+    const weights = PERSONA_TASTE[persona];
+    const total = DISHES.reduce((s, d) => s + weights[d.id], 0);
+    let roll = rng() * total;
+    for (const d of DISHES) {
+        roll -= weights[d.id];
+        if (roll <= 0)
+            return { dish: d.id, usual: false };
+    }
+    return { dish: 'lu-rou', usual: false };
+}
+const OUTCOME_PRIORITY = {
+    none: 0,
+    served: 1,
+    shared: 2,
+    helped: 2,
+    bumped: 2,
+    angry: 3,
+    scared: 3,
+};
+function noteOutcome(state, d, outcome, cooldownSec = 0) {
+    if (!d.identity)
+        return;
+    const entry = dinerBookEntry(state, d.identity.key);
+    if (OUTCOME_PRIORITY[outcome] >= OUTCOME_PRIORITY[entry.lastOutcome])
+        entry.lastOutcome = outcome;
+    if (cooldownSec > 0)
+        entry.cooldownRemainSec = Math.max(entry.cooldownRemainSec, cooldownSec);
+}
+function memoryLine(state, d) {
+    if (!d.identity)
+        return null;
+    const entry = state.book[d.identity.key];
+    if (!entry || entry.visits === 0)
+        return null;
+    const name = d.identity.name;
+    switch (entry.lastOutcome) {
+        case 'bumped':
+            return `${name}：上次市長撞翻我的湯，這次坐遠一點`;
+        case 'angry':
+            return `${name}：上次等太久先走了，阿嬤今天快一點喔`;
+        case 'scared':
+            return `${name}：上次市長被通緝嚇到我，今天應該沒事吧`;
+        case 'shared':
+            return entry.lastTablemate
+                ? `${name}：上次跟${entry.lastTablemate}併桌聊得很開心`
+                : `${name}：上次併桌認識新朋友，不錯`;
+        case 'helped':
+            return `${name}：上次市長幫我端菜，謝謝啦`;
+        case 'served': {
+            const fav = favoriteDish(entry);
+            return fav && entry.visits % 4 === 0
+                ? `${name}：阿嬤的${dishById(fav).name}我吃不膩啦`
+                : null;
+        }
+        default:
+            return null;
+    }
+}
+/**
+ * 生成一位食客（live 已徵用到真市民身體時呼叫）。沒位子/膽小
+ * 拒併/迴避中回 null，live 改徵別人或延後。座位在生成時預約，
+ * 併桌判定以當下佔位為準。
+ */
+export function spawnDiner(state, rng, identity = null) {
+    if (state.diners.length >= EATERY.maxDiners)
+        return null;
+    if (identity && state.diners.some((o) => o.identity?.key === identity.key))
+        return null;
+    if (identity && dinerAvoidsEatery(state, identity))
+        return null;
+    const personas = ['foodie', 'grumpy', 'dancer', 'timid', 'showoff', 'sleepy'];
+    const persona = identity?.persona ?? pick(personas, rng());
+    const choice = chooseSeat(state, identity, persona, rng);
+    if (!choice)
+        return null;
+    const book = identity ? state.book[identity.key] : undefined;
+    const regular = (book?.servedVisits ?? 0) >= EATERY.regularVisits;
+    const hostile = identity !== null && identity.grudge >= 3 && identity.grudge > identity.grateful;
+    const hunger = Math.max(0, Math.min(1, identity?.hunger ?? 0.4 + rng() * 0.5));
+    const need = identity?.need ?? (hunger >= 0.65 ? 'hungry' : rng() < 0.6 ? 'after-work' : 'treat');
+    const { dish, usual } = chooseDish(state, identity, persona, rng);
+    const seat = seatPoint(choice.table, choice.seat);
+    const d = {
+        id: state.nextId++,
+        identity,
+        persona,
+        mood: hostile ? -1 : regular ? 1 : 0,
+        phase: 'approach',
+        path: [
+            pt(EATERY_LAYOUT.stagingOut, 'staging'),
+            pt(EATERY_LAYOUT.doorInside, 'door'),
+            pt({ x: EATERY_LAYOUT.aisleX, z: EATERY_LAYOUT.doorInside.z }, 'aisle'),
+            pt({ x: EATERY_LAYOUT.aisleX, z: seat.z }, 'aisle'),
+            seat,
+        ],
+        table: choice.table,
+        seat: choice.seat,
+        shared: choice.shared,
+        dish,
+        usual,
+        egg: regular,
+        need,
+        hunger,
+        patienceT: (EATERY.patienceMin + rng() * (EATERY.patienceMax - EATERY.patienceMin)) *
+            PERSONA_PATIENCE[persona] *
+            (hostile ? 0.7 : 1) *
+            (1 - hunger * 0.12) +
+            (regular ? 10 : 0),
+        eatT: 0,
+        phaseT: 0,
+        arrived: false,
+        entered: false,
+        helped: false,
+        bumpCdT: 0,
+        rubCdT: 0,
+        chatCdT: 3 + rng() * 6,
+        chattedWith: [],
+    };
+    state.diners.push(d);
+    state.stats.spawned++;
+    state.spawnT =
+        EATERY.spawnIntervalMin + rng() * (EATERY.spawnIntervalMax - EATERY.spawnIntervalMin);
+    return d;
+}
+/** live 徵不到市民時延後再試。 */
+export function deferDinerSpawn(state, sec) {
+    state.spawnT = Math.max(state.spawnT, sec);
+}
+function leavePath(d) {
+    const seat = seatPoint(d.table, d.seat);
+    return [
+        pt({ x: EATERY_LAYOUT.aisleX, z: seat.z }, 'aisle'),
+        pt({ x: EATERY_LAYOUT.aisleX, z: EATERY_LAYOUT.doorInside.z }, 'aisle'),
+        pt(EATERY_LAYOUT.doorInside, 'door'),
+        pt(EATERY_LAYOUT.stagingOut, 'exit'),
+    ];
+}
+function startLeave(state, d) {
+    // 隊首離開要重置煮菜計時，下一位不繼承殘餘秒數
+    if (state.kitchen[0] === d.id)
+        state.cookT = 0;
+    state.kitchen = state.kitchen.filter((id) => id !== d.id);
+    d.phase = 'leave';
+    d.phaseT = 0;
+    d.arrived = false;
+    d.path = leavePath(d);
+}
+/** 身體走到 path[0] 時 live 呼叫；回傳要呈現的事件。 */
+export function arriveDiner(state, id, rng) {
+    const d = dinerById(state, id);
+    if (!d || d.path.length === 0)
+        return [];
+    const events = [];
+    const reached = d.path.shift();
+    if (reached?.tag === 'door' && d.phase === 'approach' && !d.entered) {
+        d.entered = true;
+        events.push({
+            type: 'entered',
+            dinerId: id,
+            citizenKey: d.identity?.key,
+            name: d.identity?.name,
+        });
+        if (d.identity) {
+            const memLine = memoryLine(state, d);
+            if (memLine !== null) {
+                dinerBookEntry(state, d.identity.key).lastOutcome = 'none';
+                events.push({
+                    type: 'diner-memory-line',
+                    dinerId: id,
+                    citizenKey: d.identity.key,
+                    name: d.identity.name,
+                    line: memLine,
+                });
+            }
+            const entry = dinerBookEntry(state, d.identity.key);
+            entry.visits++;
+            if (d.mood < 0) {
+                events.push({
+                    type: 'order-line',
+                    dinerId: id,
+                    citizenKey: d.identity.key,
+                    name: d.identity.name,
+                    line: `阿嬤：${d.identity.name}來啦……跟市長的事阿嬤都聽說了，先吃飯`,
+                });
+            }
+            else if (d.egg) {
+                // 台詞由這趟實際點的菜與加蛋衍生，不先宣布再被客人打臉
+                events.push({
+                    type: 'order-line',
+                    dinerId: id,
+                    citizenKey: d.identity.key,
+                    name: d.identity.name,
+                    line: `阿嬤：${d.identity.name}來啦！${dishById(d.dish).name}${d.usual ? '老樣子' : ''}加蛋，阿嬤記得`,
+                });
+            }
+            else if (entry.servedVisits >= EATERY.regularVisits - 1 && entry.servedVisits > 0) {
+                events.push({
+                    type: 'order-line',
+                    dinerId: id,
+                    citizenKey: d.identity.key,
+                    name: d.identity.name,
+                    line: `阿嬤：${d.identity.name}來啦，阿嬤記住你了`,
+                });
+            }
+        }
+        if (state.wantedInsideStars >= 1 || state.wantedAtDoorStars >= 2) {
+            events.push({ type: 'witnessed', dinerId: id });
+            if (state.wantedInsideStars >= 2 || state.wantedAtDoorStars >= 2) {
+                events.push(...scareOne(state, d, rng));
+                return events;
+            }
+        }
+    }
+    if (d.path.length > 0)
+        return events;
+    d.arrived = true;
+    d.phaseT = 0;
+    if (d.phase === 'approach') {
+        // 坐下點餐：進廚房佇列，阿嬤一道一道煮
+        d.phase = 'waiting';
+        state.kitchen.push(d.id);
+        if (d.usual)
+            state.stats.usualOrders++;
+        if (d.egg)
+            state.stats.eggs++;
+        const dish = dishById(d.dish);
+        // 併桌以坐下當下真的有人在桌邊為準（預約時的人可能還沒到/已走）
+        const mate = state.diners.find((o) => o.id !== d.id &&
+            o.table === d.table &&
+            o.entered &&
+            o.phase !== 'leave' &&
+            o.phase !== 'done');
+        d.shared = mate !== undefined;
+        events.push({
+            type: 'seated',
+            dinerId: id,
+            citizenKey: d.identity?.key,
+            name: d.identity?.name,
+            dish: d.dish,
+            need: d.need,
+            line: d.shared && mate
+                ? `${displayName(d)}：不好意思併桌喔，我點${dish.name}${d.usual ? '，老樣子' : ''}`
+                : `${displayName(d)}：阿嬤，${dish.name}${d.usual ? '老樣子' : '一份'}${d.egg ? '，謝謝加蛋' : ''}。${pick(NEED_LINES[d.need], rng())}`,
+        });
+        // 桌友記憶等真的聊過天才寫（坐下就寫會讓第一次併桌講成「又併到」）
+    }
+    else if (d.phase === 'leave') {
+        d.phase = 'done';
+        events.push({ type: 'done', dinerId: id, need: d.need });
+    }
+    return events;
+}
+function scareOne(state, d, rng) {
+    const wasEating = d.phase === 'eating';
+    startLeave(state, d);
+    state.stats.scared++;
+    if (wasEating)
+        state.stats.dineDash++; // 吃到一半跑掉，沒付錢
+    if (d.identity)
+        dinerBookEntry(state, d.identity.key).scaredLeaves++;
+    noteOutcome(state, d, 'scared', EATERY.scaredCooldownSec);
+    return [
+        {
+            type: 'scared',
+            dinerId: d.id,
+            line: `${displayName(d)}：${pick(SCARED_LINES, rng())}`,
+            citizenKey: d.identity?.key,
+            name: d.identity?.name,
+            grudgeDelta: d.identity ? 1 : undefined,
+        },
+    ];
+}
+/**
+ * 通緝玩家（>=2 星）在店內：食客嚇跑清場，廚房佇列清空；
+ * 還沒進門的就地取消不記仇（沒看見玩家）。
+ */
+export function scareDiners(state, rng) {
+    const events = [];
+    for (const d of [...state.diners]) {
+        if (d.phase === 'leave' || d.phase === 'done')
+            continue;
+        if (d.phase === 'approach' && !d.entered) {
+            d.phase = 'done';
+            d.path = [];
+            state.stats.scared++;
+            events.push({ type: 'done', dinerId: d.id });
+            continue;
+        }
+        events.push(...scareOne(state, d, rng));
+    }
+    state.kitchen = [];
+    state.cookT = 0;
+    return events;
+}
+const PHASE_TIMEOUT = {
+    approach: 80,
+    leave: 45,
+};
+/**
+ * 推進一幀規則：生成節奏、廚房佇列、等菜耐心、吃飯計時付錢、
+ * 併桌聊天、卡死保險。玩家不在附近時食客照常循環。
+ */
+export function tickEatery(state, dt, ctx, rng) {
+    const events = [];
+    const insideStars = ctx.playerInsideStars ?? 0;
+    state.wantedInsideStars = insideStars;
+    state.wantedAtDoorStars = ctx.playerAtDoorStars ?? 0;
+    if (insideStars >= 1) {
+        if (!state.witnessNotified && dinersInside(state) > 0) {
+            state.witnessNotified = true;
+            events.push({ type: 'witnessed' });
+        }
+        if (insideStars >= 2)
+            events.push(...scareDiners(state, rng));
+    }
+    else {
+        state.witnessNotified = false;
+    }
+    for (const d of state.diners) {
+        if (d.bumpCdT > 0)
+            d.bumpCdT -= dt;
+        if (d.rubCdT > 0)
+            d.rubCdT -= dt;
+        if (d.chatCdT > 0)
+            d.chatCdT -= dt;
+    }
+    for (const entry of Object.values(state.book))
+        if (entry.cooldownRemainSec > 0)
+            entry.cooldownRemainSec = Math.max(0, entry.cooldownRemainSec - dt);
+    state.spawnT -= dt;
+    if (state.spawnT <= 0 &&
+        state.diners.length < EATERY.maxDiners &&
+        insideStars < 2 &&
+        state.wantedAtDoorStars < 2) {
+        events.push({ type: 'want-diner' });
+        state.spawnT = 1.5;
+    }
+    // 廚房：一次只煮一道（阿嬤一個人），煮好喊名字上菜
+    if (state.kitchen.length > 0) {
+        const head = dinerById(state, state.kitchen[0] ?? -1);
+        if (head?.phase !== 'waiting') {
+            state.kitchen.shift();
+            state.cookT = 0;
+        }
+        else {
+            if (state.cookT <= 0)
+                state.cookT = dishById(head.dish).cookSec;
+            state.cookT -= dt;
+            if (state.cookT <= 0) {
+                state.kitchen.shift();
+                head.phase = 'eating';
+                head.phaseT = 0;
+                head.eatT =
+                    (EATERY.eatMin + rng() * (EATERY.eatMax - EATERY.eatMin)) *
+                        (head.persona === 'foodie' ? 0.8 : head.persona === 'sleepy' ? 1.25 : 1);
+                const dish = dishById(head.dish);
+                events.push({
+                    type: 'dish-served',
+                    dinerId: head.id,
+                    citizenKey: head.identity?.key,
+                    name: head.identity?.name,
+                    dish: head.dish,
+                    line: `阿嬤：${displayName(head)}，你的${dish.name}${head.egg ? '加蛋' : ''}好囉，趁熱吃`,
+                });
+                state.cookT = 0;
+            }
+        }
+    }
+    for (const d of [...state.diners]) {
+        d.phaseT += dt;
+        const timeout = PHASE_TIMEOUT[d.phase];
+        if (timeout !== undefined && d.phaseT > timeout && !d.arrived) {
+            state.kitchen = state.kitchen.filter((id) => id !== d.id);
+            state.diners = state.diners.filter((o) => o.id !== d.id);
+            state.stats.stuck++;
+            events.push({ type: 'stuck', dinerId: d.id });
+            continue;
+        }
+        if (d.phase === 'waiting') {
+            d.patienceT -= dt;
+            if (d.patienceT <= 0) {
+                state.stats.leftAngry++;
+                if (d.identity)
+                    dinerBookEntry(state, d.identity.key).angryLeaves++;
+                noteOutcome(state, d, 'angry', EATERY.angryCooldownSec);
+                events.push({
+                    type: 'left-angry',
+                    dinerId: d.id,
+                    line: `${displayName(d)}：${pick(ANGRY_LINES, rng())}`,
+                    citizenKey: d.identity?.key,
+                    name: d.identity?.name,
+                });
+                startLeave(state, d);
+            }
+        }
+        else if (d.phase === 'eating') {
+            d.eatT -= dt;
+            if (d.eatT <= 0) {
+                const dish = dishById(d.dish);
+                state.stats.served++;
+                state.stats.till += dish.price;
+                const sharedChat = d.chattedWith.length > 0;
+                noteOutcome(state, d, sharedChat ? 'shared' : 'served');
+                if (d.identity) {
+                    const entry = dinerBookEntry(state, d.identity.key);
+                    entry.totalSpend += dish.price;
+                    entry.dishCounts[d.dish]++;
+                    entry.servedVisits++;
+                    entry.cooldownRemainSec = Math.max(entry.cooldownRemainSec, EATERY.satietyCooldownSec);
+                }
+                events.push({
+                    type: 'paid',
+                    dinerId: d.id,
+                    citizenKey: d.identity?.key,
+                    name: d.identity?.name,
+                    dish: d.dish,
+                    need: d.need,
+                    spend: dish.price,
+                    hungerClear: Math.min(1, dish.hungerClear + (d.egg ? 0.1 : 0)),
+                    line: `${displayName(d)}：吃飽了，阿嬤的手藝沒話說，錢放桌上囉`,
+                    grudgeDelta: d.identity && d.mood >= 0 && d.identity.grudge > 0 ? -1 : undefined,
+                });
+                startLeave(state, d);
+            }
+        }
+    }
+    state.diners = state.diners.filter((d) => d.phase !== 'done');
+    /* 併桌聊天：同桌兩位都坐定才聊，每對每趟一次，補耐心不給貨幣。
+     * 熟桌友台詞不同——關係有延續，不是每次重抽陌生人。 */
+    for (const a of state.diners) {
+        if (!a.entered || !a.arrived || a.chatCdT > 0)
+            continue;
+        if (a.phase !== 'waiting' && a.phase !== 'eating')
+            continue;
+        const b = state.diners.find((o) => o.id !== a.id &&
+            o.table === a.table &&
+            o.entered &&
+            o.arrived &&
+            (o.phase === 'waiting' || o.phase === 'eating') &&
+            !a.chattedWith.includes(o.id));
+        if (!b || rng() >= dt * 0.05)
+            continue;
+        a.chattedWith.push(b.id);
+        b.chattedWith.push(a.id);
+        a.chatCdT = 30;
+        b.chatCdT = 30;
+        a.patienceT += EATERY.chatPatienceBonus;
+        b.patienceT += EATERY.chatPatienceBonus;
+        if (a.mood < 2)
+            a.mood++;
+        if (b.mood < 2)
+            b.mood++;
+        if (a.identity)
+            dinerBookEntry(state, a.identity.key).chats++;
+        if (b.identity)
+            dinerBookEntry(state, b.identity.key).chats++;
+        if (a.identity && b.identity) {
+            const ea = dinerBookEntry(state, a.identity.key);
+            const eb = dinerBookEntry(state, b.identity.key);
+            ea.sharedTables++;
+            eb.sharedTables++;
+            ea.lastTablemate = b.identity.name;
+            eb.lastTablemate = a.identity.name;
+        }
+        state.stats.sharedChats++;
+        const known = a.identity !== null &&
+            b.identity !== null &&
+            state.book[a.identity.key]?.lastTablemate === b.identity.name;
+        events.push({
+            type: 'table-chat',
+            dinerId: a.id,
+            citizenKey: a.identity?.key,
+            name: a.identity?.name,
+            line: known
+                ? `${displayName(a)}：${displayName(b)}又併到同一桌啦，你也點${dishById(b.dish).name}喔`
+                : `${displayName(a)}：${displayName(b)}你常來喔？阿嬤的${dishById(a.dish).name}真的好吃`,
+        });
+    }
+    return events;
+}
+const HELP_LINES = {
+    foodie: '市長幫我端菜？那我不客氣開動啦',
+    grumpy: '動作快一點啦……謝了',
+    dancer: '市長端菜都有節奏感',
+    timid: '謝、謝謝市長，剛才等得好緊張',
+    showoff: '大家看，市長親自幫我上菜',
+    sleepy: '菜來了？那我吃完再睡……謝謝',
+};
+const RUB_LINES = {
+    foodie: '市長也想吃嗎？分你一口……就一口',
+    grumpy: '蹭什麼蹭，湯要灑了……好啦',
+    dancer: '市長坐這桌一起吃啊',
+    timid: '市長好乖，不吵我吃飯',
+    showoff: '市長最喜歡跟我同桌了',
+    sleepy: '暖暖的……吃飽想睡……',
+};
+const BUMP_LINES = {
+    foodie: '欸！我的飯差點翻啦！',
+    grumpy: '走路不看路喔市長！',
+    dancer: '哎呀，筷子都掉了',
+    timid: '嗚……不要撞桌子啦……',
+    showoff: '市長！大家都在看欸！',
+    sleepy: '……被撞醒了啦',
+};
+export function interactDiner(state, id, action) {
+    const fail = {
+        ok: false,
+        line: '',
+        grudgeDelta: 0,
+        gratefulDelta: 0,
+        left: false,
+    };
+    const d = dinerById(state, id);
+    if (!d || d.phase === 'leave' || d.phase === 'done')
+        return fail;
+    if (d.phase === 'approach' && !d.entered)
+        return fail;
+    if (action === 'help-serve') {
+        // 只有他的菜正在煮時幫得上忙（端菜加速），每趟一次
+        if (d.helped || d.phase !== 'waiting' || state.kitchen[0] !== d.id)
+            return fail;
+        d.helped = true;
+        noteOutcome(state, d, 'helped');
+        d.mood = Math.min(2, d.mood + 1);
+        d.patienceT += 12;
+        state.cookT *= 0.35;
+        return {
+            ok: true,
+            line: `${displayName(d)}：${HELP_LINES[d.persona]}`,
+            grudgeDelta: 0,
+            gratefulDelta: 0,
+            left: false,
+        };
+    }
+    if (action === 'rub') {
+        if (d.rubCdT > 0)
+            return fail;
+        d.rubCdT = 10;
+        d.patienceT += 4;
+        if (d.mood < 0)
+            d.mood++;
+        return {
+            ok: true,
+            line: `${displayName(d)}：${RUB_LINES[d.persona]}`,
+            grudgeDelta: 0,
+            gratefulDelta: 0,
+            left: false,
+        };
+    }
+    // bump
+    if (d.bumpCdT > 0)
+        return fail;
+    d.bumpCdT = EATERY.bumpCooldownSec;
+    const spilled = d.phase === 'eating';
+    d.mood = Math.max(-2, d.mood - (spilled ? 2 : 1));
+    d.patienceT -= d.persona === 'timid' ? 14 : d.persona === 'grumpy' ? 10 : 8;
+    const left = spilled || d.mood <= -2 || d.patienceT <= 0;
+    noteOutcome(state, d, left ? 'angry' : 'bumped', left ? EATERY.angryCooldownSec : 0);
+    if (left) {
+        state.stats.leftAngry++;
+        if (d.identity)
+            dinerBookEntry(state, d.identity.key).angryLeaves++;
+        startLeave(state, d);
+    }
+    return {
+        ok: true,
+        line: left
+            ? spilled
+                ? `${displayName(d)}：湯都翻了啦！市長你給我記住！`
+                : `${displayName(d)}：不吃了啦！市長你給我記住！`
+            : `${displayName(d)}：${BUMP_LINES[d.persona]}`,
+        grudgeDelta: d.identity ? 1 : 0,
+        gratefulDelta: 0,
+        left,
+    };
+}
+export function serializeEateryBook(state) {
+    return { book: JSON.parse(JSON.stringify(state.book)) };
+}
+export function restoreEateryBook(state, saved) {
+    if (typeof saved !== 'object' || saved === null)
+        return false;
+    const s = saved;
+    const num = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+    if (typeof s.book === 'object' && s.book !== null) {
+        state.book = {};
+        const outcomes = [
+            'none',
+            'served',
+            'shared',
+            'helped',
+            'bumped',
+            'angry',
+            'scared',
+        ];
+        for (const [key, raw] of Object.entries(s.book)) {
+            if (typeof raw !== 'object' || raw === null)
+                continue;
+            const e = raw;
+            const dc = typeof e.dishCounts === 'object' && e.dishCounts !== null
+                ? e.dishCounts
+                : {};
+            const dishTotal = num(dc['lu-rou']) + num(dc['dry-noodle']) + num(dc['greens']) + num(dc['soup']);
+            state.book[key] = {
+                visits: num(e.visits),
+                servedVisits: Math.max(num(e.servedVisits), Math.min(num(e.visits), dishTotal)),
+                totalSpend: num(e.totalSpend),
+                dishCounts: {
+                    'lu-rou': num(dc['lu-rou']),
+                    'dry-noodle': num(dc['dry-noodle']),
+                    greens: num(dc['greens']),
+                    soup: num(dc['soup']),
+                },
+                sharedTables: num(e.sharedTables),
+                angryLeaves: num(e.angryLeaves),
+                scaredLeaves: num(e.scaredLeaves),
+                lastOutcome: outcomes.includes(e.lastOutcome)
+                    ? e.lastOutcome
+                    : 'none',
+                lastTablemate: typeof e.lastTablemate === 'string' ? e.lastTablemate.slice(0, 24) : '',
+                cooldownRemainSec: Math.min(300, num(e.cooldownRemainSec)),
+                chats: num(e.chats),
+            };
+        }
+    }
+    return true;
+}

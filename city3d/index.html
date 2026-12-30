@@ -342,6 +342,10 @@ import { SHOP, createShopState, tickShop, spawnCustomer, deferSpawn, arriveCusto
   serializeClerkMemory, restoreClerkMemory, pickCounterInteract, spotLabelWithPrice,
   interactCustomer, consumeStock, serializeShopBook, restoreShopBook }
   from './shop.js'; // 超商活人循環規則唯一實作在 app/src/systems/shop.ts
+import { EATERY, EATERY_LAYOUT, createEateryState, tickEatery, spawnDiner,
+  deferDinerSpawn, arriveDiner, scareDiners, dinersInside, dinerById,
+  interactDiner, serializeEateryBook, restoreEateryBook }
+  from './eatery.js'; // 小吃店活人循環規則唯一實作在 app/src/systems/eatery.ts
 import { mulberry32, randomGenome, nextGeneration, meanGenome, evolveShops,
   shopDemand, jumiMutationFor, ecologyStep, generationLine, SHOP_KINDS,
   MUTATION_INFO } from './evolution.js'; // 演化規則唯一實作在 app/src/systems/evolution.ts
@@ -1808,6 +1812,7 @@ function updateAgents(dt, t) {
     }
     if (a.crowd) { crowdCitizenStep(a, i, dt, t); return; } // 群體行為接管移動
     if (a.shop) { shopCitizenStep(a, i, dt, t); return; } // 超商顧客接管移動
+    if (a.eatery) { eateryCitizenStep(a, i, dt, t); return; } // 小吃店食客接管移動
     const citBase = a.speed, citF = trafficCitizenFactor(a, dt, t);
     a.speed = citBase * citF; // 等小綠人=0,趕路/闖紅燈加速,退回負值
     stepAgent(a, dt, 0.4);
@@ -3915,7 +3920,7 @@ function updateNamed(dt, t) {
         n.fleeX /= fl; n.fleeZ /= fl; }
       continue;
     }
-    if (n.shopId) { // 在超商當顧客：身體由 shop 迴圈驅動，作息暫停不瞬移
+    if (n.shopId || n.eateryId) { // 在店裡當顧客/食客：身體由店迴圈驅動，作息暫停不瞬移
       n.bubble.update(dt);
       const pdS = Math.hypot(player.x - n.x, player.z - n.z);
       n.nameSp.material.opacity = clamp((26 - pdS) / 12, 0, 1) * 0.92;
@@ -5400,7 +5405,7 @@ function releaseCitizen(a) {
 function startGather(cx, cz, count = 7) {
   if (crowdState.gatherCd > 0) return 0;
   const cand = citizens
-    .filter(a => !a.crowd && !a.shop && !(a.flyT > 0))
+    .filter(a => !a.crowd && !a.shop && !a.eatery && !(a.flyT > 0))
     .map(a => ({ a, p: citizenPos(a) }))
     .filter(o => Math.hypot(o.p.x - cx, o.p.z - cz) < 56)
     .sort((u, v) => (Math.hypot(u.p.x - cx, u.p.z - cz)
@@ -5427,7 +5432,7 @@ function startGather(cx, cz, count = 7) {
 /* 成群逃跑:爆炸/警車/撞人時附近市民往反方向跑、互相推擠散開 */
 function startFlee(cx, cz, radius, count, source = 'blast') {
   const cand = citizens
-    .filter(a => !(a.flyT > 0) && !a.shop && (!a.crowd || a.crowd.kind === 'gather'))
+    .filter(a => !(a.flyT > 0) && !a.shop && !a.eatery && (!a.crowd || a.crowd.kind === 'gather'))
     .map(a => ({ a, p: citizenPos(a) }))
     .filter(o => Math.hypot(o.p.x - cx, o.p.z - cz) < radius)
     .sort((u, v) => Math.hypot(u.p.x - cx, u.p.z - cz)
@@ -5541,7 +5546,7 @@ function makeQueue(anchor, dirAngle, count, label) {
     slots: queueSlots(anchor, dirAngle, count, 1.9, 0),
     advanceT: rr(4, 7), scoldCd: 0, members: [] };
   const cand = citizens
-    .filter(a => !a.crowd && !a.shop)
+    .filter(a => !a.crowd && !a.shop && !a.eatery)
     .map(a => ({ a, p: citizenPos(a) }))
     .sort((u, v) => (Math.hypot(u.p.x - anchor.x, u.p.z - anchor.z)
                       - (u.a.genome ? u.a.genome.appetite * 30 : 0))
@@ -6264,6 +6269,14 @@ function updateInteriors(dt, t) {
           ? '客人看見你躲進來了！他們會跟警察說啦'
           : '市長外面警車在找你啦……阿珠不報警，但阿珠記住了', 3.6);
       } else cur.clerk.bubble.say(greet.line, 3.4); // 1 星招呼含三態台詞,不被蓋掉
+    } else if (cur.def.kind === 'eatery' && stars >= 2) {
+      // 食客看見通緝市長進門：嚇跑清場(阿嬤本人 8 秒察覺是另一條)
+      hideWitnessed = true;
+      const hadDiners = dinersInside(eateryState) > 0;
+      handleEateryEvents(scareDiners(eateryState, rand));
+      cur.clerk.bubble.say(hadDiners
+        ? '客人被你嚇跑啦！阿嬤的湯都涼了'
+        : '焗米外面警車在找你啦……先躲櫃台後面', 3.6);
     } else {
       // 廟公伯/阿嬤約 8 秒後察覺(見下方連續躲藏檢查),進門先招呼
       cur.clerk.bubble.say(hideWitnessed ? '警車看見你進來了！他們在門口等啦'
@@ -6388,7 +6401,7 @@ function recruitShopCustomer() {
       const dist = Math.hypot(n.x - doorX, n.z - doorZ);
       return { n, need, dist,
         score: n.hunger * 2 + (afterWork ? 0.5 : 0) - dist / 240,
-        ok: need !== null && !n.shopId && !n.shopReturn && n.followT <= 0 && !(n.flyT > 0)
+        ok: need !== null && !n.shopId && !n.eateryId && !n.shopReturn && n.followT <= 0 && !(n.flyT > 0)
           && n.name !== '阿珠' && n.name !== '建國' && n.grudge - n.grateful < 4
           && !((shopState.book[n.name]?.cooldownRemainSec ?? 0) > 0) // 迴避冷卻中不佔名額
           && !(cyc >= 24 && cyc < 48) // 上班時段不徵用
@@ -6413,7 +6426,7 @@ function recruitShopCustomer() {
     }
   }
   const cand = citizens
-    .filter(a => !a.crowd && !a.shop && !(a.flyT > 0))
+    .filter(a => !a.crowd && !a.shop && !a.eatery && !(a.flyT > 0))
     .map(a => ({ a, p: citizenPos(a) }))
     .filter(o => Math.hypot(o.p.x - doorX, o.p.z - doorZ) < 85
       && !inInteriorFootprint(o.p.x, o.p.z, -0.3))
@@ -6659,7 +6672,7 @@ function updateShop(dt, t) {
   // playerInsideStars:規則層目擊/嚇跑/堵新客(星數在店內升到2也照嚇)
   handleShopEvents(tickShop(shopState, dt,
     { playerNear, stars, now: game.elapsed, playerInsideStars: inside ? stars : 0 }, rand));
-  for (const n of named) if (n.shopId) namedCustomerStep(n, dt, t);
+  for (const n of named) if (n.shopId && !(n.flyT > 0)) namedCustomerStep(n, dt, t);
   // 衝撞顧客：高速撞上店內客人=插隊被瞪+記仇（規則層冷卻防連環）
   if (inside && player.speed > 9.5 && !player.vehicle) {
     for (const c of shopState.customers) {
@@ -6693,6 +6706,7 @@ function stepShop(dt = 0.25, steps = 1) {
   for (let k = 0; k < steps; k++) {
     game.elapsed += dt;
     updateShop(dt, game.elapsed);
+    updateEatery(dt, game.elapsed);
     updateNamed(dt, game.elapsed); // 作息/飢餓一起走,需求徵用才跟真迴圈一致
     updateAgents(dt, game.elapsed); // 路網市民/貨車一起動,徵用池才會補人
   }
@@ -6726,6 +6740,319 @@ function deliverShopOrder() {
   shopSite.clerk.bubble.say(`謝謝市長！工錢 ${reward} 罐蓋`, 3.2);
   burst(player.x, player.y + 2.2, player.z, 0xffd23e, 22, 7);
   meowSound(0.6, true);
+}
+
+
+/* ================= 阿嬤小吃店活人循環（2026-12-30） =================
+   社會規則跟超商不同：併桌（客滿跟陌生人同桌、膽小拒併、熟桌友
+   優先）、阿嬤記口味（老樣子+常客加蛋）、廚房一次一道等菜耐心。
+   規則在 app/src/systems/eatery.ts，這裡只徵用市民身體+渲染+膠水。 */
+const eaterySite = INTERIOR_SITES.find(s => s.def.kind === 'eatery');
+const eateryState = createEateryState();
+restoreEateryBook(eateryState, store.get('eatery_diner_book', null));
+function saveEateryBook() { store.set('eatery_diner_book', serializeEateryBook(eateryState)); }
+const eateryBodies = new Map(); // dinerId -> citizen agent
+const eateryBowls = new Map(); // dinerId -> 桌上那碗（上菜才出現）
+function showBowl(d) {
+  hideBowl(d.id);
+  const table = EATERY_LAYOUT.tables[d.table];
+  const bowl = new THREE.Group();
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.3, 0.34, 12),
+    std(0xfff4e2, 0.6));
+  const soup = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 12),
+    std(d.dish === 'greens' ? 0x57c98a : 0xc96a2e, 0.5));
+  soup.position.y = 0.16;
+  bowl.add(cup, soup);
+  bowl.position.set(eaterySite.x + table.x, eaterySite.floorY + 1.42,
+    eaterySite.z + table.z + (d.seat === 0 ? -0.45 : 0.45));
+  scene.add(bowl);
+  eateryBowls.set(d.id, bowl);
+}
+function hideBowl(id) {
+  const bowl = eateryBowls.get(id);
+  if (bowl) { scene.remove(bowl);
+    bowl.traverse(o => { if (o.geometry) o.geometry.dispose();
+      if (o.material) o.material.dispose(); });
+    eateryBowls.delete(id); }
+}
+function releaseEateryCitizen(a) {
+  if (a.eatery) { eateryBodies.delete(a.eatery); hideBowl(a.eatery); }
+  a.eatery = null; a.eateryScared = false;
+  releaseCitizen(a);
+}
+function releaseNamedDiner(n) {
+  if (n.eateryId) { eateryBodies.delete(n.eateryId); hideBowl(n.eateryId); }
+  n.eateryId = null; n.eateryScared = false; n.shopReturn = true; // 走回作息
+  saveEateryBook();
+}
+function recruitDiner() {
+  const doorX = eaterySite.x + eaterySite.def.doorX, doorZ = eaterySite.z + eaterySite.def.d / 2;
+  // 需求驅動：餓了坐下來吃一頓/下班吃熱的/犒賞；沒需求不來。
+  // 記仇>=4 或剛怒離冷卻的人迴避（規則層也會擋）；膽小拒併桌時
+  // spawnDiner 回 null，換下一位候選，不把名額硬塞給他。
+  const namedCand = named
+    .map(n => { const cyc = (namedClock + n.phase) % 84;
+      const afterWork = cyc >= 48 && cyc < 72;
+      const need = n.hunger >= 0.55 ? 'hungry'
+        : afterWork && n.hunger >= 0.42 ? 'after-work'
+        : cyc >= 72 && n.hunger >= 0.38 && n.persona !== 'sleepy' ? 'treat' : null;
+      const dist = Math.hypot(n.x - doorX, n.z - doorZ);
+      return { n, need, dist,
+        score: n.hunger * 2 + (afterWork ? 0.5 : 0) - dist / 260,
+        ok: need !== null && !n.shopId && !n.eateryId && !n.shopReturn && n.followT <= 0
+          && !(n.flyT > 0) && n.name !== '阿珠' && n.name !== '建國'
+          && n.grudge - n.grateful < 4
+          && !((eateryState.book[n.name]?.cooldownRemainSec ?? 0) > 0)
+          && !(cyc >= 24 && cyc < 48)
+          && !quests.some(q => q.giver === n.idx && q.state === 'active')
+          && dist < 260 }; })
+    .filter(o => o.ok)
+    .sort((u, v) => v.score - u.score);
+  if (namedCand.length && rand() < 0.9) {
+    const start = Math.floor(rand() * Math.min(3, namedCand.length));
+    for (let k = 0; k < Math.min(3, namedCand.length); k++) {
+      const pickN = namedCand[(start + k) % Math.min(3, namedCand.length)];
+      const n = pickN.n;
+      const d = spawnDiner(eateryState, rand,
+        { key: n.name, name: n.name, persona: n.persona, grudge: n.grudge,
+          grateful: n.grateful, need: pickN.need, hunger: n.hunger });
+      if (d) {
+        n.eateryId = d.id; n.eateryScared = false;
+        eateryBodies.set(d.id, n);
+        return;
+      }
+    }
+  }
+  const cand = citizens
+    .filter(a => !a.crowd && !a.shop && !a.eatery && !(a.flyT > 0))
+    .map(a => ({ a, p: citizenPos(a) }))
+    .filter(o => Math.hypot(o.p.x - doorX, o.p.z - doorZ) < 85
+      && !inInteriorFootprint(o.p.x, o.p.z, -0.3))
+    .sort((u, v) => Math.hypot(u.p.x - doorX, u.p.z - doorZ)
+      - Math.hypot(v.p.x - doorX, v.p.z - doorZ));
+  if (!cand.length) { deferDinerSpawn(eateryState, 5); return; }
+  const { a, p } = cand[0];
+  const d = spawnDiner(eateryState, rand);
+  if (!d) { deferDinerSpawn(eateryState, 5); return; }
+  a.x = p.x; a.z = p.z; a.eatery = d.id; a.eateryScared = false;
+  a.eateryY = eaterySite.floorY;
+  eateryBodies.set(d.id, a);
+}
+function handleEateryEvents(events) {
+  for (const ev of events) {
+    const body = ev.dinerId !== undefined ? eateryBodies.get(ev.dinerId) : null;
+    const audible = body && Math.hypot(body.x - player.x, body.z - player.z) < 42;
+    if (ev.type === 'want-diner') recruitDiner();
+    else if (ev.type === 'witnessed') {
+      if (currentInterior() === eaterySite && wantedStars(player.offenses) >= 1) {
+        if (!hideWitnessed)
+          eaterySite.clerk.bubble.say('客人看見你躲進來了！他們會跟警察說啦', 3.6);
+        hideWitnessed = true;
+      }
+    } else if (ev.type === 'scared') {
+      if (body) body.eateryScared = true;
+      if (ev.dinerId !== undefined) hideBowl(ev.dinerId);
+      applyCitizenDelta(ev.citizenKey, ev.grudgeDelta, ev.gratefulDelta);
+      if (audible && ev.line) sayCustomer(body, ev.line);
+      saveEateryBook();
+    } else if (ev.type === 'diner-memory-line' || ev.type === 'table-chat'
+        || ev.type === 'seated' || ev.type === 'left-angry') {
+      if (audible && ev.line) sayCustomer(body, ev.line);
+      saveEateryBook();
+    } else if (ev.type === 'order-line' || ev.type === 'dish-served') {
+      // 阿嬤喊的：上菜時碗真的出現在桌上
+      if (ev.type === 'dish-served' && ev.dinerId !== undefined) {
+        const d = dinerById(eateryState, ev.dinerId);
+        if (d) showBowl(d);
+      }
+      if (ev.line && Math.hypot(player.x - eaterySite.x, player.z - eaterySite.z) < 42)
+        eaterySite.clerk.bubble.say(ev.line, 3);
+    } else if (ev.type === 'paid') {
+      if (audible && ev.line) sayCustomer(body, ev.line);
+      if (ev.dinerId !== undefined) hideBowl(ev.dinerId);
+      applyCitizenDelta(ev.citizenKey, ev.grudgeDelta, ev.gratefulDelta);
+      // 吃一頓真的解飢餓（比超商買罐頭解得多，但花了時間等）
+      if (body && body.hunger !== undefined && ev.hungerClear) {
+        body.hunger = Math.max(0.05, body.hunger - ev.hungerClear);
+        saveNamed(body);
+      }
+      if (audible && rand() < 0.6)
+        eaterySite.clerk.bubble.say(ev.name ? `${ev.name}吃飽啦，路上小心` : '謝謝惠顧！', 2.2);
+      saveEateryBook();
+    } else if (ev.type === 'done' || ev.type === 'stuck') {
+      if (body && body.eateryId) releaseNamedDiner(body);
+      else if (body) releaseEateryCitizen(body);
+      else if (ev.dinerId !== undefined) hideBowl(ev.dinerId);
+    }
+  }
+}
+/* 食客身體一步（路人）：走路徑點、坐下降低身體面對桌子。 */
+function eateryCitizenStep(a, i, dt, t) {
+  const d = dinerById(eateryState, a.eatery);
+  if (!d || d.phase === 'done') { releaseEateryCitizen(a); }
+  let heading = a.heading || Math.PI, moving = false;
+  const target = d && d.phase !== 'done' ? d.path[0] : null;
+  if (target) {
+    const tx = eaterySite.x + target.x, tz = eaterySite.z + target.z;
+    const dx = tx - a.x, dz = tz - a.z, dist = Math.hypot(dx, dz);
+    if (dist < 0.55) {
+      handleEateryEvents(arriveDiner(eateryState, d.id, rand));
+    } else {
+      let dirx = dx / dist, dirz = dz / dist;
+      const ignore = ['shoulder', 'scooter', 'bike'];
+      const inside = inInteriorFootprint(a.x, a.z, 1.5);
+      if (!inside && hitsSolid(a.x + dirx * 2.4, a.z + dirz * 2.4, 0.4, eaterySite.floorY, ignore)) {
+        for (const rot of [0.95, -0.95, 1.7, -1.7]) {
+          const cs = Math.cos(rot), sn = Math.sin(rot);
+          const rx = dirx * cs - dirz * sn, rz = dirx * sn + dirz * cs;
+          if (!hitsSolid(a.x + rx * 2.4, a.z + rz * 2.4, 0.4, eaterySite.floorY, ignore)) {
+            dirx = rx; dirz = rz; break;
+          }
+        }
+      }
+      const speed = a.eateryScared ? 6.4
+        : d.phase === 'approach' ? 5.4 : d.phase === 'leave' ? 4.8 : 3.7;
+      const step = Math.min(dist, speed * dt);
+      const nx = a.x + dirx * step, nz = a.z + dirz * step;
+      const ox = a.x, oz = a.z;
+      if (a.eateryGhostT > 0) { a.eateryGhostT -= dt; a.x = nx; a.z = nz; }
+      else if (!hitsSolid(nx, nz, 0.4, eaterySite.floorY, ignore)) { a.x = nx; a.z = nz; }
+      else if (!hitsSolid(nx, a.z, 0.4, eaterySite.floorY, ignore)) a.x = nx;
+      else if (!hitsSolid(a.x, nz, 0.4, eaterySite.floorY, ignore)) a.z = nz;
+      if (Math.hypot(a.x - ox, a.z - oz) < step * 0.25) {
+        a.eateryBlockT = (a.eateryBlockT || 0) + dt;
+        if (a.eateryBlockT > 2.5) { a.eateryGhostT = 1.2; a.eateryBlockT = 0; }
+      } else a.eateryBlockT = 0;
+      heading = Math.atan2(dirx, dirz); moving = true;
+    }
+  } else if (d) { // 坐定面對桌子（北位面南、南位面北）
+    heading = d.seat === 0 ? 0 : Math.PI;
+  }
+  a.heading = heading;
+  const seated = d && d.arrived && (d.phase === 'waiting' || d.phase === 'eating');
+  a.eateryY = (a.eateryY ?? eaterySite.floorY)
+    + (eaterySite.floorY - (a.eateryY ?? eaterySite.floorY)) * Math.min(1, dt * 5);
+  const bob = moving ? Math.abs(Math.sin(t * 7 + a.phase)) * 0.14 : 0;
+  const sitDrop = seated ? 0.55 : 0;
+  dummy.rotation.set(a.eateryScared && moving ? 0.28 : 0, heading,
+    Math.sin(t * 7 + a.phase) * 0.06);
+  dummy.position.set(a.x, a.eateryY + 1.05 * a.scale + bob - sitDrop, a.z);
+  dummy.scale.setScalar(a.scale); dummy.updateMatrix();
+  citBody.setMatrixAt(i, dummy.matrix);
+  dummy.position.y = a.eateryY + 2.05 * a.scale + bob - sitDrop; dummy.updateMatrix();
+  citHead.setMatrixAt(i, dummy.matrix);
+  dummy.position.set(0, -99, 0); dummy.scale.setScalar(0.001);
+  dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+  phoneMesh.setMatrixAt(i, dummy.matrix);
+  phoneMesh.instanceMatrix.needsUpdate = true;
+}
+/* 具名食客身體一步：同契約，坐下吃飯身體降低、面對桌子。 */
+function namedDinerStep(n, dt, t) {
+  const d = dinerById(eateryState, n.eateryId);
+  if (!d || d.phase === 'done') { releaseNamedDiner(n); return; }
+  const target = d.path[0];
+  let moving = false, heading = n.group.rotation.y;
+  if (target) {
+    const tx = eaterySite.x + target.x, tz = eaterySite.z + target.z;
+    const dx = tx - n.x, dz = tz - n.z, dist = Math.hypot(dx, dz);
+    if (dist < 0.55) handleEateryEvents(arriveDiner(eateryState, d.id, rand));
+    else {
+      const speed = n.eateryScared ? 7.2
+        : d.phase === 'approach' ? 7.0 : d.phase === 'leave' ? 5.2 : 3.7;
+      let dirx = dx / dist, dirz = dz / dist;
+      const ignore = ['shoulder', 'scooter', 'bike'];
+      if (!inInteriorFootprint(n.x, n.z, 1.5)
+        && hitsSolid(n.x + dirx * 2.4, n.z + dirz * 2.4, 0.4, eaterySite.floorY, ignore)) {
+        for (const rot of [0.95, -0.95, 1.7, -1.7]) {
+          const cs = Math.cos(rot), sn = Math.sin(rot);
+          const rx = dirx * cs - dirz * sn, rz = dirx * sn + dirz * cs;
+          if (!hitsSolid(n.x + rx * 2.4, n.z + rz * 2.4, 0.4, eaterySite.floorY, ignore)) {
+            dirx = rx; dirz = rz; break;
+          }
+        }
+      }
+      const step = Math.min(dist, speed * dt);
+      const nx = n.x + dirx * step, nz = n.z + dirz * step;
+      if (!hitsSolid(nx, nz, 0.4, eaterySite.floorY, ignore)) { n.x = nx; n.z = nz; }
+      else if (!hitsSolid(nx, n.z, 0.4, eaterySite.floorY, ignore)) n.x = nx;
+      else if (!hitsSolid(n.x, nz, 0.4, eaterySite.floorY, ignore)) n.z = nz;
+      else { n.eateryBlockT = (n.eateryBlockT || 0) + dt;
+        if (n.eateryBlockT > 2.5) { n.x = nx; n.z = nz; n.eateryBlockT = 0; } }
+      heading = Math.atan2(dx, dz); moving = true;
+    }
+  } else heading = d.seat === 0 ? 0 : Math.PI;
+  const seated = d.arrived && (d.phase === 'waiting' || d.phase === 'eating');
+  n.eateryY = (n.eateryY ?? eaterySite.floorY)
+    + (eaterySite.floorY - (n.eateryY ?? eaterySite.floorY)) * Math.min(1, dt * 5);
+  n.group.position.set(n.x,
+    n.eateryY + (moving ? Math.abs(Math.sin(t * 8 + n.phase)) * 0.14 : 0)
+      - (seated ? 0.55 : 0), n.z);
+  n.group.rotation.y = heading;
+  if (n.gnmLoaded) {
+    const swing = moving ? Math.sin(t * 8 + n.phase) * 0.62 : 0;
+    n.legs[0].rotation.x = swing; n.legs[1].rotation.x = -swing;
+    n.arms[0].rotation.x = -swing * 0.7; n.arms[1].rotation.x = swing * 0.7;
+    n.arms[1].rotation.z = 0.27;
+  }
+}
+let lastHelpServeRewardAt = -999;
+function doDinerInteract(dinerId) {
+  const d = dinerById(eateryState, dinerId);
+  if (!d) return;
+  const body = eateryBodies.get(dinerId);
+  const name = d.identity ? d.identity.name : '客人';
+  const action = !d.helped && d.phase === 'waiting' && eateryState.kitchen[0] === d.id
+    ? 'help-serve' : 'rub';
+  const r = interactDiner(eateryState, dinerId, action);
+  if (!r.ok) return;
+  applyCitizenDelta(d.identity?.key, r.grudgeDelta, r.gratefulDelta);
+  if (body) sayCustomer(body, r.line);
+  if (action === 'help-serve') {
+    // 阿嬤給工錢但有冷卻封頂（60 秒 2 罐蓋，上限 120/時 < 事件 350）
+    if (game.elapsed - lastHelpServeRewardAt >= 60) {
+      lastHelpServeRewardAt = game.elapsed;
+      addCaps(2);
+      toast(`🍜 你幫${name}端菜，阿嬤給工錢 +2 罐蓋`);
+    } else toast(`🍜 你幫${name}端菜，${name}記住了`);
+  }
+  saveEateryBook();
+}
+function updateEatery(dt, t) {
+  const stars = wantedStars(player.offenses);
+  const inside = currentInterior() === eaterySite;
+  const doorDist = Math.hypot(player.x - (eaterySite.x + eaterySite.def.doorX),
+    player.z - (eaterySite.z + eaterySite.def.d / 2));
+  handleEateryEvents(tickEatery(eateryState, dt,
+    { stars, playerInsideStars: inside ? stars : 0,
+      playerAtDoorStars: !inside && doorDist < 11 ? stars : 0 }, rand));
+  for (const n of named) if (n.eateryId && !(n.flyT > 0)) namedDinerStep(n, dt, t);
+  // 衝撞食客：高速撞上桌邊的人=撞翻湯（規則層判後果）
+  if (inside && player.speed > 9.5 && !player.vehicle) {
+    for (const d of eateryState.diners) {
+      const body = eateryBodies.get(d.id);
+      if (!body || Math.hypot(body.x - player.x, body.z - player.z) > 1.7) continue;
+      const r = interactDiner(eateryState, d.id, 'bump');
+      if (!r.ok) continue;
+      player.vx *= 0.35; player.vz *= 0.35;
+      applyCitizenDelta(d.identity?.key, r.grudgeDelta, r.gratefulDelta);
+      sayCustomer(body, r.line);
+      if (r.left) { hideBowl(d.id);
+        toast(`😡 ${d.identity ? d.identity.name : '客人'}被你撞到怒離，記仇了`); }
+      saveEateryBook();
+      break;
+    }
+  }
+}
+/* QA 步進：合成 dt 推進食客循環（跟真迴圈同契約） */
+function stepEatery(dt = 0.25, steps = 1) {
+  for (let k = 0; k < steps; k++) {
+    game.elapsed += dt;
+    updateShop(dt, game.elapsed);
+    updateEatery(dt, game.elapsed);
+    updateNamed(dt, game.elapsed);
+    updateAgents(dt, game.elapsed);
+  }
+  return eateryState.stats;
 }
 
 /* interact scan + button */
@@ -6773,6 +7100,31 @@ function scanInteract() {
             ? `🧾 幫${nm}結帳` : `🐾 蹭${nm}`;
         return { kind: 'shop-customer', customerId: custBest.id, label,
           x: px, z: pz };
+      }
+    }
+    if (inSite.def.kind === 'eatery') {
+      // 食客是人：貼身可幫忙端菜（他的菜正在煮）/蹭
+      let dinerBest = null, dinerD = EATERY.dinerInteractRadius;
+      for (const d of eateryState.diners) {
+        if ((d.phase === 'approach' && !d.entered) || d.phase === 'leave' || d.phase === 'done') continue;
+        const body = eateryBodies.get(d.id);
+        if (!body) continue;
+        const dd = Math.hypot(body.x - px, body.z - pz);
+        // 廚房隊首優先：幫端菜窗口短，不能被旁邊的人搶按鈕
+        const isHead = eateryState.kitchen[0] === d.id && !d.helped;
+        const bestIsHead = dinerBest && eateryState.kitchen[0] === dinerBest.id
+          && !dinerBest.helped;
+        if (dd < EATERY.dinerInteractRadius
+            && ((isHead && !bestIsHead) || (!bestIsHead && dd < dinerD))) {
+          dinerD = dd; dinerBest = d;
+        }
+      }
+      if (dinerBest && (bestSpotD > 4.5 || dinerD < bestSpotD - 1.5)) {
+        const nm = dinerBest.identity ? dinerBest.identity.name : '客人';
+        const label = !dinerBest.helped && dinerBest.phase === 'waiting'
+            && eateryState.kitchen[0] === dinerBest.id
+          ? `🍜 幫${nm}端菜` : `🐾 蹭${nm}`;
+        return { kind: 'eatery-diner', dinerId: dinerBest.id, label, x: px, z: pz };
       }
     }
     if (bestSpot) {
@@ -7013,6 +7365,7 @@ interactBtn.onclick = () => {
       addCaps(15); toast('🎁 挖到秘密寶藏！罐蓋 +15'); })();
   else if (t.kind === 'interior-spot') doInteriorSpot(t.site, t.spot);
   else if (t.kind === 'shop-customer') doCustomerInteract(t.customerId);
+  else if (t.kind === 'eatery-diner') doDinerInteract(t.dinerId);
   else if (t.kind === 'shop-order-take') takeShopOrder();
   else if (t.kind === 'shop-order-deliver') deliverShopOrder();
   else if (t.kind === 'interior-door') {
@@ -7138,7 +7491,7 @@ function updatePlayer(dt, t) {
     if (Math.abs(v.speed) > 4) {
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
       for (const a of citizens) {
-        if (a.x === undefined || a.flyT > 0 || a.shop) continue; // 超商顧客不被車撞
+        if (a.x === undefined || a.flyT > 0 || a.shop || a.eatery) continue; // 店內客人不被車撞
         const dx = a.x - v.x, dz = a.z - v.z, d = Math.hypot(dx, dz);
         if (d > 15) continue;
         const ahead = dx * fx + dz * fz;
@@ -7493,6 +7846,7 @@ function animate() {
   updateAgents(dt, t);
   updateInteriors(dt, t);
   updateShop(dt, t); // 超商活人循環（玩家不在也跑）
+  updateEatery(dt, t); // 小吃店活人循環（併桌/記口味）
   updateTrafficLights(dt, t); // 號誌燈色(0.22s 節流,近處路口)
   if (game.started) checkPlayerRedLight(dt, t); // 闖紅燈目擊→通緝
   updateEvolution(dt); // 世代推進(180 秒一代)+帽子+呼嚕光環
@@ -7664,6 +8018,8 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
     recruit: recruitShopCustomer,
     customersInside: () => customersInside(shopState),
     relation: () => clerkRelation(shopState.memory, game.elapsed, wantedStars(player.offenses)), step: stepShop },
+  eatery: { state: eateryState, bodies: eateryBodies, interactDiner: doDinerInteract,
+    recruit: recruitDiner, dinersInside: () => dinersInside(eateryState), step: stepEatery },
   interiorDecaySec: () => wantedDecaySec(!!currentInterior(), wantedStars(player.offenses), hideWitnessed),
   roadClass, ROAD, faceDist, parkedCars, roadCoord, cellX, cellZ,
   interactCitizen, interactProp, propSpots, findSafeSpot, toast, get catBubble() { return catBubble; },

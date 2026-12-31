@@ -42,6 +42,11 @@ export const EATERY = {
     /** 食客互動半徑（幫忙端菜/蹭）：貼身距離。 */
     dinerInteractRadius: 3.4,
     bumpCooldownSec: 6,
+    /** 玩家坐下併桌：聊天節奏與耐心（坐著陪等菜不是免費感恩）。 */
+    playerChatIntervalSec: 12,
+    playerJoinPatience: 8,
+    /** 請客補的耐心：花罐蓋買的是關係，不是加速廚房。 */
+    treatPatience: 20,
 };
 /** 小吃店局部佈局（對齊 interiors.ts eatery：門 x=3.4、櫃台 x=-4.4、
  *  四張桌子 (0.6,-0.6)/(4.6,-0.6)/(0.6,2.8)/(4.6,2.8)，半寬 1.4 半深 0.9）。
@@ -77,6 +82,7 @@ export function dishById(id) {
 export function createEateryState() {
     return {
         diners: [],
+        playerTable: null,
         spawnT: 3,
         nextId: 1,
         kitchen: [],
@@ -96,6 +102,10 @@ export function createEateryState() {
             dineDash: 0,
             stuck: 0,
             till: 0,
+            playerJoins: 0,
+            playerTreats: 0,
+            playerTreatSpend: 0,
+            playerChats: 0,
         },
     };
 }
@@ -126,6 +136,9 @@ export function dinerBookEntry(state, key) {
             lastTablemate: '',
             cooldownRemainSec: 0,
             chats: 0,
+            playerTreats: 0,
+            lastTreatedDish: '',
+            playerChats: 0,
         };
         state.book[key] = e;
     }
@@ -207,18 +220,23 @@ export function chooseSeat(state, identity, persona, rng) {
             continue;
         occupied.set(d.table * 2 + d.seat, d);
     }
+    // 玩家坐著的位子同樣佔位：新食客不能預約到市長屁股底下
+    const playerSeatKey = state.playerTable
+        ? state.playerTable.table * 2 + state.playerTable.seat
+        : -1;
     const emptyTables = [];
     const shareOptions = [];
     for (let t = 0; t < EATERY_LAYOUT.tables.length; t++) {
         const a = occupied.get(t * 2);
         const b = occupied.get(t * 2 + 1);
-        if (!a && !b)
+        const playerHere = playerSeatKey === t * 2 || playerSeatKey === t * 2 + 1;
+        if (!a && !b && !playerHere)
             emptyTables.push(t);
-        else if (a && !b) {
+        else if (a && !b && playerSeatKey !== t * 2 + 1) {
             if (willingToShare(state, identity, persona, a))
                 shareOptions.push({ table: t, seat: 1, shared: true, mateId: a.id });
         }
-        else if (!a && b) {
+        else if (!a && b && playerSeatKey !== t * 2) {
             if (willingToShare(state, identity, persona, b))
                 shareOptions.push({ table: t, seat: 0, shared: true, mateId: b.id });
         }
@@ -261,6 +279,7 @@ const OUTCOME_PRIORITY = {
     served: 1,
     shared: 2,
     helped: 2,
+    treated: 3, // 請客記憶不被同趟併桌聊天/被撞覆寫，怒離嚇跑(3)仍可蓋
     bumped: 2,
     angry: 3,
     scared: 3,
@@ -273,6 +292,31 @@ function noteOutcome(state, d, outcome, cooldownSec = 0) {
         entry.lastOutcome = outcome;
     if (cooldownSec > 0)
         entry.cooldownRemainSec = Math.max(entry.cooldownRemainSec, cooldownSec);
+}
+/** 請客入帳：菜真的上桌才記感恩/帳本（沒吃到不算請過）。 */
+function creditTreat(state, d) {
+    if (!d.treatedByPlayer || d.treatCredited)
+        return 0;
+    d.treatCredited = true;
+    noteOutcome(state, d, 'treated');
+    if (d.identity) {
+        const entry = dinerBookEntry(state, d.identity.key);
+        entry.playerTreats++;
+        entry.lastTreatedDish = d.dish;
+        return 1;
+    }
+    return 0;
+}
+/** 請客退款：菜還沒上桌食客就離店，錢退玩家、帳本不記。 */
+function refundTreat(state, d) {
+    if (!d.treatedByPlayer || d.treatCredited)
+        return 0;
+    const price = dishById(d.dish).price;
+    d.treatedByPlayer = false;
+    state.stats.till -= price;
+    state.stats.playerTreats--;
+    state.stats.playerTreatSpend -= price;
+    return price;
 }
 function memoryLine(state, d) {
     if (!d.identity)
@@ -294,6 +338,10 @@ function memoryLine(state, d) {
                 : `${name}：上次併桌認識新朋友，不錯`;
         case 'helped':
             return `${name}：上次市長幫我端菜，謝謝啦`;
+        case 'treated':
+            return entry.lastTreatedDish
+                ? `${name}：上次市長請我吃${dishById(entry.lastTreatedDish).name}，謝謝啦`
+                : `${name}：上次市長請客，記在心裡啦`;
         case 'served': {
             const fav = favoriteDish(entry);
             return fav && entry.visits % 4 === 0
@@ -359,6 +407,9 @@ export function spawnDiner(state, rng, identity = null) {
         arrived: false,
         entered: false,
         helped: false,
+        treatedByPlayer: false,
+        treatCredited: false,
+        playerJoined: false,
         bumpCdT: 0,
         rubCdT: 0,
         chatCdT: 3 + rng() * 6,
@@ -500,16 +551,19 @@ export function arriveDiner(state, id, rng) {
 }
 function scareOne(state, d, rng) {
     const wasEating = d.phase === 'eating';
+    const paidByPlayer = d.treatedByPlayer && d.treatCredited;
+    const refund = refundTreat(state, d);
     startLeave(state, d);
     state.stats.scared++;
-    if (wasEating)
-        state.stats.dineDash++; // 吃到一半跑掉，沒付錢
+    if (wasEating && !paidByPlayer)
+        state.stats.dineDash++; // 吃到一半跑掉沒付錢（玩家請的不算霸王餐）
     if (d.identity)
         dinerBookEntry(state, d.identity.key).scaredLeaves++;
     noteOutcome(state, d, 'scared', EATERY.scaredCooldownSec);
     return [
         {
             type: 'scared',
+            capsRefund: refund || undefined,
             dinerId: d.id,
             line: `${displayName(d)}：${pick(SCARED_LINES, rng())}`,
             citizenKey: d.identity?.key,
@@ -608,6 +662,7 @@ export function tickEatery(state, dt, ctx, rng) {
                     citizenKey: head.identity?.key,
                     name: head.identity?.name,
                     dish: head.dish,
+                    gratefulDelta: creditTreat(state, head) || undefined,
                     line: `阿嬤：${displayName(head)}，你的${dish.name}${head.egg ? '加蛋' : ''}好囉，趁熱吃`,
                 });
                 state.cookT = 0;
@@ -633,6 +688,7 @@ export function tickEatery(state, dt, ctx, rng) {
                 noteOutcome(state, d, 'angry', EATERY.angryCooldownSec);
                 events.push({
                     type: 'left-angry',
+                    capsRefund: refundTreat(state, d) || undefined,
                     dinerId: d.id,
                     line: `${displayName(d)}：${pick(ANGRY_LINES, rng())}`,
                     citizenKey: d.identity?.key,
@@ -646,12 +702,15 @@ export function tickEatery(state, dt, ctx, rng) {
             if (d.eatT <= 0) {
                 const dish = dishById(d.dish);
                 state.stats.served++;
-                state.stats.till += dish.price;
+                // 玩家請的這碗在請客當下已進 till，食客不再付第二次
+                if (!d.treatedByPlayer)
+                    state.stats.till += dish.price;
                 const sharedChat = d.chattedWith.length > 0;
                 noteOutcome(state, d, sharedChat ? 'shared' : 'served');
                 if (d.identity) {
                     const entry = dinerBookEntry(state, d.identity.key);
-                    entry.totalSpend += dish.price;
+                    if (!d.treatedByPlayer)
+                        entry.totalSpend += dish.price;
                     entry.dishCounts[d.dish]++;
                     entry.servedVisits++;
                     entry.cooldownRemainSec = Math.max(entry.cooldownRemainSec, EATERY.satietyCooldownSec);
@@ -663,9 +722,13 @@ export function tickEatery(state, dt, ctx, rng) {
                     name: d.identity?.name,
                     dish: d.dish,
                     need: d.need,
-                    spend: dish.price,
+                    spend: d.treatedByPlayer ? 0 : dish.price,
                     hungerClear: Math.min(1, dish.hungerClear + (d.egg ? 0.1 : 0)),
-                    line: `${displayName(d)}：吃飽了，阿嬤的手藝沒話說，錢放桌上囉`,
+                    line: d.treatedByPlayer
+                        ? d.identity
+                            ? `${displayName(d)}：吃飽了，市長這碗我記住了`
+                            : `${displayName(d)}：吃飽了，謝謝市長招待`
+                        : `${displayName(d)}：吃飽了，阿嬤的手藝沒話說，錢放桌上囉`,
                     grudgeDelta: d.identity && d.mood >= 0 && d.identity.grudge > 0 ? -1 : undefined,
                 });
                 startLeave(state, d);
@@ -724,7 +787,192 @@ export function tickEatery(state, dt, ctx, rng) {
                 : `${displayName(a)}：${displayName(b)}你常來喔？阿嬤的${dishById(a.dish).name}真的好吃`,
         });
     }
+    /* 玩家同桌：坐著陪等菜會聊天補耐心；桌友離席（付錢/怒離/
+     * 嚇跑）session 結束，位子釋放。聊天不給貨幣，感恩只來自
+     * 真的掏罐蓋請客——坐著蹭不能刷關係。 */
+    if (state.playerTable) {
+        const mate = dinerById(state, state.playerTable.dinerId);
+        if (!mate || (mate.phase !== 'waiting' && mate.phase !== 'eating')) {
+            events.push({
+                type: 'player-table-ended',
+                dinerId: state.playerTable.dinerId,
+                citizenKey: mate?.identity?.key,
+                name: mate?.identity?.name,
+            });
+            state.playerTable = null;
+        }
+        else {
+            state.playerTable.chatT -= dt;
+            if (state.playerTable.chatT <= 0) {
+                state.playerTable.chatT = EATERY.playerChatIntervalSec;
+                state.playerTable.chats++;
+                state.stats.playerChats++;
+                mate.shared = true; // 真的聊過才算併桌，坐下立刻走不算
+                if (mate.phase === 'waiting')
+                    mate.patienceT += 3;
+                if (mate.mood < 2)
+                    mate.mood++;
+                if (mate.identity)
+                    dinerBookEntry(state, mate.identity.key).playerChats++;
+                const lines = PLAYER_TABLE_LINES[mate.persona];
+                events.push({
+                    type: 'player-table-chat',
+                    dinerId: mate.id,
+                    citizenKey: mate.identity?.key,
+                    name: mate.identity?.name,
+                    line: `${displayName(mate)}：${lines[(state.playerTable.chats - 1) % lines.length]}`,
+                });
+            }
+        }
+    }
     return events;
+}
+const PLAYER_TABLE_LINES = {
+    foodie: ['市長你也懂吃，這家滷汁是全城第一', '等菜的時候最香了，你聞到沒'],
+    grumpy: ['坐就坐，不要搶我的蛋', '哼，市長陪等菜……還算有誠意'],
+    dancer: ['吃飽要去廣場跳舞，市長一起？', '這家的節奏跟音樂一樣好'],
+    timid: ['市長坐對面……我慢慢吃就好', '謝謝你陪我等，不那麼緊張了'],
+    showoff: ['大家看，我跟市長同桌吃飯', '這桌今天最有面子啦'],
+    sleepy: ['吃飽想睡……市長不要吵我', '暖暖的湯，眼睛要閉起來了'],
+};
+const JOIN_LINES = {
+    foodie: '市長坐！我跟你說這家要怎麼點',
+    grumpy: '……坐吧，不要一直看我的碗',
+    dancer: '市長一起吃！這桌熱鬧起來了',
+    timid: '市、市長坐對面嗎……好、好喔',
+    showoff: '市長選我這桌！大家有看到嗎',
+    sleepy: '嗯……市長坐，菜來了叫我',
+};
+const TREAT_LINES = {
+    foodie: '市長請客？！那我再加一顆蛋……開玩笑的，謝謝啦',
+    grumpy: '哼……這碗算你有誠意，我記住了',
+    dancer: '市長請客！吃飽我跳一支給你看',
+    timid: '謝、謝謝市長，我會慢慢吃完的',
+    showoff: '市長請我吃飯！這事我要講一個禮拜',
+    sleepy: '謝謝……吃飽睡得更香了',
+};
+function playerTableFail(reason, line = '') {
+    return {
+        ok: false,
+        reason,
+        line,
+        cost: 0,
+        gratefulDelta: 0,
+        table: -1,
+        seat: -1,
+        seatPoint: null,
+    };
+}
+/** 這位食客對面現在坐不坐得下玩家（live 標籤與規則共用判定）。 */
+export function canJoinPlayerTable(state, id) {
+    const d = dinerById(state, id);
+    if (!d || !d.arrived || (d.phase !== 'waiting' && d.phase !== 'eating'))
+        return false;
+    if (state.playerTable?.dinerId === id)
+        return false; // 已同桌，標籤不重複承諾坐下
+    if (state.wantedInsideStars >= 1)
+        return false; // 通緝中沒人跟市長同桌
+    if (d.identity && d.identity.grudge - d.identity.grateful >= 3)
+        return false; // 記仇拒絕，標籤先講清
+    const opposite = 1 - d.seat;
+    return !state.diners.some((o) => o.id !== d.id && o.table === d.table && o.seat === opposite && o.phase !== 'done');
+}
+export function joinPlayerTable(state, id) {
+    const d = dinerById(state, id);
+    if (!d)
+        return playerTableFail('no-diner');
+    if (!d.arrived || (d.phase !== 'waiting' && d.phase !== 'eating'))
+        return playerTableFail('not-seated');
+    if (state.playerTable?.dinerId === id) {
+        return {
+            ok: true,
+            reason: 'already',
+            line: '',
+            cost: 0,
+            gratefulDelta: 0,
+            table: d.table,
+            seat: 1 - d.seat,
+            seatPoint: seatPoint(d.table, 1 - d.seat),
+        };
+    }
+    if (d.identity && d.identity.grudge - d.identity.grateful >= 3) {
+        return playerTableFail('refused', `${displayName(d)}：不要跟我同桌，市長你先想想自己做過什麼`);
+    }
+    if (!canJoinPlayerTable(state, id))
+        return playerTableFail('seat-taken', `${displayName(d)}：這桌滿啦，市長坐別桌啦`);
+    state.playerTable = {
+        table: d.table,
+        seat: 1 - d.seat,
+        dinerId: d.id,
+        chatT: EATERY.playerChatIntervalSec,
+        chats: 0,
+    };
+    state.stats.playerJoins++;
+    if (!d.playerJoined) {
+        d.playerJoined = true;
+        if (d.phase === 'waiting')
+            d.patienceT += EATERY.playerJoinPatience;
+        if (d.mood < 2)
+            d.mood++;
+    }
+    const familiar = d.identity !== null && (state.book[d.identity.key]?.playerChats ?? 0) >= 3;
+    return {
+        ok: true,
+        reason: 'ok',
+        line: familiar
+            ? `${displayName(d)}：市長又來坐我對面啦，老位子`
+            : `${displayName(d)}：${JOIN_LINES[d.persona]}`,
+        cost: 0,
+        gratefulDelta: 0,
+        table: d.table,
+        seat: 1 - d.seat,
+        seatPoint: seatPoint(d.table, 1 - d.seat),
+    };
+}
+/** 玩家離桌（走開/離店）：位子釋放，不罰。 */
+export function leavePlayerTable(state) {
+    if (!state.playerTable)
+        return false;
+    state.playerTable = null;
+    return true;
+}
+/**
+ * 請同桌食客這碗：花罐蓋（菜價）換感恩與帳本記憶，每趟一次。
+ * 錢進 till、食客付錢時不再收第二次；罐蓋不夠就只是坐著聊。
+ */
+export function treatTablemate(state, caps) {
+    const session = state.playerTable;
+    if (!session)
+        return playerTableFail('no-session');
+    const d = dinerById(state, session.dinerId);
+    if (!d || (d.phase !== 'waiting' && d.phase !== 'eating'))
+        return playerTableFail('not-seated');
+    if (state.wantedInsideStars >= 1)
+        return playerTableFail('refused', `${displayName(d)}：市長被通緝還請客？！我先走了`);
+    if (d.treatedByPlayer)
+        return playerTableFail('already-treated');
+    const dish = dishById(d.dish);
+    if (caps < dish.price)
+        return playerTableFail('caps', `阿嬤：市長罐蓋不夠啦，這碗${String(dish.price)}個`);
+    d.treatedByPlayer = true;
+    d.mood = 2;
+    if (d.phase === 'waiting')
+        d.patienceT += EATERY.treatPatience;
+    state.stats.till += dish.price;
+    state.stats.playerTreats++;
+    state.stats.playerTreatSpend += dish.price;
+    // 等待期先不入帳：菜上桌（dish-served）才記感恩，沒吃到退錢
+    const gratefulDelta = d.phase === 'eating' ? creditTreat(state, d) : 0;
+    return {
+        ok: true,
+        reason: 'ok',
+        line: `${displayName(d)}：${TREAT_LINES[d.persona]}`,
+        cost: dish.price,
+        gratefulDelta,
+        table: d.table,
+        seat: session.seat,
+        seatPoint: seatPoint(session.table, session.seat),
+    };
 }
 const HELP_LINES = {
     foodie: '市長幫我端菜？那我不客氣開動啦',
@@ -757,6 +1005,7 @@ export function interactDiner(state, id, action) {
         grudgeDelta: 0,
         gratefulDelta: 0,
         left: false,
+        capsRefund: 0,
     };
     const d = dinerById(state, id);
     if (!d || d.phase === 'leave' || d.phase === 'done')
@@ -778,6 +1027,7 @@ export function interactDiner(state, id, action) {
             grudgeDelta: 0,
             gratefulDelta: 0,
             left: false,
+            capsRefund: 0,
         };
     }
     if (action === 'rub') {
@@ -793,6 +1043,7 @@ export function interactDiner(state, id, action) {
             grudgeDelta: 0,
             gratefulDelta: 0,
             left: false,
+            capsRefund: 0,
         };
     }
     // bump
@@ -803,6 +1054,10 @@ export function interactDiner(state, id, action) {
     d.mood = Math.max(-2, d.mood - (spilled ? 2 : 1));
     d.patienceT -= d.persona === 'timid' ? 14 : d.persona === 'grumpy' ? 10 : 8;
     const left = spilled || d.mood <= -2 || d.patienceT <= 0;
+    // 撞自己桌友：同桌立刻結束，剛撞完人不能坐對面聊天
+    if (state.playerTable?.dinerId === d.id)
+        state.playerTable = null;
+    const capsRefund = left ? refundTreat(state, d) : 0;
     noteOutcome(state, d, left ? 'angry' : 'bumped', left ? EATERY.angryCooldownSec : 0);
     if (left) {
         state.stats.leftAngry++;
@@ -820,6 +1075,7 @@ export function interactDiner(state, id, action) {
         grudgeDelta: d.identity ? 1 : 0,
         gratefulDelta: 0,
         left,
+        capsRefund,
     };
 }
 export function serializeEateryBook(state) {
@@ -837,6 +1093,7 @@ export function restoreEateryBook(state, saved) {
             'served',
             'shared',
             'helped',
+            'treated',
             'bumped',
             'angry',
             'scared',
@@ -868,6 +1125,11 @@ export function restoreEateryBook(state, saved) {
                 lastTablemate: typeof e.lastTablemate === 'string' ? e.lastTablemate.slice(0, 24) : '',
                 cooldownRemainSec: Math.min(300, num(e.cooldownRemainSec)),
                 chats: num(e.chats),
+                playerTreats: num(e.playerTreats),
+                lastTreatedDish: DISHES.some((d) => d.id === e.lastTreatedDish)
+                    ? e.lastTreatedDish
+                    : '',
+                playerChats: num(e.playerChats),
             };
         }
     }

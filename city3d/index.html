@@ -344,7 +344,8 @@ import { SHOP, createShopState, tickShop, spawnCustomer, deferSpawn, arriveCusto
   from './shop.js'; // 超商活人循環規則唯一實作在 app/src/systems/shop.ts
 import { EATERY, EATERY_LAYOUT, createEateryState, tickEatery, spawnDiner,
   deferDinerSpawn, arriveDiner, scareDiners, dinersInside, dinerById,
-  interactDiner, serializeEateryBook, restoreEateryBook }
+  interactDiner, serializeEateryBook, restoreEateryBook,
+  canJoinPlayerTable, joinPlayerTable, leavePlayerTable, treatTablemate, DISHES }
   from './eatery.js'; // 小吃店活人循環規則唯一實作在 app/src/systems/eatery.ts
 import { mulberry32, randomGenome, nextGeneration, meanGenome, evolveShops,
   shopDemand, jumiMutationFor, ecologyStep, generationLine, SHOP_KINDS,
@@ -6851,19 +6852,33 @@ function handleEateryEvents(events) {
       }
     } else if (ev.type === 'scared') {
       if (body) body.eateryScared = true;
+      if (ev.capsRefund) { addCaps(ev.capsRefund);
+        toast(`🍜 菜還沒上，阿嬤退你 ${ev.capsRefund} 罐蓋`); }
       if (ev.dinerId !== undefined) hideBowl(ev.dinerId);
       applyCitizenDelta(ev.citizenKey, ev.grudgeDelta, ev.gratefulDelta);
       if (audible && ev.line) sayCustomer(body, ev.line);
       saveEateryBook();
+    } else if (ev.type === 'player-table-chat') {
+      if (body && ev.line) sayCustomer(body, ev.line);
+      saveEateryBook();
+    } else if (ev.type === 'player-table-ended') {
+      if (currentInterior() === eaterySite) toast('🍜 桌友離席了，你也起身吧');
+      saveEateryBook();
     } else if (ev.type === 'diner-memory-line' || ev.type === 'table-chat'
         || ev.type === 'seated' || ev.type === 'left-angry') {
       if (audible && ev.line) sayCustomer(body, ev.line);
+      if (ev.capsRefund) { addCaps(ev.capsRefund);
+        toast(`🍜 菜還沒上，阿嬤退你 ${ev.capsRefund} 罐蓋`); }
       saveEateryBook();
     } else if (ev.type === 'order-line' || ev.type === 'dish-served') {
       // 阿嬤喊的：上菜時碗真的出現在桌上
       if (ev.type === 'dish-served' && ev.dinerId !== undefined) {
         const d = dinerById(eateryState, ev.dinerId);
         if (d) showBowl(d);
+        if (ev.gratefulDelta) { // 請客菜上桌才入帳感恩
+          applyCitizenDelta(ev.citizenKey, 0, ev.gratefulDelta);
+          toast(`🍜 ${ev.name || '客人'}的菜上桌了，你請的這碗他記住了`);
+        }
       }
       if (ev.line && Math.hypot(player.x - eaterySite.x, player.z - eaterySite.z) < 42)
         eaterySite.clerk.bubble.say(ev.line, 3);
@@ -6996,13 +7011,55 @@ function namedDinerStep(n, dt, t) {
   }
 }
 let lastHelpServeRewardAt = -999;
+let lastTreatHappyAt = -999;
 function doDinerInteract(dinerId) {
   const d = dinerById(eateryState, dinerId);
   if (!d) return;
   const body = eateryBodies.get(dinerId);
   const name = d.identity ? d.identity.name : '客人';
-  const action = !d.helped && d.phase === 'waiting' && eateryState.kitchen[0] === d.id
-    ? 'help-serve' : 'rub';
+  // 已同桌：這一下是請客決定（花罐蓋換感恩/記憶），不是蹭
+  if (eateryState.playerTable && eateryState.playerTable.dinerId === dinerId
+      && !d.treatedByPlayer) {
+    const r = treatTablemate(eateryState, economy.caps);
+    if (!r.ok) { toast(`🍜 ${r.line || '現在請不了'}`); return; }
+    addCaps(-r.cost);
+    applyCitizenDelta(d.identity?.key, 0, r.gratefulDelta);
+    if (body) sayCustomer(body, r.line);
+    if (game.elapsed - lastTreatHappyAt >= 120) { // 幸福不靠換桌請客刷
+      lastTreatHappyAt = game.elapsed;
+      economy.happiness = clamp(economy.happiness + 2, 0, 100); updateEconHUD();
+    }
+    toast(!d.identity
+      ? `🍜 你請客人這碗（−${r.cost} 罐蓋）`
+      : r.gratefulDelta > 0
+        ? `🍜 你請${name}這碗（−${r.cost} 罐蓋），${name}記住了`
+        : `🍜 你請${name}這碗（−${r.cost} 罐蓋），菜上桌他就知道了`);
+    burst(player.x, player.y + 2.2, player.z, 0xffd23e, 18, 6);
+    meowSound(0.5, true);
+    saveEateryBook();
+    return;
+  }
+  // 坐得下就坐下併桌（幫端菜窗口優先，見下）；記仇者會拒絕
+  const canHelp = !d.helped && d.phase === 'waiting' && eateryState.kitchen[0] === d.id;
+  if (!canHelp && canJoinPlayerTable(eateryState, dinerId)) {
+    const r = joinPlayerTable(eateryState, dinerId);
+    if (!r.ok) { if (body && r.line) sayCustomer(body, r.line); return; }
+    if (r.seatPoint) {
+      player.x = eaterySite.x + r.seatPoint.x;
+      player.z = eaterySite.z + r.seatPoint.z;
+      player.y = eaterySite.floorY; player.vx = 0; player.vz = 0;
+      player.heading = r.seat === 0 ? 0 : Math.PI;
+    }
+    if (body) sayCustomer(body, r.line);
+    const price = (DISHES.find(o => o.id === d.dish) || {}).price || 0;
+    toast(d.treatedByPlayer
+      ? `🪑 你坐到${name}對面，走開就離桌`
+      : `🪑 你坐到${name}對面。再按一次請他這碗（${price} 罐蓋），走開就離桌`);
+    meowSound(0.4, true);
+    saveEateryBook();
+    return;
+  }
+  const action = canHelp ? 'help-serve' : 'rub';
   const r = interactDiner(eateryState, dinerId, action);
   if (!r.ok) return;
   applyCitizenDelta(d.identity?.key, r.grudgeDelta, r.gratefulDelta);
@@ -7026,6 +7083,19 @@ function updateEatery(dt, t) {
     { stars, playerInsideStars: inside ? stars : 0,
       playerAtDoorStars: !inside && doorDist < 11 ? stars : 0 }, rand));
   for (const n of named) if (n.eateryId && !(n.flyT > 0)) namedDinerStep(n, dt, t);
+  // 玩家走開/離店就離桌，位子釋放給下一位食客
+  if (eateryState.playerTable) {
+    const sess = eateryState.playerTable;
+    const table = EATERY_LAYOUT.tables[sess.table];
+    const seatZ = table.z + (sess.seat === 0 ? -EATERY_LAYOUT.seatOffset
+      : EATERY_LAYOUT.seatOffset);
+    const seatDist = Math.hypot(player.x - (eaterySite.x + table.x),
+      player.z - (eaterySite.z + seatZ));
+    if (!inside || seatDist > 2.6) { // 離桌半徑小於桌距，站鄰桌不算同桌
+      leavePlayerTable(eateryState);
+      if (inside) toast('🪑 你離桌了');
+    }
+  }
   // 衝撞食客：高速撞上桌邊的人=撞翻湯（規則層判後果）
   if (inside && player.speed > 9.5 && !player.vehicle) {
     for (const d of eateryState.diners) {
@@ -7036,6 +7106,8 @@ function updateEatery(dt, t) {
       player.vx *= 0.35; player.vz *= 0.35;
       applyCitizenDelta(d.identity?.key, r.grudgeDelta, r.gratefulDelta);
       sayCustomer(body, r.line);
+      if (r.capsRefund) { addCaps(r.capsRefund);
+        toast(`🍜 菜還沒上，阿嬤退你 ${r.capsRefund} 罐蓋`); }
       if (r.left) { hideBowl(d.id);
         toast(`😡 ${d.identity ? d.identity.name : '客人'}被你撞到怒離，記仇了`); }
       saveEateryBook();
@@ -7103,10 +7175,29 @@ function scanInteract() {
       }
     }
     if (inSite.def.kind === 'eatery') {
-      // 食客是人：貼身可幫忙端菜（他的菜正在煮）/蹭
+      // 已同桌未請客：按鈕就是請客決定，不被活動點搶走
+      if (eateryState.playerTable) {
+        const sess = eateryState.playerTable;
+        const mate = dinerById(eateryState, sess.dinerId);
+        const tbl = EATERY_LAYOUT.tables[sess.table];
+        const seatDist = Math.hypot(px - (inSite.x + tbl.x),
+          pz - (inSite.z + tbl.z + (sess.seat === 0 ? -EATERY_LAYOUT.seatOffset
+            : EATERY_LAYOUT.seatOffset)));
+        if (mate && !mate.treatedByPlayer && seatDist <= 2.6
+            && (mate.phase === 'waiting' || mate.phase === 'eating')) {
+          const price = (DISHES.find(o => o.id === mate.dish) || {}).price || 0;
+          const nm = mate.identity ? mate.identity.name : '客人';
+          // 罐蓋不夠不綁架按鈕：落回活動點/其他食客，玩家自己決定去賺
+          if (economy.caps >= price)
+            return { kind: 'eatery-diner', dinerId: mate.id,
+              label: `🍜 請${nm}這碗（${price} 罐蓋）`, x: px, z: pz };
+        }
+      }
+      // 食客是人：貼身可幫忙端菜（他的菜正在煮）/坐下併桌/蹭
       let dinerBest = null, dinerD = EATERY.dinerInteractRadius;
       for (const d of eateryState.diners) {
         if ((d.phase === 'approach' && !d.entered) || d.phase === 'leave' || d.phase === 'done') continue;
+        if (eateryState.playerTable && eateryState.playerTable.dinerId === d.id) continue; // 已同桌不重複標籤
         const body = eateryBodies.get(d.id);
         if (!body) continue;
         const dd = Math.hypot(body.x - px, body.z - pz);
@@ -7119,11 +7210,13 @@ function scanInteract() {
           dinerD = dd; dinerBest = d;
         }
       }
-      if (dinerBest && (bestSpotD > 4.5 || dinerD < bestSpotD - 1.5)) {
+      if (dinerBest && (bestSpotD > 4.5 || dinerD < bestSpotD)) { // 貼身食客贏活動點，併桌才找得到
         const nm = dinerBest.identity ? dinerBest.identity.name : '客人';
         const label = !dinerBest.helped && dinerBest.phase === 'waiting'
             && eateryState.kitchen[0] === dinerBest.id
-          ? `🍜 幫${nm}端菜` : `🐾 蹭${nm}`;
+          ? `🍜 幫${nm}端菜`
+          : canJoinPlayerTable(eateryState, dinerBest.id)
+            ? `🪑 坐下跟${nm}併桌` : `🐾 蹭${nm}`;
         return { kind: 'eatery-diner', dinerId: dinerBest.id, label, x: px, z: pz };
       }
     }
@@ -7634,6 +7727,10 @@ function updatePlayer(dt, t) {
       ? Math.abs(Math.sin(player.walkPhase)) * (0.04 + player.speed * 0.008)
       : Math.sin(t * 1.8) * 0.015;
     catGroup.position.set(player.x, bob + player.y, player.z);
+    // 併桌坐下：貓身下沉、後腿摺起，不是站著貼椅子
+    const seatedAtTable = eateryState.playerTable && !player.moving
+      && !dash.active && !charge.active;
+    if (seatedAtTable) catGroup.position.y -= 0.3;
     catGroup.rotation.y = player.heading;
     catGroup.rotation.x = player.moving && !dash.active && !charge.active
       ? clamp(player.speed * 0.016, 0, 0.17) : 0; // 跑起來身體前傾
@@ -7649,6 +7746,10 @@ function updatePlayer(dt, t) {
     });
     if (!player.grounded && !dash.active && !charge.active)
       catGroup.rotation.x = clamp(-player.vy * 0.02, -0.32, 0.38); // 上升抬頭下落低頭
+    if (seatedAtTable) {
+      catParts.legs[0].rotation.x = 0.15; catParts.legs[1].rotation.x = 0.15;
+      catParts.legs[2].rotation.x = -1.15; catParts.legs[3].rotation.x = -1.15;
+    }
     catParts.head.rotation.z = 0.17 + Math.sin(t * 1.3) * 0.05
       + (player.moving ? Math.sin(player.walkPhase) * 0.04 : 0);
     catParts.head.rotation.x = 0;
@@ -8019,7 +8120,8 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
     customersInside: () => customersInside(shopState),
     relation: () => clerkRelation(shopState.memory, game.elapsed, wantedStars(player.offenses)), step: stepShop },
   eatery: { state: eateryState, bodies: eateryBodies, interactDiner: doDinerInteract,
-    recruit: recruitDiner, dinersInside: () => dinersInside(eateryState), step: stepEatery },
+    recruit: recruitDiner, dinersInside: () => dinersInside(eateryState), step: stepEatery,
+    joinPlayerTable, treatTablemate, leavePlayerTable, canJoinPlayerTable },
   interiorDecaySec: () => wantedDecaySec(!!currentInterior(), wantedStars(player.offenses), hideWitnessed),
   roadClass, ROAD, faceDist, parkedCars, roadCoord, cellX, cellZ,
   interactCitizen, interactProp, propSpots, findSafeSpot, toast, get catBubble() { return catBubble; },

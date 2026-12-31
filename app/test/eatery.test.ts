@@ -12,13 +12,17 @@ import {
   dinersInside,
   dishById,
   favoriteDish,
+  canJoinPlayerTable,
   interactDiner,
+  joinPlayerTable,
+  leavePlayerTable,
   restoreEateryBook,
   scareDiners,
   seatPoint,
   serializeEateryBook,
   spawnDiner,
   tickEatery,
+  treatTablemate,
   type DinerIdentity,
   type EateryState,
 } from '../src/systems/eatery.js';
@@ -341,4 +345,159 @@ void test('紅隊回歸：隊首離開不繼承 cookT、第三次來不謊報加
     for (const ev of arriveDiner(s2, d2.id, rng32(4)))
       if (ev.type === 'order-line') greet = ev.line ?? '';
   assert.ok(!greet.includes('加蛋'), '沒加蛋就不准說加蛋：' + greet);
+});
+
+void test('玩家併桌請客：佔位/聊天補耐心/請客一次/付錢不重收/記憶台詞', () => {
+  const state = createEateryState();
+  const rng = rng32(31);
+  const a = spawnDiner(state, rng, ident('小玉', 'foodie'));
+  assert.ok(a);
+  assert.equal(joinPlayerTable(state, a.id).ok, false, '還沒坐下不能併桌');
+  while (a.path.length > 0) arriveDiner(state, a.id, rng);
+  assert.equal(a.phase, 'waiting');
+  assert.equal(canJoinPlayerTable(state, a.id), true);
+  const patienceBefore = a.patienceT;
+  const join = joinPlayerTable(state, a.id);
+  assert.equal(join.ok, true);
+  assert.ok(join.line.includes('小玉'));
+  assert.ok(a.patienceT > patienceBefore, '坐下陪等補耐心');
+  assert.equal(state.playerTable?.dinerId, a.id);
+  // 玩家位子佔位：新食客不能預約玩家那一格
+  for (let i = 0; i < 6; i++) {
+    const d = spawnDiner(state, rng, ident('客' + String(i), 'dancer'));
+    if (d) assert.ok(!(d.table === a.table && d.seat === 1 - a.seat), '不坐玩家位子');
+  }
+  // 坐著聊天：12 秒一聊，補耐心不給貨幣
+  a.patienceT = 50;
+  let chats = 0;
+  for (let t = 0; t < 13; t += 0.25)
+    for (const ev of tickEatery(state, 0.25, { stars: 0 }, rng))
+      if (ev.type === 'player-table-chat') chats++;
+  assert.equal(chats, 1);
+  assert.equal(state.stats.playerChats, 1);
+  // 罐蓋不夠不能請，夠了請一次、感恩+1、錢進 till
+  const price = dishById(a.dish).price;
+  a.phase = 'waiting'; // 強制等待期驗延後入帳
+  state.kitchen = [a.id];
+  state.cookT = 99;
+  assert.equal(treatTablemate(state, price - 1).reason, 'caps');
+  const tillBefore = state.stats.till;
+  const treat = treatTablemate(state, 99);
+  assert.equal(treat.ok, true);
+  assert.equal(treat.cost, price);
+  assert.equal(treat.gratefulDelta, 0, '等待期先不入帳，菜上桌才記');
+  assert.equal(state.stats.till, tillBefore + price);
+  assert.equal(treatTablemate(state, 99).reason, 'already-treated', '每趟只請一次');
+  // 菜上桌才入帳感恩與帳本
+  state.kitchen = [a.id];
+  state.cookT = 0.01;
+  let servedGrateful = 0;
+  for (const ev of tickEatery(state, 0.25, { stars: 0 }, rng))
+    if (ev.type === 'dish-served') servedGrateful = ev.gratefulDelta ?? 0;
+  assert.equal(a.phase, 'eating');
+  assert.equal(servedGrateful, 1, '上桌入帳感恩');
+  assert.equal(dinerBookEntry(state, '小玉').playerTreats, 1);
+  // 同趟跟 NPC 聊過也不覆寫請客記憶
+  a.chattedWith.push(999);
+  // 吃完付錢：不再收第二次，session 結束
+  a.eatT = 0.01;
+  let paidSpend = -1;
+  let ended = false;
+  for (const ev of tickEatery(state, 0.25, { stars: 0 }, rng)) {
+    if (ev.type === 'paid') paidSpend = ev.spend ?? -1;
+    if (ev.type === 'player-table-ended') ended = true;
+  }
+  assert.equal(paidSpend, 0, '請過的不重收');
+  assert.equal(ended, true);
+  assert.equal(state.playerTable, null);
+  // 帳本記請客，存檔往返後下次進門講出來
+  const entry = dinerBookEntry(state, '小玉');
+  assert.equal(entry.playerTreats, 1);
+  assert.equal(entry.lastOutcome, 'treated');
+  const restored = createEateryState();
+  assert.equal(restoreEateryBook(restored, serializeEateryBook(state)), true);
+  assert.equal(restored.book['小玉']?.playerTreats, 1);
+  const restoredEntry = dinerBookEntry(restored, '小玉');
+  restoredEntry.cooldownRemainSec = 0;
+  const again = spawnDiner(restored, rng32(3), ident('小玉', 'foodie'));
+  assert.ok(again);
+  let mem = '';
+  while (again.path.length > 0)
+    for (const ev of arriveDiner(restored, again.id, rng32(3)))
+      if (ev.type === 'diner-memory-line') mem = ev.line ?? '';
+  assert.ok(mem.includes('請我吃'), '下次進門記得請客：' + mem);
+});
+
+void test('玩家併桌：記仇拒絕同桌、對面有人坐不下、離桌釋放', () => {
+  const state = createEateryState();
+  const rng = rng32(41);
+  const hostile = ident('老王', 'grumpy');
+  hostile.grudge = 3;
+  const a = spawnDiner(state, rng, hostile);
+  assert.ok(a);
+  while (a.path.length > 0) arriveDiner(state, a.id, rng);
+  const refused = joinPlayerTable(state, a.id);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.reason, 'refused');
+  assert.equal(state.playerTable, null);
+  assert.equal(canJoinPlayerTable(state, a.id), false, '記仇者標籤不承諾坐下');
+  // 對面已被另一位食客預約：坐不下
+  const s2 = createEateryState();
+  const x = spawnDiner(s2, rng, ident('阿珍'));
+  assert.ok(x);
+  while (x.path.length > 0) arriveDiner(s2, x.id, rng);
+  const mate = spawnDiner(s2, rng, ident('小芬', 'dancer'));
+  assert.ok(mate);
+  mate.table = x.table;
+  mate.seat = 1 - x.seat;
+  assert.equal(canJoinPlayerTable(s2, x.id), false);
+  assert.equal(joinPlayerTable(s2, x.id).reason, 'seat-taken');
+  mate.table = (x.table + 1) % 4;
+  assert.equal(joinPlayerTable(s2, x.id).ok, true);
+  assert.equal(leavePlayerTable(s2), true);
+  assert.equal(s2.playerTable, null);
+  // 離桌再坐不重複給耐心（防 join/leave 刷）
+  const patienceAfterFirstJoin = x.patienceT;
+  assert.equal(joinPlayerTable(s2, x.id).ok, true);
+  assert.equal(x.patienceT, patienceAfterFirstJoin);
+  leavePlayerTable(s2);
+  assert.equal(treatTablemate(s2, 99).reason, 'no-session');
+});
+
+void test('紅隊回歸：請客沒吃到退錢不記帳、通緝不給坐、撞桌友結束同桌', () => {
+  const rng = rng32(53);
+  // 請了但等菜怒離：退款、帳本不記、till 還原
+  const s1 = createEateryState();
+  const a = spawnDiner(s1, rng, ident('小玉', 'foodie'));
+  assert.ok(a);
+  while (a.path.length > 0) arriveDiner(s1, a.id, rng);
+  assert.equal(joinPlayerTable(s1, a.id).ok, true);
+  const price = dishById(a.dish).price;
+  assert.equal(treatTablemate(s1, 99).ok, true);
+  assert.equal(s1.stats.till, price);
+  a.patienceT = 0.01;
+  let refund = 0;
+  for (const ev of tickEatery(s1, 0.25, { stars: 0 }, rng))
+    if (ev.type === 'left-angry') refund = ev.capsRefund ?? 0;
+  assert.equal(refund, price, '沒吃到退錢');
+  assert.equal(s1.stats.till, 0);
+  assert.equal(dinerBookEntry(s1, '小玉').playerTreats, 0, '沒吃到不記請過');
+  assert.equal(s1.stats.playerTreats, 0);
+  // 通緝 1 星：坐不下、也請不了
+  const s2 = createEateryState();
+  const b = spawnDiner(s2, rng, ident('阿珍'));
+  assert.ok(b);
+  while (b.path.length > 0) arriveDiner(s2, b.id, rng);
+  s2.wantedInsideStars = 1;
+  assert.equal(canJoinPlayerTable(s2, b.id), false);
+  s2.wantedInsideStars = 0;
+  assert.equal(joinPlayerTable(s2, b.id).ok, true);
+  s2.wantedInsideStars = 1;
+  assert.equal(treatTablemate(s2, 99).ok, false, '通緝中不給請客刷感恩');
+  s2.wantedInsideStars = 0;
+  // 撞自己桌友吃飯翻湯：session 結束
+  b.phase = 'eating';
+  const bump = interactDiner(s2, b.id, 'bump');
+  assert.equal(bump.left, true);
+  assert.equal(s2.playerTable, null, '撞桌友同桌結束');
 });

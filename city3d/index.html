@@ -280,6 +280,17 @@
     <button class="bigBtn" data-choice="deep">🌫️ 深入</button>
   </div>
 </div></div>
+<div class="modal" id="templeModal"><div class="card pill">
+  <h2 id="templeTitle"></h2>
+  <p id="templeText"></p>
+  <div class="choiceRow">
+    <button class="bigBtn" id="templeBtn1"></button>
+    <button class="bigBtn" id="templeBtn2"></button>
+    <button class="bigBtn" id="templeBtn3"></button>
+  </div>
+  <button class="ghostBtn" id="templeBtnAlt" style="display:none"></button>
+  <button class="ghostBtn" id="templeClose">先不要</button>
+</div></div>
 <div class="modal" id="settle"><div class="card pill">
   <div id="settleCat" role="img" aria-label="焗米大臉"></div>
   <h2 id="settleTitle"></h2>
@@ -347,6 +358,13 @@ import { EATERY, EATERY_LAYOUT, createEateryState, tickEatery, spawnDiner,
   interactDiner, serializeEateryBook, restoreEateryBook,
   canJoinPlayerTable, joinPlayerTable, leavePlayerTable, treatTablemate, DISHES }
   from './eatery.js'; // 小吃店活人循環規則唯一實作在 app/src/systems/eatery.ts
+import { TEMPLE, TEMPLE_LAYOUT, FORTUNES, WISHES, OFFERINGS, createTempleState,
+  tickTemple, spawnWorshipper, deferWorshipperSpawn, arriveWorshipper,
+  scareWorshippers, worshippersInside, worshipperById, canInterpret,
+  interpretFortune, interpretPreview, interactWorshipper, makeWish, noteWishEvent, repayWish,
+  acknowledgeWish, noteIntentDone, noteIntentAbandoned, wishProgressLine,
+  serializeTempleBook, restoreTempleBook }
+  from './temple.js'; // 廟活人循環規則唯一實作在 app/src/systems/temple.ts
 import { mulberry32, randomGenome, nextGeneration, meanGenome, evolveShops,
   shopDemand, jumiMutationFor, ecologyStep, generationLine, SHOP_KINDS,
   MUTATION_INFO } from './evolution.js'; // 演化規則唯一實作在 app/src/systems/evolution.ts
@@ -1814,6 +1832,8 @@ function updateAgents(dt, t) {
     if (a.crowd) { crowdCitizenStep(a, i, dt, t); return; } // 群體行為接管移動
     if (a.shop) { shopCitizenStep(a, i, dt, t); return; } // 超商顧客接管移動
     if (a.eatery) { eateryCitizenStep(a, i, dt, t); return; } // 小吃店食客接管移動
+    if (a.temple) { templeCitizenStep(a, i, dt, t); return; } // 廟香客接管移動
+    if (a.templeIntent) { templeIntentCitizenStep(a, i, dt, t); return; } // 籤的去向
     const citBase = a.speed, citF = trafficCitizenFactor(a, dt, t);
     a.speed = citBase * citF; // 等小綠人=0,趕路/闖紅燈加速,退回負值
     stepAgent(a, dt, 0.4);
@@ -3921,7 +3941,7 @@ function updateNamed(dt, t) {
         n.fleeX /= fl; n.fleeZ /= fl; }
       continue;
     }
-    if (n.shopId || n.eateryId) { // 在店裡當顧客/食客：身體由店迴圈驅動，作息暫停不瞬移
+    if (n.shopId || n.eateryId || n.templeId || n.templeIntent) { // 在店/廟裡或照籤趕路：身體由該迴圈驅動，作息暫停不瞬移
       n.bubble.update(dt);
       const pdS = Math.hypot(player.x - n.x, player.z - n.z);
       n.nameSp.material.opacity = clamp((26 - pdS) / 12, 0, 1) * 0.92;
@@ -5406,7 +5426,7 @@ function releaseCitizen(a) {
 function startGather(cx, cz, count = 7) {
   if (crowdState.gatherCd > 0) return 0;
   const cand = citizens
-    .filter(a => !a.crowd && !a.shop && !a.eatery && !(a.flyT > 0))
+    .filter(a => !a.crowd && !a.shop && !a.eatery && !a.temple && !a.templeIntent && !(a.flyT > 0))
     .map(a => ({ a, p: citizenPos(a) }))
     .filter(o => Math.hypot(o.p.x - cx, o.p.z - cz) < 56)
     .sort((u, v) => (Math.hypot(u.p.x - cx, u.p.z - cz)
@@ -5433,7 +5453,7 @@ function startGather(cx, cz, count = 7) {
 /* 成群逃跑:爆炸/警車/撞人時附近市民往反方向跑、互相推擠散開 */
 function startFlee(cx, cz, radius, count, source = 'blast') {
   const cand = citizens
-    .filter(a => !(a.flyT > 0) && !a.shop && !a.eatery && (!a.crowd || a.crowd.kind === 'gather'))
+    .filter(a => !(a.flyT > 0) && !a.shop && !a.eatery && !a.temple && !a.templeIntent && (!a.crowd || a.crowd.kind === 'gather'))
     .map(a => ({ a, p: citizenPos(a) }))
     .filter(o => Math.hypot(o.p.x - cx, o.p.z - cz) < radius)
     .sort((u, v) => Math.hypot(u.p.x - cx, u.p.z - cz)
@@ -5547,7 +5567,7 @@ function makeQueue(anchor, dirAngle, count, label) {
     slots: queueSlots(anchor, dirAngle, count, 1.9, 0),
     advanceT: rr(4, 7), scoldCd: 0, members: [] };
   const cand = citizens
-    .filter(a => !a.crowd && !a.shop && !a.eatery)
+    .filter(a => !a.crowd && !a.shop && !a.eatery && !a.temple && !a.templeIntent)
     .map(a => ({ a, p: citizenPos(a) }))
     .sort((u, v) => (Math.hypot(u.p.x - anchor.x, u.p.z - anchor.z)
                       - (u.a.genome ? u.a.genome.appetite * 30 : 0))
@@ -6278,6 +6298,14 @@ function updateInteriors(dt, t) {
       cur.clerk.bubble.say(hadDiners
         ? '客人被你嚇跑啦！阿嬤的湯都涼了'
         : '焗米外面警車在找你啦……先躲櫃台後面', 3.6);
+    } else if (cur.def.kind === 'temple' && stars >= 2) {
+      // 香客看見通緝市長進廟：嚇跑清場(廟公伯本人 8 秒察覺是另一條)
+      hideWitnessed = true;
+      const hadWorshippers = worshippersInside(templeState) > 0;
+      handleTempleEvents(scareWorshippers(templeState, rand));
+      cur.clerk.bubble.say(hadWorshippers
+        ? '香客被你嚇跑啦！土地公都搖頭了'
+        : '市長外面警車在找你啦……先在供桌後面躲好', 3.6);
     } else {
       // 廟公伯/阿嬤約 8 秒後察覺(見下方連續躲藏檢查),進門先招呼
       cur.clerk.bubble.say(hideWitnessed ? '警車看見你進來了！他們在門口等啦'
@@ -6402,7 +6430,7 @@ function recruitShopCustomer() {
       const dist = Math.hypot(n.x - doorX, n.z - doorZ);
       return { n, need, dist,
         score: n.hunger * 2 + (afterWork ? 0.5 : 0) - dist / 240,
-        ok: need !== null && !n.shopId && !n.eateryId && !n.shopReturn && n.followT <= 0 && !(n.flyT > 0)
+        ok: need !== null && !n.shopId && !n.eateryId && !n.templeId && !n.templeIntent && !n.shopReturn && n.followT <= 0 && !(n.flyT > 0)
           && n.name !== '阿珠' && n.name !== '建國' && n.grudge - n.grateful < 4
           && !((shopState.book[n.name]?.cooldownRemainSec ?? 0) > 0) // 迴避冷卻中不佔名額
           && !(cyc >= 24 && cyc < 48) // 上班時段不徵用
@@ -6427,7 +6455,7 @@ function recruitShopCustomer() {
     }
   }
   const cand = citizens
-    .filter(a => !a.crowd && !a.shop && !a.eatery && !(a.flyT > 0))
+    .filter(a => !a.crowd && !a.shop && !a.eatery && !a.temple && !a.templeIntent && !(a.flyT > 0))
     .map(a => ({ a, p: citizenPos(a) }))
     .filter(o => Math.hypot(o.p.x - doorX, o.p.z - doorZ) < 85
       && !inInteriorFootprint(o.p.x, o.p.z, -0.3))
@@ -6464,7 +6492,7 @@ function handleShopEvents(events) {
         saveShopMemory();
       }
     } else if (ev.type === 'scared') {
-      if (body) body.shopScared = true;
+      if (body) { body.shopScared = true; abandonTempleIntent(body, 'shop'); }
       applyCitizenDelta(ev.citizenKey, ev.grudgeDelta, ev.gratefulDelta);
       if (audible && ev.line) sayCustomer(body, ev.line);
       saveShopBook();
@@ -6472,6 +6500,13 @@ function handleShopEvents(events) {
       if (audible && ev.line) sayCustomer(body, ev.line);
       if (ev.type === 'customer-chat') saveShopBook();
     } else if (ev.type === 'browse-line' || ev.type === 'left-angry' || ev.type === 'stock-out') {
+      if (ev.type === 'left-angry' || ev.type === 'stock-out') {
+        // 平安願怒離來源統一：超商怒離/缺貨也算，破戒台詞講明誰在哪
+        handleTempleEvents(noteWishEvent(templeState, { angryLeaves: 1,
+          angryWho: ev.name || '一位客人',
+          angryWhere: ev.type === 'stock-out' ? '超商貨架前' : '超商' }));
+        if (body) abandonTempleIntent(body, 'shop');
+      }
       if (audible && ev.line) sayCustomer(body, ev.line);
       if (ev.type !== 'browse-line') saveShopBook();
     } else if (ev.type === 'clerk-greet-customer') {
@@ -6482,6 +6517,13 @@ function handleShopEvents(events) {
         shopSite.clerk.bubble.say(ev.line, 3.4);
       saveShopBook();
     } else if (ev.type === 'checkout') {
+      // 籤去向結算：結帳真的完成（買到東西）才算 shop 意圖完成
+      if (body && (ev.items ?? 0) > 0) completeTempleIntent(body, 'shop');
+      else if (body) {
+        abandonTempleIntent(body, 'shop');
+        handleTempleEvents(noteWishEvent(templeState, { angryLeaves: 1,
+          angryWho: ev.name || '一位客人', angryWhere: '超商櫃台' }));
+      }
       if (audible && ev.line) sayCustomer(body, ev.line);
       // 買到東西：提購物袋回家、飢餓解除（需求真的被滿足）
       applyCitizenDelta(ev.citizenKey, ev.grudgeDelta, ev.gratefulDelta);
@@ -6496,6 +6538,7 @@ function handleShopEvents(events) {
       burst(shopSite.x + 4.6, shopSite.floorY + 2.2, shopSite.z - 2.4, 0x57e6a9, 8, 3);
       saveShopBook();
     } else if (ev.type === 'done' || ev.type === 'stuck') {
+      if (body) abandonTempleIntent(body, 'shop'); // 沒結帳就離開：意圖不結算
       if (body && body.shopId) releaseNamedCustomer(body);
       else if (body) releaseShopCitizen(body);
     } else if (ev.type === 'order-offered') {
@@ -6708,6 +6751,7 @@ function stepShop(dt = 0.25, steps = 1) {
     game.elapsed += dt;
     updateShop(dt, game.elapsed);
     updateEatery(dt, game.elapsed);
+    updateTemple(dt, game.elapsed);
     updateNamed(dt, game.elapsed); // 作息/飢餓一起走,需求徵用才跟真迴圈一致
     updateAgents(dt, game.elapsed); // 路網市民/貨車一起動,徵用池才會補人
   }
@@ -6800,7 +6844,7 @@ function recruitDiner() {
       const dist = Math.hypot(n.x - doorX, n.z - doorZ);
       return { n, need, dist,
         score: n.hunger * 2 + (afterWork ? 0.5 : 0) - dist / 260,
-        ok: need !== null && !n.shopId && !n.eateryId && !n.shopReturn && n.followT <= 0
+        ok: need !== null && !n.shopId && !n.eateryId && !n.templeId && !n.templeIntent && !n.shopReturn && n.followT <= 0
           && !(n.flyT > 0) && n.name !== '阿珠' && n.name !== '建國'
           && n.grudge - n.grateful < 4
           && !((eateryState.book[n.name]?.cooldownRemainSec ?? 0) > 0)
@@ -6825,7 +6869,7 @@ function recruitDiner() {
     }
   }
   const cand = citizens
-    .filter(a => !a.crowd && !a.shop && !a.eatery && !(a.flyT > 0))
+    .filter(a => !a.crowd && !a.shop && !a.eatery && !a.temple && !a.templeIntent && !(a.flyT > 0))
     .map(a => ({ a, p: citizenPos(a) }))
     .filter(o => Math.hypot(o.p.x - doorX, o.p.z - doorZ) < 85
       && !inInteriorFootprint(o.p.x, o.p.z, -0.3))
@@ -6851,7 +6895,7 @@ function handleEateryEvents(events) {
         hideWitnessed = true;
       }
     } else if (ev.type === 'scared') {
-      if (body) body.eateryScared = true;
+      if (body) { body.eateryScared = true; abandonTempleIntent(body, 'eatery'); }
       if (ev.capsRefund) { addCaps(ev.capsRefund);
         toast(`🍜 菜還沒上，阿嬤退你 ${ev.capsRefund} 罐蓋`); }
       if (ev.dinerId !== undefined) hideBowl(ev.dinerId);
@@ -6869,6 +6913,11 @@ function handleEateryEvents(events) {
       if (audible && ev.line) sayCustomer(body, ev.line);
       if (ev.capsRefund) { addCaps(ev.capsRefund);
         toast(`🍜 菜還沒上，阿嬤退你 ${ev.capsRefund} 罐蓋`); }
+      if (ev.type === 'left-angry') {
+        handleTempleEvents(noteWishEvent(templeState, { angryLeaves: 1,
+          angryWho: ev.name || '一位食客', angryWhere: '小吃店' })); // 平安願破戒計數
+        if (body) abandonTempleIntent(body, 'eatery');
+      }
       saveEateryBook();
     } else if (ev.type === 'order-line' || ev.type === 'dish-served') {
       // 阿嬤喊的：上菜時碗真的出現在桌上
@@ -6883,6 +6932,8 @@ function handleEateryEvents(events) {
       if (ev.line && Math.hypot(player.x - eaterySite.x, player.z - eaterySite.z) < 42)
         eaterySite.clerk.bubble.say(ev.line, 3);
     } else if (ev.type === 'paid') {
+      handleTempleEvents(noteWishEvent(templeState, { eateryPaid: 1 })); // 許願「市民吃飽」計數
+      if (body) completeTempleIntent(body, 'eatery'); // 吃完付帳才算籤意圖完成
       if (audible && ev.line) sayCustomer(body, ev.line);
       if (ev.dinerId !== undefined) hideBowl(ev.dinerId);
       applyCitizenDelta(ev.citizenKey, ev.grudgeDelta, ev.gratefulDelta);
@@ -6895,6 +6946,7 @@ function handleEateryEvents(events) {
         eaterySite.clerk.bubble.say(ev.name ? `${ev.name}吃飽啦，路上小心` : '謝謝惠顧！', 2.2);
       saveEateryBook();
     } else if (ev.type === 'done' || ev.type === 'stuck') {
+      if (body) abandonTempleIntent(body, 'eatery'); // 沒吃完就走：意圖不結算
       if (body && body.eateryId) releaseNamedDiner(body);
       else if (body) releaseEateryCitizen(body);
       else if (ev.dinerId !== undefined) hideBowl(ev.dinerId);
@@ -7121,10 +7173,701 @@ function stepEatery(dt = 0.25, steps = 1) {
     game.elapsed += dt;
     updateShop(dt, game.elapsed);
     updateEatery(dt, game.elapsed);
+    updateTemple(dt, game.elapsed);
     updateNamed(dt, game.elapsed);
     updateAgents(dt, game.elapsed);
   }
   return eateryState.stats;
+}
+
+
+/* ================= 土地公廟活人循環（2026-01-01） =================
+   社會規則跟超商/小吃店不同：蒲團只有兩張（客滿排隊）、抽籤
+   決定離廟去向（真的走去小吃店/超商/找市長蹭/回家，接既有
+   徵用循環）、玩家解籤二選一、許願還願有條件與期限。
+   舊 interiors spots 調整：pray 改許願/還願入口、fortune 改香客
+   籤筒（玩家不再自己抽籤刷 +1 罐蓋，避免雙重抽籤系統），
+   peace-cake 保留原樣。規則在 app/src/systems/temple.ts，
+   這裡只徵用市民身體+渲染+膠水。 */
+const templeSite = INTERIOR_SITES.find(s => s.def.kind === 'temple');
+const templeState = createTempleState();
+restoreTempleBook(templeState, store.get('temple_worshipper_book', null));
+function saveTempleBook() {
+  store.set('temple_worshipper_book', serializeTempleBook(templeState));
+}
+const templeBodies = new Map(); // worshipperId -> citizen agent
+let templeModalId = null; // 解籤選擇畫面開著時凍結該香客的解籤窗口（上限 30 秒）
+let templeModalOpenedAt = 0;
+let templeSaveT = 0; // 許願進度/冷卻節流存檔計時
+let templeOffering = 5; // 許願香油錢（按鈕輪替 0/5/20）
+let templeLastCaps = economy.caps; // 許願「罐蓋自來」淨賺計數基準
+function releaseTempleCitizen(a) {
+  if (a.temple) templeBodies.delete(a.temple);
+  a.temple = null; a.templeScared = false;
+  releaseCitizen(a);
+}
+/* 籤的去向：市民真的走過去，到達才進對應既有循環（不是瞬移、
+   不是台詞）。具名市民走完還會把「願成真」寫回廟公伯帳本。 */
+function applyTempleIntent(body, intent, pendingIntent) {
+  if (!body || !intent) return;
+  if (body.templeId !== undefined && body.templeId !== null) {
+    templeBodies.delete(body.templeId);
+    body.templeId = null; body.templeScared = false;
+  }
+  if (body.temple) { templeBodies.delete(body.temple); body.temple = null; }
+  // 待結算標記掛市民身上：真完成事件（paid/結帳/跟隨結束/到家）才結算
+  body.templeIntentPending = pendingIntent
+    ? { kind: pendingIntent, started: false } : null;
+  if (intent === 'home' && !body.name && !pendingIntent) { releaseCitizen(body); return; }
+  body.templeIntent = { kind: intent, t: 300, retryT: 0, waitT: 0 };
+}
+/* 意圖真完成：帳本這時才記願成真，順籤感恩這時才入帳。 */
+function completeTempleIntent(body, kind) {
+  const pending = body?.templeIntentPending;
+  if (!pending || pending.kind !== kind) return;
+  body.templeIntentPending = null;
+  if (body.name) {
+    const r = noteIntentDone(templeState, body.name, kind);
+    if (r.gratefulDelta > 0) {
+      applyCitizenDelta(body.name, 0, r.gratefulDelta);
+      toast(`🎋 ${body.name}真的照籤做完了，記著市長的解籤（感恩 +${r.gratefulDelta}）`);
+    }
+  }
+  saveTempleBook();
+}
+/* 意圖放棄/逾時/怒離：掛帳感恩作廢，不結算。 */
+function abandonTempleIntent(body, kind) {
+  const pending = body?.templeIntentPending;
+  if (!pending || pending.kind !== kind) return;
+  body.templeIntentPending = null;
+  if (body.name) noteIntentAbandoned(templeState, body.name, kind);
+  saveTempleBook();
+}
+function templeIntentTarget(body) {
+  const kind = body.templeIntent.kind;
+  if (kind === 'eatery')
+    return { x: eaterySite.x + eaterySite.def.doorX, z: eaterySite.z + eaterySite.def.d / 2 + 3 };
+  if (kind === 'shop')
+    return { x: shopSite.x + shopSite.def.doorX, z: shopSite.z + shopSite.def.d / 2 + 3 };
+  if (kind === 'rub') return { x: player.x, z: player.z };
+  return body.homePos || { x: body.x, z: body.z };
+}
+/* 到達去向：進小吃店/超商既有循環、蹭到市長跟隨、回到家。
+   店客滿/迴避就站在門口等一下再試，意圖逾時放棄回作息。 */
+function templeIntentArrive(body) {
+  const kind = body.templeIntent.kind;
+  const namedBody = !!body.name;
+  if (kind === 'eatery') {
+    const d = spawnDiner(eateryState, rand, namedBody
+      ? { key: body.name, name: body.name, persona: body.persona, grudge: body.grudge,
+          grateful: body.grateful, need: 'treat', hunger: body.hunger } : null);
+    if (!d) return false;
+    if (namedBody) { body.eateryId = d.id; body.eateryScared = false; }
+    else { body.eatery = d.id; body.eateryScared = false; body.eateryY = eaterySite.floorY; }
+    eateryBodies.set(d.id, body);
+    // 進店門不算完成：paid 吃完才結算（completeTempleIntent）
+    if (body.templeIntentPending) body.templeIntentPending.started = true;
+  } else if (kind === 'shop') {
+    const c = spawnCustomer(shopState,
+      { x: body.x - shopSite.x, z: body.z - shopSite.z }, rand, namedBody
+      ? { key: body.name, name: body.name, persona: body.persona, grudge: body.grudge,
+          grateful: body.grateful, need: 'stock-up', hunger: body.hunger } : null);
+    if (!c) return false;
+    if (namedBody) { body.shopId = c.id; body.shopScared = false; }
+    else { body.shop = c.id; body.shopScared = false; body.shopY = shopSite.floorY; }
+    shopBodies.set(c.id, body);
+    if (body.templeIntentPending) body.templeIntentPending.started = true;
+  } else if (kind === 'rub') {
+    if (namedBody) {
+      body.followT = Math.max(body.followT, 18);
+      body.bubble.say('籤說宜蹭人，市長我來蹭一下', 3);
+      if (body.templeIntentPending) body.templeIntentPending.started = true;
+      body.templeIntent = null; // 跟隨由 named 迴圈驅動，結束在 updateTemple 結算
+      return true;
+    }
+    // 路人也真的跟隨市長一段（8 秒），不是喊完就消失
+    crowdShout(body.x, body.z, '籤說宜蹭人，市長我來蹭一下', body);
+    body.templeIntent = { kind: 'rub-follow', t: 8, retryT: 0, waitT: 0 };
+    if (body.templeIntentPending) body.templeIntentPending.started = true;
+    return true;
+  } else { // home
+    if (namedBody) body.bubble.say('到家了，平安就是福', 2.6);
+    completeTempleIntent(body, 'home'); // 到家才算完成
+    if (namedBody) body.shopReturn = true;
+    else releaseCitizen(body);
+  }
+  body.templeIntent = null;
+  return true;
+}
+function recruitWorshipper() {
+  const doorX = templeSite.x + templeSite.def.doorX, doorZ = templeSite.z + templeSite.def.d / 2;
+  // 需求驅動：餓了許願吃飽、結仇了許願平安、常客回來還願；
+  // 徵用距離收緊 dist<220（太遠走太久、意圖容易逾時），上班時段不徵。
+  const namedCand = named
+    .map(n => { const cyc = (namedClock + n.phase) % 84;
+      const wish = n.hunger >= 0.55 ? 'fed'
+        : n.grudge > n.grateful ? 'peace' : undefined;
+      const dist = Math.hypot(n.x - doorX, n.z - doorZ);
+      const book = templeState.book[n.name];
+      return { n, wish, dist,
+        score: (book?.completedVisits ?? 0) * 0.3 + (wish ? 0.4 : 0) - dist / 220,
+        ok: !n.shopId && !n.eateryId && !n.templeId && !n.templeIntent && !n.shopReturn
+          && n.followT <= 0 && !(n.flyT > 0) && n.name !== '阿珠' && n.name !== '建國'
+          && n.grudge - n.grateful < 4
+          && !((book?.cooldownRemainSec ?? 0) > 0)
+          && !(cyc >= 24 && cyc < 48)
+          && !quests.some(q => q.giver === n.idx && q.state === 'active')
+          && dist < 220 }; })
+    .filter(o => o.ok)
+    .sort((u, v) => v.score - u.score);
+  if (namedCand.length && rand() < 0.9) {
+    const start = Math.floor(rand() * Math.min(3, namedCand.length));
+    for (let k = 0; k < Math.min(3, namedCand.length); k++) {
+      const pickN = namedCand[(start + k) % Math.min(3, namedCand.length)];
+      const n = pickN.n;
+      const w = spawnWorshipper(templeState, rand,
+        { key: n.name, name: n.name, persona: n.persona, grudge: n.grudge,
+          grateful: n.grateful, wish: pickN.wish });
+      if (w) {
+        n.templeId = w.id; n.templeScared = false;
+        templeBodies.set(w.id, n);
+        return;
+      }
+    }
+  }
+  const cand = citizens
+    .filter(a => !a.crowd && !a.shop && !a.eatery && !a.temple && !a.templeIntent && !(a.flyT > 0))
+    .map(a => ({ a, p: citizenPos(a) }))
+    .filter(o => Math.hypot(o.p.x - doorX, o.p.z - doorZ) < 85
+      && !inInteriorFootprint(o.p.x, o.p.z, -0.3))
+    .sort((u, v) => Math.hypot(u.p.x - doorX, u.p.z - doorZ)
+      - Math.hypot(v.p.x - doorX, v.p.z - doorZ));
+  if (!cand.length) { deferWorshipperSpawn(templeState, 5); return; }
+  const { a, p } = cand[0];
+  const w = spawnWorshipper(templeState, rand);
+  if (!w) { deferWorshipperSpawn(templeState, 5); return; }
+  a.x = p.x; a.z = p.z; a.temple = w.id; a.templeScared = false;
+  a.templeY = templeSite.floorY;
+  templeBodies.set(w.id, a);
+}
+function handleTempleEvents(events) {
+  for (const ev of events) {
+    const body = ev.worshipperId !== undefined ? templeBodies.get(ev.worshipperId) : null;
+    const audible = body && Math.hypot(body.x - player.x, body.z - player.z) < 42;
+    if (ev.type === 'want-worshipper') recruitWorshipper();
+    else if (ev.type === 'witnessed') {
+      if (currentInterior() === templeSite && wantedStars(player.offenses) >= 1) {
+        if (!hideWitnessed)
+          templeSite.clerk.bubble.say('香客看見你躲進來了！他們會跟警察說啦', 3.6);
+        hideWitnessed = true;
+      }
+    } else if (ev.type === 'scared') {
+      if (body) body.templeScared = true;
+      applyCitizenDelta(ev.citizenKey, ev.grudgeDelta, ev.gratefulDelta);
+      if (audible && ev.line) sayCustomer(body, ev.line);
+      saveTempleBook();
+    } else if (ev.type === 'wish-fulfilled' || ev.type === 'wish-expired'
+        || ev.type === 'wish-broken') {
+      if (ev.line) {
+        toast('⛩️ ' + ev.line);
+        if (Math.hypot(player.x - templeSite.x, player.z - templeSite.z) < 42)
+          templeSite.clerk.bubble.say(ev.line.replace(/^廟公伯：/, ''), 3.6);
+      }
+      saveTempleBook();
+    } else if (ev.type === 'done' || ev.type === 'stuck') {
+      // 離廟去向真的接上：市民走去小吃店/超商/找市長/回家；
+      // pendingIntent 只有順籤/自己照籤才有，卡死離廟意圖作廢
+      if (body && ev.type === 'stuck' && ev.pendingIntent)
+        abandonTempleIntent(body, ev.pendingIntent);
+      if (body) applyTempleIntent(body, ev.nextIntent || 'home',
+        ev.type === 'done' ? ev.pendingIntent : null);
+      saveTempleBook();
+    } else if (ev.line && audible) {
+      sayCustomer(body, ev.line);
+      if (ev.type === 'fortune-drawn' || ev.type === 'redraw' || ev.type === 'memory-line')
+        saveTempleBook();
+    }
+  }
+}
+/* 香客身體一步（路人）：走路徑點、跪拜降低身體面北。 */
+function templeCitizenStep(a, i, dt, t) {
+  const w = worshipperById(templeState, a.temple);
+  if (!w || w.phase === 'done') { releaseTempleCitizen(a); }
+  let heading = a.heading || Math.PI, moving = false;
+  const target = w && w.phase !== 'done' ? w.path[0] : null;
+  if (target) {
+    const tx = templeSite.x + target.x, tz = templeSite.z + target.z;
+    const dx = tx - a.x, dz = tz - a.z, dist = Math.hypot(dx, dz);
+    if (dist < 0.55) handleTempleEvents(arriveWorshipper(templeState, w.id, rand));
+    else {
+      let dirx = dx / dist, dirz = dz / dist;
+      const ignore = ['shoulder', 'scooter', 'bike'];
+      if (!inInteriorFootprint(a.x, a.z, 1.5)
+        && hitsSolid(a.x + dirx * 2.4, a.z + dirz * 2.4, 0.4, templeSite.floorY, ignore)) {
+        for (const rot of [0.95, -0.95, 1.7, -1.7]) {
+          const cs = Math.cos(rot), sn = Math.sin(rot);
+          const rx = dirx * cs - dirz * sn, rz = dirx * sn + dirz * cs;
+          if (!hitsSolid(a.x + rx * 2.4, a.z + rz * 2.4, 0.4, templeSite.floorY, ignore)) {
+            dirx = rx; dirz = rz; break;
+          }
+        }
+      }
+      const speed = a.templeScared ? 6.4 : w.phase === 'approach' ? 5.4
+        : w.phase === 'leave' ? 4.8 : 3.7;
+      const step = Math.min(dist, speed * dt);
+      const nx = a.x + dirx * step, nz = a.z + dirz * step;
+      const ox = a.x, oz = a.z;
+      if (a.templeGhostT > 0) { a.templeGhostT -= dt; a.x = nx; a.z = nz; }
+      else if (!hitsSolid(nx, nz, 0.4, templeSite.floorY, ignore)) { a.x = nx; a.z = nz; }
+      else if (!hitsSolid(nx, a.z, 0.4, templeSite.floorY, ignore)) a.x = nx;
+      else if (!hitsSolid(a.x, nz, 0.4, templeSite.floorY, ignore)) a.z = nz;
+      if (Math.hypot(a.x - ox, a.z - oz) < step * 0.25) {
+        a.templeBlockT = (a.templeBlockT || 0) + dt;
+        if (a.templeBlockT > 2.5) { a.templeGhostT = 1.2; a.templeBlockT = 0; }
+      } else a.templeBlockT = 0;
+      heading = Math.atan2(dirx, dirz); moving = true;
+    }
+  } else if (w) heading = Math.PI; // 跪拜/抽籤/等解籤面北（供桌/籤筒）
+  a.heading = heading;
+  const kneeling = w && w.arrived && w.phase === 'kneel';
+  a.templeY = (a.templeY ?? templeSite.floorY)
+    + (templeSite.floorY - (a.templeY ?? templeSite.floorY)) * Math.min(1, dt * 5);
+  const bob = moving ? Math.abs(Math.sin(t * 7 + a.phase)) * 0.14 : 0;
+  dummy.rotation.set(a.templeScared && moving ? 0.28 : kneeling ? -0.35 : 0, heading,
+    Math.sin(t * 7 + a.phase) * 0.06);
+  dummy.position.set(a.x, a.templeY + 1.05 * a.scale + bob - (kneeling ? 0.7 : 0), a.z);
+  dummy.scale.setScalar(a.scale); dummy.updateMatrix();
+  citBody.setMatrixAt(i, dummy.matrix);
+  dummy.position.y = a.templeY + 2.05 * a.scale + bob - (kneeling ? 0.7 : 0);
+  dummy.updateMatrix();
+  citHead.setMatrixAt(i, dummy.matrix);
+  dummy.position.set(0, -99, 0); dummy.scale.setScalar(0.001);
+  dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+  phoneMesh.setMatrixAt(i, dummy.matrix);
+  phoneMesh.instanceMatrix.needsUpdate = true;
+}
+/* 具名香客身體一步：同契約，跪拜身體降低面北。 */
+function namedWorshipperStep(n, dt, t) {
+  const w = worshipperById(templeState, n.templeId);
+  if (!w || w.phase === 'done') {
+    if (n.templeId) templeBodies.delete(n.templeId);
+    n.templeId = null; n.templeScared = false; n.shopReturn = true;
+    saveTempleBook();
+    return;
+  }
+  const target = w.path[0];
+  let moving = false, heading = n.group.rotation.y;
+  if (target) {
+    const tx = templeSite.x + target.x, tz = templeSite.z + target.z;
+    const dx = tx - n.x, dz = tz - n.z, dist = Math.hypot(dx, dz);
+    if (dist < 0.55) handleTempleEvents(arriveWorshipper(templeState, w.id, rand));
+    else {
+      const speed = n.templeScared ? 7.2 : w.phase === 'approach' ? 7.0
+        : w.phase === 'leave' ? 5.2 : 3.7;
+      let dirx = dx / dist, dirz = dz / dist;
+      const ignore = ['shoulder', 'scooter', 'bike'];
+      if (!inInteriorFootprint(n.x, n.z, 1.5)
+        && hitsSolid(n.x + dirx * 2.4, n.z + dirz * 2.4, 0.4, templeSite.floorY, ignore)) {
+        for (const rot of [0.95, -0.95, 1.7, -1.7]) {
+          const cs = Math.cos(rot), sn = Math.sin(rot);
+          const rx = dirx * cs - dirz * sn, rz = dirx * sn + dirz * cs;
+          if (!hitsSolid(n.x + rx * 2.4, n.z + rz * 2.4, 0.4, templeSite.floorY, ignore)) {
+            dirx = rx; dirz = rz; break;
+          }
+        }
+      }
+      const step = Math.min(dist, speed * dt);
+      const nx = n.x + dirx * step, nz = n.z + dirz * step;
+      if (!hitsSolid(nx, nz, 0.4, templeSite.floorY, ignore)) { n.x = nx; n.z = nz; }
+      else if (!hitsSolid(nx, n.z, 0.4, templeSite.floorY, ignore)) n.x = nx;
+      else if (!hitsSolid(n.x, nz, 0.4, templeSite.floorY, ignore)) n.z = nz;
+      else { n.templeBlockT = (n.templeBlockT || 0) + dt;
+        if (n.templeBlockT > 2.5) { n.x = nx; n.z = nz; n.templeBlockT = 0; } }
+      heading = Math.atan2(dx, dz); moving = true;
+    }
+  } else heading = Math.PI;
+  const kneeling = w.arrived && w.phase === 'kneel';
+  n.templeY = (n.templeY ?? templeSite.floorY)
+    + (templeSite.floorY - (n.templeY ?? templeSite.floorY)) * Math.min(1, dt * 5);
+  n.group.position.set(n.x,
+    n.templeY + (moving ? Math.abs(Math.sin(t * 8 + n.phase)) * 0.14 : 0)
+      - (kneeling ? 0.7 : 0), n.z);
+  n.group.rotation.y = heading;
+  if (n.gnmLoaded) {
+    const swing = moving ? Math.sin(t * 8 + n.phase) * 0.62 : 0;
+    n.legs[0].rotation.x = swing; n.legs[1].rotation.x = -swing;
+    n.arms[0].rotation.x = -swing * 0.7; n.arms[1].rotation.x = swing * 0.7;
+    n.arms[1].rotation.z = 0.27;
+  }
+}
+/* 籤去向趕路（路人）：走去目標建築/市長，到達進既有循環。 */
+/* 意圖放棄（門口等太久/趕路逾時）：講明、作廢掛帳、釋放市民。 */
+function giveUpTempleIntent(body, reason) {
+  const kind = body.templeIntent?.kind;
+  if (kind && kind !== 'rub-follow') abandonTempleIntent(body, kind);
+  body.templeIntent = null;
+  const line = reason === 'door'
+    ? '店門口一直進不去……籤的事改天再說，我先走了'
+    : '走太久了，籤的事改天再說，我先回去了';
+  if (body.name) { body.bubble.say(line, 3); body.shopReturn = true; }
+  else { crowdShout(body.x, body.z, line, body); releaseCitizen(body); }
+}
+function templeIntentCitizenStep(a, i, dt, t) {
+  const intent = a.templeIntent;
+  intent.t -= dt;
+  if (intent.kind === 'rub-follow') {
+    // 路人蹭人：真的跟著市長走，8 秒跟完才算意圖完成
+    if (intent.t <= 0) {
+      completeTempleIntent(a, 'rub');
+      a.templeIntent = null; releaseCitizen(a); return;
+    }
+    const dxr = player.x - a.x, dzr = player.z - a.z, dr = Math.hypot(dxr, dzr);
+    if (dr > 2.6) {
+      const step = Math.min(dr - 2.2, 8.5 * dt);
+      a.x += dxr / dr * step; a.z += dzr / dr * step;
+      a.heading = Math.atan2(dxr, dzr);
+    }
+    const bobR = Math.abs(Math.sin(t * 7 + a.phase)) * 0.14;
+    dummy.rotation.set(0, a.heading || Math.PI, Math.sin(t * 7 + a.phase) * 0.06);
+    dummy.position.set(a.x, 1.05 * a.scale + bobR, a.z);
+    dummy.scale.setScalar(a.scale); dummy.updateMatrix();
+    citBody.setMatrixAt(i, dummy.matrix);
+    dummy.position.y = 2.05 * a.scale + bobR; dummy.updateMatrix();
+    citHead.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(0, -99, 0); dummy.scale.setScalar(0.001);
+    dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+    phoneMesh.setMatrixAt(i, dummy.matrix);
+    phoneMesh.instanceMatrix.needsUpdate = true;
+    return;
+  }
+  if (intent.t <= 0) { giveUpTempleIntent(a, 'timeout'); return; }
+  const target = templeIntentTarget(a);
+  const dx = target.x - a.x, dz = target.z - a.z, dist = Math.hypot(dx, dz);
+  let moving = false, heading = a.heading || Math.PI;
+  if (dist < 6) {
+    intent.waitT = (intent.waitT || 0) + dt;
+    if (intent.waitT > 60) { giveUpTempleIntent(a, 'door'); return; } // 門口重試上限 60 秒
+    intent.retryT -= dt;
+    if (intent.retryT <= 0) {
+      intent.retryT = 4;
+      if (templeIntentArrive(a)) return;
+    }
+  } else {
+    const speed = 8;
+    const step = Math.min(dist, speed * dt);
+    const nx = a.x + dx / dist * step, nz = a.z + dz / dist * step;
+    if (!hitsSolid(nx, nz, 0.4, 0, ['shoulder', 'scooter', 'bike'])) { a.x = nx; a.z = nz; }
+    else if (!hitsSolid(nx, a.z, 0.4, 0, ['shoulder', 'scooter', 'bike'])) a.x = nx;
+    else if (!hitsSolid(a.x, nz, 0.4, 0, ['shoulder', 'scooter', 'bike'])) a.z = nz;
+    else { a.templeBlockT = (a.templeBlockT || 0) + dt;
+      if (a.templeBlockT > 2.5) { a.x = nx; a.z = nz; a.templeBlockT = 0; } }
+    heading = Math.atan2(dx, dz); moving = true;
+  }
+  a.heading = heading;
+  const bob = moving ? Math.abs(Math.sin(t * 7 + a.phase)) * 0.14 : 0;
+  dummy.rotation.set(0, heading, Math.sin(t * 7 + a.phase) * 0.06);
+  dummy.position.set(a.x, 1.05 * a.scale + bob, a.z);
+  dummy.scale.setScalar(a.scale); dummy.updateMatrix();
+  citBody.setMatrixAt(i, dummy.matrix);
+  dummy.position.y = 2.05 * a.scale + bob; dummy.updateMatrix();
+  citHead.setMatrixAt(i, dummy.matrix);
+  dummy.position.set(0, -99, 0); dummy.scale.setScalar(0.001);
+  dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+  phoneMesh.setMatrixAt(i, dummy.matrix);
+  phoneMesh.instanceMatrix.needsUpdate = true;
+}
+/* 籤去向趕路（具名）：同契約，速度比照回作息的 13。 */
+function namedTempleIntentStep(n, dt, t) {
+  const intent = n.templeIntent;
+  intent.t -= dt;
+  if (intent.t <= 0) { giveUpTempleIntent(n, 'timeout'); return; }
+  const target = templeIntentTarget(n);
+  const dx = target.x - n.x, dz = target.z - n.z, dist = Math.hypot(dx, dz);
+  let moving = false;
+  if (dist < (intent.kind === 'home' ? 5 : 6)) {
+    intent.waitT = (intent.waitT || 0) + dt;
+    if (intent.kind !== 'home' && intent.waitT > 60) { giveUpTempleIntent(n, 'door'); return; }
+    intent.retryT -= dt;
+    if (intent.retryT <= 0) {
+      intent.retryT = 4;
+      if (templeIntentArrive(n)) return;
+    }
+  } else {
+    const step = Math.min(dist, 13 * dt);
+    const nx = n.x + dx / dist * step, nz = n.z + dz / dist * step;
+    if (!hitsSolid(nx, nz, 0.4, 0, ['shoulder', 'scooter', 'bike'])) { n.x = nx; n.z = nz; }
+    else if (!hitsSolid(nx, n.z, 0.4, 0, ['shoulder', 'scooter', 'bike'])) n.x = nx;
+    else if (!hitsSolid(n.x, nz, 0.4, 0, ['shoulder', 'scooter', 'bike'])) n.z = nz;
+    else { n.templeBlockT = (n.templeBlockT || 0) + dt;
+      if (n.templeBlockT > 2.5) { n.x = nx; n.z = nz; n.templeBlockT = 0; } }
+    n.group.rotation.y = Math.atan2(dx, dz);
+    moving = true;
+  }
+  n.group.position.set(n.x,
+    moving ? Math.abs(Math.sin(t * 8 + n.phase)) * 0.14 : 0, n.z);
+  if (n.gnmLoaded) {
+    const swing = moving ? Math.sin(t * 8 + n.phase) * 0.62 : 0;
+    n.legs[0].rotation.x = swing; n.legs[1].rotation.x = -swing;
+    n.arms[0].rotation.x = -swing * 0.7; n.arms[1].rotation.x = swing * 0.7;
+    n.arms[1].rotation.z = 0.27;
+  }
+}
+function closeTempleModal() {
+  document.getElementById('templeModal').style.display = 'none';
+  game.modalOpen = false;
+  templeModalId = null;
+}
+document.getElementById('templeClose').onclick = closeTempleModal;
+/* 放下聊完的真情報：用既有狀態挑一條真的（缺貨/誰在生氣/自己下一步）。 */
+function templeIntelLine(body) {
+  if (shopState.stock <= 3)
+    return `跟你說，超商貨架快空了，只剩 ${shopState.stock} 罐，阿珠在等補貨`;
+  const angry = named.find(n => n !== body && n.grudge - n.grateful >= 3);
+  if (angry) return `跟你說，${angry.name}最近火氣很大，市長離他遠一點`;
+  if (body && body.hunger >= 0.55) return '跟你說，我等一下想去小吃店吃一頓，肚子真的餓了';
+  if (dinersInside(eateryState) >= 3) return '跟你說，小吃店現在坐滿了人，阿嬤忙不過來';
+  return `跟你說，超商現在還有 ${shopState.stock} 罐罐頭，貨還夠`;
+}
+/* 解籤拒絕判定用恩怨現值：把市民本體同步回香客 identity。 */
+function syncTempleIdentity(w) {
+  const body = templeBodies.get(w.id);
+  if (w.identity && body && body.name) {
+    w.identity.grudge = body.grudge;
+    w.identity.grateful = body.grateful;
+  }
+  return body;
+}
+/* 玩家解籤決定：順籤而行他真的去做，勸他放下留下來聊。 */
+function openInterpretModal(w) {
+  syncTempleIdentity(w);
+  const fortune = FORTUNES[w.fortune];
+  const nm = w.identity ? w.identity.name : '香客';
+  const preview = interpretPreview(templeState, w.id);
+  document.getElementById('templeTitle').textContent = `🎋 幫${nm}解籤`;
+  document.getElementById('templeText').textContent =
+    `${nm}抽到「${fortune.name}」：${fortune.poem}。` +
+    (preview ? `他是${preview.personaClue}的人。${preview.followLine}。${preview.letGoLine}。` : '') +
+    '（看這畫面最多凍結他 30 秒，之後他自己決定；許願期限照樣倒數）';
+  const b1 = document.getElementById('templeBtn1');
+  const b2 = document.getElementById('templeBtn2');
+  const b3 = document.getElementById('templeBtn3');
+  b1.textContent = `🎋 順籤而行：鼓勵他${fortune.intentLabel}（做完才感恩）`;
+  b2.textContent = '🕊️ 勸他放下：留下來陪聊，聊完聽情報';
+  b3.style.display = 'none';
+  document.getElementById('templeBtnAlt').style.display = 'none';
+  const choose = choice => () => {
+    const body = syncTempleIdentity(w);
+    const r = interpretFortune(templeState, w.id, choice, {
+      freshGrudge: body?.grudge, freshGrateful: body?.grateful,
+      intelLine: templeIntelLine(body),
+    });
+    closeTempleModal();
+    if (!r.ok) { toast(`⛩️ ${r.line || '現在解不了籤'}`); return; }
+    applyCitizenDelta(w.identity?.key, r.grudgeDelta, r.gratefulDelta);
+    if (body) sayCustomer(body, r.line);
+    toast(choice === 'follow'
+      ? `🎋 你鼓勵${nm}順籤而行，他${fortune.intentLabel}去了（做完才記感恩）`
+      : `🕊️ 你勸${nm}放下籤，他留下來陪你聊（聊完有情報）`);
+    meowSound(0.4, true);
+    saveTempleBook();
+  };
+  b1.onclick = choose('follow');
+  b2.onclick = choose('let-go');
+  templeModalId = w.id;
+  templeModalOpenedAt = game.elapsed;
+  document.getElementById('templeModal').style.display = 'flex';
+  game.modalOpen = true;
+}
+function doWorshipperInteract(worshipperId) {
+  const w = worshipperById(templeState, worshipperId);
+  if (!w) return;
+  const body = syncTempleIdentity(w);
+  if (w.phase === 'interpret' && w.fortune) {
+    if (canInterpret(templeState, worshipperId)) { openInterpretModal(w); return; }
+    // 不能解籤就講清原因（記仇/通緝/冷卻），不假裝按鈕有效
+    const r = interpretFortune(templeState, worshipperId, 'follow',
+      { freshGrudge: body?.grudge, freshGrateful: body?.grateful });
+    if (body && r.line) sayCustomer(body, r.line);
+    else if (r.line) templeSite.clerk.bubble.say(r.line.replace(/^廟公伯：/, ''), 2.8);
+    return;
+  }
+  const r = interactWorshipper(templeState, worshipperId, 'rub');
+  if (!r.ok) return;
+  applyCitizenDelta(w.identity?.key, r.grudgeDelta, r.gratefulDelta);
+  if (body) sayCustomer(body, r.line);
+  saveTempleBook();
+}
+/* 玩家許願：三選一 + 香油錢輪替；條件與期限寫在按鈕上不說謊。 */
+function openWishModal() {
+  const render = () => {
+    document.getElementById('templeTitle').textContent = '🙏 在香爐許願';
+    document.getElementById('templeText').textContent =
+      '願望有條件與期限，達成要回廟還願；香油錢是心意，還願退不到一半（添 5 退 2）。' +
+      '看這畫面時願望期限照樣倒數。' +
+      (wantedStars(player.offenses) >= 1
+        ? '⚠️ 你正被通緝：「全城平安」現在許立刻破，廟公伯不會收。' : '');
+    const kinds = ['fed', 'peace', 'caps'];
+    kinds.forEach((kind, i) => {
+      const b = document.getElementById('templeBtn' + (i + 1));
+      b.style.display = '';
+      b.textContent = `${WISHES[kind].name}（${WISHES[kind].desc}）`;
+      b.onclick = () => {
+        const r = makeWish(templeState, kind, templeOffering, economy.caps,
+          wantedStars(player.offenses));
+        closeTempleModal();
+        if (!r.ok) { toast('⛩️ ' + r.line); return; }
+        if (r.cost > 0) addCaps(-r.cost);
+        templeLastCaps = economy.caps; // 香油錢本身不算淨賺/淨虧
+        templeSite.clerk.bubble.say(r.line.replace(/^廟公伯：/, ''), 3.6);
+        toast(`🙏 許願「${WISHES[kind].name}」${r.cost ? `，添香油錢 ${r.cost} 罐蓋` : ''}`);
+        burst(templeSite.x, templeSite.floorY + 2.4, templeSite.z - 1.8, 0xffd98a, 18, 5);
+        meowSound(0.4, true);
+        saveTempleBook();
+      };
+    });
+    const alt = document.getElementById('templeBtnAlt');
+    alt.style.display = '';
+    alt.textContent = `香油錢：${templeOffering} 罐蓋（點我換 0/5/20）`;
+    alt.onclick = () => {
+      const i = OFFERINGS.indexOf(templeOffering);
+      templeOffering = OFFERINGS[(i + 1) % OFFERINGS.length];
+      render();
+    };
+  };
+  render();
+  document.getElementById('templeModal').style.display = 'flex';
+  game.modalOpen = true;
+}
+function doTempleSpot(spot) {
+  if (spot.id === 'fortune') {
+    // 籤筒歸香客：玩家看今日香客的籤，不再自己抽籤刷罐蓋
+    const latest = [...templeState.worshippers].reverse().find(w => w.fortune);
+    templeSite.clerk.bubble.say(latest
+      ? `籤筒是香客的啦。剛才有人抽到「${FORTUNES[latest.fortune].name}」，市長幫他解籤吧`
+      : '籤筒是香客的啦，市長在香爐許願就好', 3.2);
+    return;
+  }
+  // pray spot = 香爐許願/還願入口
+  const wish = templeState.playerWish;
+  if (wish?.state === 'fulfilled') {
+    const incX = templeSite.x + TEMPLE_LAYOUT.incense.x;
+    const incZ = templeSite.z + TEMPLE_LAYOUT.incense.z;
+    const candidates = templeState.worshippers
+      .filter(w => w.identity)
+      .map(w => { const b = templeBodies.get(w.id);
+        return { key: w.identity.key, name: w.identity.name,
+          dist: b ? Math.hypot(b.x - incX, b.z - incZ) : 999 }; });
+    const r = repayWish(templeState, candidates);
+    if (!r.ok) { toast('⛩️ ' + r.line); return; }
+    if (r.capsBack > 0) addCaps(r.capsBack);
+    templeLastCaps = economy.caps;
+    economy.happiness = clamp(economy.happiness + r.happiness, 0, 100);
+    updateEconHUD();
+    if (r.witnessKey) {
+      applyCitizenDelta(r.witnessKey, 0, 1);
+      toast(`🙏 還願了！${r.witnessName}看見了，記在心裡（幸福 +${r.happiness}）`);
+    } else toast(`🙏 還願了！幸福 +${r.happiness}`);
+    templeSite.clerk.bubble.say(r.line.replace(/^廟公伯：/, ''), 3.6);
+    burst(templeSite.x, templeSite.floorY + 2.4, templeSite.z - 1.8, 0xffd98a, 22, 6);
+    meowSound(0.5, true);
+    saveTempleBook();
+    return;
+  }
+  if (wish?.state === 'expired' || wish?.state === 'broken') {
+    const r = acknowledgeWish(templeState);
+    if (r.ok) templeSite.clerk.bubble.say(r.line.replace(/^廟公伯：/, ''), 3.8);
+    saveTempleBook();
+    return;
+  }
+  if (wish?.state === 'active') {
+    templeSite.clerk.bubble.say(wishProgressLine(wish), 3.4);
+    toast('🙏 ' + wishProgressLine(wish));
+    return;
+  }
+  if (templeState.wishCdT > 0) {
+    templeSite.clerk.bubble.say(
+      `剛還完願，土地公休息 ${Math.ceil(templeState.wishCdT)} 秒再許啦`, 2.8);
+    return;
+  }
+  openWishModal();
+}
+function updateTemple(dt, t) {
+  const stars = wantedStars(player.offenses);
+  const inside = currentInterior() === templeSite;
+  const doorDist = Math.hypot(player.x - (templeSite.x + templeSite.def.doorX),
+    player.z - (templeSite.z + templeSite.def.d / 2));
+  // 解籤 modal 凍結上限 30 秒：超過自動關，香客窗口照走自己決定；
+  // 香客已離開解籤狀態也關，不讓玩家點到過期選項
+  if (templeModalId !== null) {
+    const mw = worshipperById(templeState, templeModalId);
+    if (!mw || mw.phase !== 'interpret') {
+      closeTempleModal();
+      toast('⛩️ 香客已經自己決定先走了');
+    } else if (game.elapsed - templeModalOpenedAt > TEMPLE.interpretHoldMaxSec) {
+      closeTempleModal();
+      toast('⛩️ 香客等太久了，籤他自己決定');
+    }
+  }
+  // 許願計數：通緝（全城）與淨賺罐蓋（輪詢錢包變化）
+  if (stars >= 1) handleTempleEvents(noteWishEvent(templeState, { wanted: true }));
+  if (economy.caps !== templeLastCaps) {
+    handleTempleEvents(noteWishEvent(templeState,
+      { netCapsDelta: economy.caps - templeLastCaps }));
+    templeLastCaps = economy.caps;
+  }
+  handleTempleEvents(tickTemple(templeState, dt,
+    { stars, playerInsideStars: inside ? stars : 0,
+      playerAtDoorStars: !inside && doorDist < 11 ? stars : 0,
+      holdInterpretId: templeModalId ?? undefined,
+      playerNearTemple: inside
+        || Math.hypot(player.x - templeSite.x, player.z - templeSite.z) < 18 }, rand));
+  // 許願進度/解籤冷卻節流存檔：計數與期限變化 5 秒內落地，reload 不重置
+  templeSaveT += dt;
+  if (templeSaveT >= 5) {
+    templeSaveT = 0;
+    if (templeState.playerWish || templeState.interpretCdT > 0) saveTempleBook();
+  }
+  for (const n of named) {
+    if (n.templeId && !(n.flyT > 0)) namedWorshipperStep(n, dt, t);
+    else if (n.templeIntent && !(n.flyT > 0)) namedTempleIntentStep(n, dt, t);
+    // 宜蹭人跟隨結束才算意圖完成（感恩這時入帳）
+    if (n.templeIntentPending?.kind === 'rub' && n.templeIntentPending.started
+        && !n.templeIntent && n.followT <= 0)
+      completeTempleIntent(n, 'rub');
+  }
+  // 衝撞香客：高速撞上跪拜/排隊的人（規則層判後果，膽小嚇跑）
+  if (inside && player.speed > 9.5 && !player.vehicle) {
+    for (const w of templeState.worshippers) {
+      const body = templeBodies.get(w.id);
+      if (!body || Math.hypot(body.x - player.x, body.z - player.z) > 1.7) continue;
+      const r = interactWorshipper(templeState, w.id, 'bump');
+      if (!r.ok) continue;
+      player.vx *= 0.35; player.vz *= 0.35;
+      applyCitizenDelta(w.identity?.key, r.grudgeDelta, r.gratefulDelta);
+      sayCustomer(body, r.line);
+      if (r.left) {
+        toast(`😡 ${w.identity ? w.identity.name : '香客'}被你撞到離廟，記仇了`);
+        // 廟內衝撞怒離也餵平安願，破戒台詞講明誰在哪
+        handleTempleEvents(noteWishEvent(templeState, { angryLeaves: 1,
+          angryWho: w.identity ? w.identity.name : '一位香客',
+          angryWhere: '土地公廟內' }));
+      }
+      saveTempleBook();
+      break;
+    }
+  }
+}
+/* QA 步進：合成 dt 推進香客循環（跟真迴圈同契約） */
+function stepTemple(dt = 0.25, steps = 1) {
+  for (let k = 0; k < steps; k++) {
+    game.elapsed += dt;
+    updateShop(dt, game.elapsed);
+    updateEatery(dt, game.elapsed);
+    updateTemple(dt, game.elapsed);
+    updateNamed(dt, game.elapsed);
+    updateAgents(dt, game.elapsed);
+  }
+  return templeState.stats;
 }
 
 /* interact scan + button */
@@ -7218,6 +7961,35 @@ function scanInteract() {
           : canJoinPlayerTable(eateryState, dinerBest.id)
             ? `🪑 坐下跟${nm}併桌` : `🐾 蹭${nm}`;
         return { kind: 'eatery-diner', dinerId: dinerBest.id, label, x: px, z: pz };
+      }
+    }
+    if (inSite.def.kind === 'temple') {
+      // 香客是人：貼身可解籤（抽完籤等解籤）/蹭；香爐與籤筒走廟系統
+      let wBest = null, wD = TEMPLE.worshipperInteractRadius;
+      for (const w of templeState.worshippers) {
+        if ((w.phase === 'approach' && !w.entered) || w.phase === 'leave' || w.phase === 'done') continue;
+        const body = templeBodies.get(w.id);
+        if (!body) continue;
+        const dd = Math.hypot(body.x - px, body.z - pz);
+        if (dd < wD) { wD = dd; wBest = w; }
+      }
+      if (wBest && (bestSpotD > 4.5 || wD < bestSpotD)) {
+        const nm = wBest.identity ? wBest.identity.name : '香客';
+        const label = wBest.phase === 'interpret' && wBest.fortune
+          ? (canInterpret(templeState, wBest.id) ? `🎋 幫${nm}解籤` : `🎋 ${nm}的籤`)
+          : `🐾 蹭${nm}`;
+        return { kind: 'temple-worshipper', worshipperId: wBest.id, label, x: px, z: pz };
+      }
+      if (bestSpot && (bestSpot.id === 'pray' || bestSpot.id === 'fortune')) {
+        const wish = templeState.playerWish;
+        const label = bestSpot.id === 'fortune' ? '🎋 香客籤筒'
+          : wish?.state === 'fulfilled' ? '🙏 回香爐還願'
+          : wish?.state === 'active' ? '🙏 願望進度'
+          : wish ? '🙏 聽廟公伯講願望'
+          : templeState.wishCdT > 0 ? '🙏 許願（土地公休息中）'
+          : '🙏 在香爐許願';
+        return { kind: 'temple-spot', spot: bestSpot, label,
+          x: inSite.x + bestSpot.x, z: inSite.z + bestSpot.z };
       }
     }
     if (bestSpot) {
@@ -7459,6 +8231,8 @@ interactBtn.onclick = () => {
   else if (t.kind === 'interior-spot') doInteriorSpot(t.site, t.spot);
   else if (t.kind === 'shop-customer') doCustomerInteract(t.customerId);
   else if (t.kind === 'eatery-diner') doDinerInteract(t.dinerId);
+  else if (t.kind === 'temple-worshipper') doWorshipperInteract(t.worshipperId);
+  else if (t.kind === 'temple-spot') doTempleSpot(t.spot);
   else if (t.kind === 'shop-order-take') takeShopOrder();
   else if (t.kind === 'shop-order-deliver') deliverShopOrder();
   else if (t.kind === 'interior-door') {
@@ -7584,7 +8358,7 @@ function updatePlayer(dt, t) {
     if (Math.abs(v.speed) > 4) {
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
       for (const a of citizens) {
-        if (a.x === undefined || a.flyT > 0 || a.shop || a.eatery) continue; // 店內客人不被車撞
+        if (a.x === undefined || a.flyT > 0 || a.shop || a.eatery || a.temple) continue; // 店/廟內客人不被車撞
         const dx = a.x - v.x, dz = a.z - v.z, d = Math.hypot(dx, dz);
         if (d > 15) continue;
         const ahead = dx * fx + dz * fz;
@@ -7606,7 +8380,7 @@ function updatePlayer(dt, t) {
         }
       }
       for (const n of named) {
-        if (n.flyT > 0) continue;
+        if (n.flyT > 0 || n.templeId) continue; // 廟內香客不被車撞
         const dx = n.x - v.x, dz = n.z - v.z, d = Math.hypot(dx, dz);
         if (d < 3 && Math.abs(v.speed) > 5) {
           n.flyT = 1.0; n.fvx = fx * Math.abs(v.speed) * 0.7;
@@ -7948,6 +8722,7 @@ function animate() {
   updateInteriors(dt, t);
   updateShop(dt, t); // 超商活人循環（玩家不在也跑）
   updateEatery(dt, t); // 小吃店活人循環（併桌/記口味）
+  updateTemple(dt, t); // 廟活人循環（跪拜抽籤/解籤/許願還願）
   updateTrafficLights(dt, t); // 號誌燈色(0.22s 節流,近處路口)
   if (game.started) checkPlayerRedLight(dt, t); // 闖紅燈目擊→通緝
   updateEvolution(dt); // 世代推進(180 秒一代)+帽子+呼嚕光環
@@ -8122,6 +8897,9 @@ window.__city3d = { renderer, scene, camera, orbit, THREE, game,
   eatery: { state: eateryState, bodies: eateryBodies, interactDiner: doDinerInteract,
     recruit: recruitDiner, dinersInside: () => dinersInside(eateryState), step: stepEatery,
     joinPlayerTable, treatTablemate, leavePlayerTable, canJoinPlayerTable },
+  temple: { state: templeState, bodies: templeBodies, interactWorshipper: doWorshipperInteract,
+    recruit: recruitWorshipper, worshippersInside: () => worshippersInside(templeState),
+    step: stepTemple, doTempleSpot },
   interiorDecaySec: () => wantedDecaySec(!!currentInterior(), wantedStars(player.offenses), hideWitnessed),
   roadClass, ROAD, faceDist, parkedCars, roadCoord, cellX, cellZ,
   interactCitizen, interactProp, propSpots, findSafeSpot, toast, get catBubble() { return catBubble; },

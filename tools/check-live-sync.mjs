@@ -26,6 +26,7 @@ const PAIRS = [
   ['app/src/systems/interiors.ts', 'city3d/interiors.js'],
   ['app/src/systems/shop.ts', 'city3d/shop.js'],
   ['app/src/systems/eatery.ts', 'city3d/eatery.js'],
+  ['app/src/systems/temple.ts', 'city3d/temple.js'],
 ];
 
 let failed = false;

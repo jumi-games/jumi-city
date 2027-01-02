@@ -291,6 +291,16 @@
   <button class="ghostBtn" id="templeBtnAlt" style="display:none"></button>
   <button class="ghostBtn" id="templeClose">先不要</button>
 </div></div>
+<div class="modal" id="orderModal"><div class="card pill">
+  <h2 id="orderTitle">📦 阿珠的訂單，挑一單</h2>
+  <p id="orderText"></p>
+  <div class="choiceRow">
+    <button class="bigBtn" id="orderBtn1"></button>
+    <button class="bigBtn" id="orderBtn2"></button>
+  </div>
+  <button class="ghostBtn" id="orderRefuse">🙅 兩單都不要</button>
+  <button class="ghostBtn" id="orderClose">先想想</button>
+</div></div>
 <div class="modal" id="settle"><div class="card pill">
   <div id="settleCat" role="img" aria-label="焗米大臉"></div>
   <h2 id="settleTitle"></h2>
@@ -349,7 +359,8 @@ import { INTERIORS, wallBoxes, isInside, doorPoint, createInteriorState,
 import { SHOP, createShopState, tickShop, spawnCustomer, deferSpawn, arriveCustomer,
   scareCustomers, customersInside, customerById, clerkRelation, clerkGreetLine,
   priceFor, notePlayerVisit, notePlayerSpend, noteWantedWitness,
-  acceptOrder, completeOrder, orderTarget, orderCarryKind, claimRegularGift,
+  acceptOrderOffer, refuseOrderOffers, orderOffersPreview, completeOrderDetailed,
+  orderTarget, orderCarryKind, claimRegularGift,
   serializeClerkMemory, restoreClerkMemory, pickCounterInteract, spotLabelWithPrice,
   interactCustomer, consumeStock, serializeShopBook, restoreShopBook }
   from './shop.js'; // 超商活人循環規則唯一實作在 app/src/systems/shop.ts
@@ -6378,7 +6389,7 @@ const shopState = createShopState();
 restoreClerkMemory(shopState, store.get('shop_clerk_memory', null), 0);
 restoreShopBook(shopState, store.get('shop_customer_book', null));
 function saveShopMemory() {
-  store.set('shop_clerk_memory', serializeClerkMemory(shopState.memory, game.elapsed));
+  store.set('shop_clerk_memory', serializeClerkMemory(shopState.memory, game.elapsed, shopState.orderT));
 }
 function saveShopBook() { store.set('shop_customer_book', serializeShopBook(shopState)); }
 /* 恩怨寫回具名市民記憶：店裡發生的事，街上見面還記得 */
@@ -6545,11 +6556,16 @@ function handleShopEvents(events) {
       shopSite.clerk.bubble.say(ev.line, 4);
       toast('📦 ' + ev.line);
       meowSound(0.5, true);
+    } else if (ev.type === 'order-offer-expired' || ev.type === 'order-ignored') {
+      shopSite.clerk.bubble.say(ev.line, 3.6);
+      if (ev.type === 'order-ignored') { toast('📦 ' + ev.line); saveShopMemory(); }
     } else if (ev.type === 'order-expired') {
       clearOrderCarry();
       shopSite.clerk.bubble.say('訂單過期了，客人自己來拿啦', 3);
     } else if (ev.type === 'order-target-gone') {
-      clearOrderCarry();
+      if (orderCarrying && player.carrying === 'can')
+        shopState.stock = Math.min(SHOP.stockCap, shopState.stock + 1); // 罐頭退回貨架
+      clearOrderCarry(); saveShopBook();
       shopSite.clerk.bubble.say('客人先走了，訂單取消，不好意思市長', 3);
     }
   }
@@ -6714,8 +6730,11 @@ function updateShop(dt, t) {
   const playerNear = inside
     || Math.hypot(player.x - shopSite.x, player.z - shopSite.z) < 34;
   // playerInsideStars:規則層目擊/嚇跑/堵新客(星數在店內升到2也照嚇)
+  if (orderModalOpenedAt && performance.now() - orderModalOpenedAt > 30000) closeOrderModal();
+  if (orderModalOpenedAt) return; // 挑單畫面開著：店裡時間停住，預覽與世界對齊
   handleShopEvents(tickShop(shopState, dt,
-    { playerNear, stars, now: game.elapsed, playerInsideStars: inside ? stars : 0 }, rand));
+    { playerNear, stars, now: game.elapsed, playerInsideStars: inside ? stars : 0,
+      playerInside: inside, playerCanAccept: !player.carrying }, rand));
   for (const n of named) if (n.shopId && !(n.flyT > 0)) namedCustomerStep(n, dt, t);
   // 衝撞顧客：高速撞上店內客人=插隊被瞪+記仇（規則層冷卻防連環）
   if (inside && player.speed > 9.5 && !player.vehicle) {
@@ -6742,7 +6761,7 @@ function updateShop(dt, t) {
   if (tgt) {
     orderRing.position.set(shopSite.x + tgt.x, shopSite.floorY + 0.22, shopSite.z + tgt.z);
     orderRing.scale.setScalar(1 + Math.sin(t * 5) * 0.14);
-    orderRing.material.color.set(shopState.order.state === 'offered' ? 0xffd23e : 0x57e6a9);
+    orderRing.material.color.set(shopState.order?.state === 'carrying' ? 0x57e6a9 : 0xffd23e);
   }
 }
 /* QA 步進:headless 軟體渲染幀率太低,讓驗證能以合成 dt 推進顧客循環 */
@@ -6757,36 +6776,78 @@ function stepShop(dt = 0.25, steps = 1) {
   }
   return shopState.stats;
 }
+let orderModalOpenedAt = 0;
+function closeOrderModal() {
+  document.getElementById('orderModal').style.display = 'none';
+  game.modalOpen = false;
+  orderModalOpenedAt = 0;
+}
+document.getElementById('orderClose').onclick = closeOrderModal;
+document.getElementById('orderRefuse').onclick = () => {
+  const r = refuseOrderOffers(shopState, game.elapsed, rand);
+  closeOrderModal();
+  if (r.ok) { shopSite.clerk.bubble.say(r.line, 3.6); toast('📦 ' + r.line); saveShopMemory(); }
+};
+/* 櫃台挑單：急單（錢多、窗口短、補貨）vs 指定客人（錢少、換感恩）。
+   後果寫在按鈕與說明裡；「先想想」不算拒單，但急單窗口照走。 */
 function takeShopOrder() {
-  if (!shopState.order) return;
-  if (shopState.order.kind === 'queue' && shopState.stock <= 0) {
-    shopSite.clerk.bubble.say('貨架空了，沒罐頭可叼啦市長', 3); return;
-  }
+  const previews = orderOffersPreview(shopState, game.elapsed);
+  if (!previews.length) return;
   if (player.carrying) { shopSite.clerk.bubble.say('嘴裡已經叼東西了啦，先放下', 2.6); return; }
-  if (!acceptOrder(shopState, game.elapsed, player.carrying)) return;
-  if (shopState.order.kind === 'queue') { consumeStock(shopState, 1); saveShopBook(); }
-  player.carrying = orderCarryKind(shopState.order);
-  orderCarrying = true;
-  shopSite.clerk.bubble.say('叼好！送到綠色光圈那裡', 3);
-  burst(shopSite.x + 4.6, shopSite.floorY + 2, shopSite.z - 1.6, 0xffd23e, 14, 5);
-  meowSound(0.4, true);
+  document.getElementById('orderText').textContent =
+    previews.map(o => o.detail).join('。') +
+    '。挑一單，另一單阿珠改派不記仇；兩單都不要她會記住，連拒三次她暫時不喊你。（看這畫面店裡先停一下，最多 30 秒）';
+  const btns = [document.getElementById('orderBtn1'), document.getElementById('orderBtn2')];
+  btns.forEach((btn, i) => {
+    const prev = previews[i];
+    btn.style.display = prev ? '' : 'none';
+    if (!prev) return;
+    btn.textContent = prev.label;
+    btn.onclick = () => {
+      closeOrderModal();
+      const offer = shopState.orderOffers.find(o => o.flavor === prev.flavor);
+      if (offer?.kind === 'queue' && shopState.stock <= 0) {
+        shopSite.clerk.bubble.say('貨架空了，沒罐頭可叼啦市長', 3); return;
+      }
+      if (!acceptOrderOffer(shopState, prev.flavor, game.elapsed, player.carrying)) {
+        shopSite.clerk.bubble.say('那單剛過期或客人走了啦，看看還剩哪單', 3); return;
+      }
+      if (shopState.order.kind === 'queue') { consumeStock(shopState, 1); saveShopBook(); }
+      player.carrying = orderCarryKind(shopState.order);
+      orderCarrying = true;
+      shopSite.clerk.bubble.say(prev.flavor === 'urgent'
+        ? '急單叼好！35 秒內送到門口綠圈' : '叼好！送到他本人手上，綠圈就是他', 3);
+      burst(shopSite.x + 4.6, shopSite.floorY + 2, shopSite.z - 1.6, 0xffd23e, 14, 5);
+      meowSound(0.4, true);
+    };
+  });
+  document.getElementById('orderModal').style.display = 'flex';
+  game.modalOpen = true;
+  orderModalOpenedAt = performance.now();
 }
 function deliverShopOrder() {
-  const reward = completeOrder(shopState, game.elapsed, rand, player.carrying);
-  if (reward <= 0) { // 嘴裡沒叼著訂單的東西:不付錢(雙吃堵死)
+  const r = completeOrderDetailed(shopState, game.elapsed, rand, player.carrying);
+  if (r.reward <= 0) { // 嘴裡沒叼著訂單的東西:不付錢(雙吃堵死)
     if (shopState.order?.state === 'carrying')
       shopSite.clerk.bubble.say('市長嘴裡沒叼著訂單的東西啦，阿珠不付工錢喔', 3);
     return;
   }
   clearOrderCarry();
-  addCaps(reward);
-  maybeRegularGift(); saveShopMemory();
+  addCaps(r.reward);
+  if (r.gratefulDelta > 0) {
+    applyCitizenDelta(r.citizenKey, 0, r.gratefulDelta);
+    toast(`🥫 ${r.customerName}收下罐頭，記你一份感恩`);
+    const body = named.find(n => n.name === r.citizenKey);
+    if (body) sayCustomer(body, '謝謝市長親自送來，我記住了');
+  }
+  maybeRegularGift(); saveShopMemory(); saveShopBook();
   economy.happiness = clamp(economy.happiness + 1, 0, 100); updateEconHUD();
-  shopSite.clerk.bubble.say(`謝謝市長！工錢 ${reward} 罐蓋`, 3.2);
+  shopSite.clerk.bubble.say(r.flavor === 'urgent'
+    ? `急單送到！工錢 ${r.reward} 罐蓋${r.restocked > 0 ? `，貨架補了 ${r.restocked} 件` : '（貨架本來就滿）'}`
+    : `謝謝市長！工錢 ${r.reward} 罐蓋`, 3.2);
   burst(player.x, player.y + 2.2, player.z, 0xffd23e, 22, 7);
   meowSound(0.6, true);
 }
-
 
 /* ================= 阿嬤小吃店活人循環（2026-12-30） =================
    社會規則跟超商不同：併桌（客滿跟陌生人同桌、膽小拒併、熟桌友
@@ -7885,16 +7946,23 @@ function scanInteract() {
       if (d < bestSpotD) { bestSpotD = d; bestSpot = spot; }
     }
     // 訂單貼身半徑(2.0);與買罐頭同櫃台時誰近誰贏,不搶買東西按鈕
-    if (inSite.def.kind === 'store' && shopState.order) {
+    if (inSite.def.kind === 'store' && (shopState.order || shopState.orderOffers.length)) {
       const tgt = orderTarget(shopState, orderBodyLocal());
       const orderD = tgt ? Math.hypot(inSite.x + tgt.x - px, inSite.z + tgt.z - pz) : null;
       const pick = pickCounterInteract(orderD, bestSpot ? bestSpotD : null, 7,
-        shopState.order.state === 'carrying');
+        shopState.order?.state === 'carrying');
       if (pick === 'order' && tgt)
-        return shopState.order.state === 'offered'
-          ? { kind: 'shop-order-take', label: `📦 接阿珠的訂單（工錢${SHOP.orderReward}罐蓋）`,
+        return shopState.order?.state === 'carrying'
+          ? { kind: 'shop-order-deliver',
+              label: shopState.order.kind === 'door' ? '📦 包裹放門口'
+                : `🥫 交給${shopState.order.customerName || '客人'}`,
               x: inSite.x + tgt.x, z: inSite.z + tgt.z }
-          : { kind: 'shop-order-deliver', label: '🥫 交給客人',
+          : { kind: 'shop-order-take',
+              label: shopState.orderOffers.length > 1
+                ? `📦 阿珠兩單挑一單（急單${shopState.orderOffers[0].reward}／客人${shopState.orderOffers[1].reward}）`
+                : shopState.orderOffers[0]?.flavor === 'guest'
+                  ? `🥫 叼罐頭給${shopState.orderOffers[0].customerName || '客人'}（工錢${shopState.orderOffers[0].reward}）`
+                  : `📦 接阿珠的急單（工錢${shopState.orderOffers[0]?.reward ?? 9}罐蓋）`,
               x: inSite.x + tgt.x, z: inSite.z + tgt.z };
     }
     if (inSite.def.kind === 'store') {

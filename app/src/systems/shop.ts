@@ -49,6 +49,22 @@ export const SHOP = {
   giftSpendStep: 40,
   giftOrderStep: 5,
   orderTimeoutSec: 75,
+  /** 訂單抉擇（2027-01-02）：阿珠一次喊兩單讓玩家挑——急單門口包裹
+   *  工錢高、接單窗口短、送達補貨；指定客人單工錢低、窗口長、
+   *  送達換該客人的感恩（每人冷卻防農）。下一單間隔依工錢等比縮放
+   *  （reward/7），兩條路的罐蓋/時上限都壓在舊上限附近，挑哪單是
+   *  挑「錢 vs 關係 vs 補貨」，不是挑支配策略。 */
+  urgentOrderReward: 9,
+  urgentOfferWindowSec: 40,
+  urgentDeliverSec: 35,
+  guestOrderReward: 5,
+  guestOfferWindowSec: 75,
+  guestDeliverSec: 75,
+  /** 同一位客人靠訂單拿感恩的冷卻：蹲同一人刷好感失效。 */
+  guestOrderGratefulCooldownSec: 1800,
+  /** 連續拒單/裝沒聽見到這次數，阿珠暫時不喊你（間隔拉長）。 */
+  orderRefuseStreakLimit: 3,
+  orderRefuseCooldownSec: 300,
   /** 常客門檻：來店次數或累計消費任一達標。 */
   regularVisits: 3,
   regularSpent: 20,
@@ -155,6 +171,10 @@ export interface CustomerBookEntry {
   needsMet: number;
   /** 跟其他顧客聊過天次數。 */
   chats: number;
+  /** 玩家靠指定客人單送罐頭給他的次數。 */
+  ordersReceived: number;
+  /** 訂單感恩冷卻剩餘秒（tick 遞減，存檔存剩餘秒）。 */
+  orderGratefulCooldownRemainSec: number;
 }
 
 export interface ShopCustomer {
@@ -192,6 +212,12 @@ export interface ClerkMemory {
   visitCount: number;
   totalSpent: number;
   ordersDone: number;
+  /** 玩家當面拒單次數（阿珠記得，跨場次）。 */
+  ordersRefused: number;
+  /** 阿珠喊了玩家裝沒聽見、兩單都過期的次數。 */
+  ordersIgnored: number;
+  /** 連續拒/忽略次數：完成一單歸零；到上限阿珠暫時不喊。 */
+  orderRefuseStreak: number;
   giftsGiven: number;
   lastWantedAt: number | null;
   /** 上次「計數」來店時間（冷卻內進門不更新）。 */
@@ -200,12 +226,19 @@ export interface ClerkMemory {
 
 export type ClerkRelation = 'stranger' | 'regular' | 'wanted';
 
+export type ShopOrderFlavor = 'urgent' | 'guest' | 'regular';
+
 export interface ShopOrder {
   kind: 'queue' | 'door';
   customerId: number | null;
   reward: number;
   state: 'offered' | 'carrying';
   expiresAt: number;
+  /** urgent=急單門口包裹；guest=指定客人；regular=舊單（相容）。 */
+  flavor?: ShopOrderFlavor;
+  /** 指定客人單的客人名字（預覽/台詞用，身體離開也講得出是誰）。 */
+  customerName?: string | undefined;
+  customerKey?: string | undefined;
 }
 
 export interface ShopState {
@@ -219,7 +252,12 @@ export interface ShopState {
    *  >=1 阿珠+客人目擊，>=2 客人嚇跑且新客不生成。 */
   wantedInsideStars: number;
   witnessNotified: boolean;
+  /** 已接下進行中的單（carrying）。 */
   order: ShopOrder | null;
+  /** 阿珠喊出、等玩家在櫃台挑的單（最多兩單，挑一單另一單她改派）。 */
+  orderOffers: ShopOrder[];
+  /** 這輪喊單玩家在店內且能接單的累計秒數：忽略判定用（路過不算裝死）。 */
+  orderOffersHeardSec: number;
   orderT: number;
   /** 貨架庫存件數與阿珠補貨計時。 */
   stock: number;
@@ -252,6 +290,8 @@ export interface ShopEvent {
     | 'stuck'
     | 'done'
     | 'order-offered'
+    | 'order-offer-expired'
+    | 'order-ignored'
     | 'order-expired'
     | 'order-target-gone'
     | 'clerk-greet-customer'
@@ -282,6 +322,9 @@ export function createShopState(): ShopState {
       visitCount: 0,
       totalSpent: 0,
       ordersDone: 0,
+      ordersRefused: 0,
+      ordersIgnored: 0,
+      orderRefuseStreak: 0,
       giftsGiven: 0,
       lastWantedAt: null,
       lastVisitAt: null,
@@ -289,6 +332,8 @@ export function createShopState(): ShopState {
     wantedInsideStars: 0,
     witnessNotified: false,
     order: null,
+    orderOffers: [],
+    orderOffersHeardSec: 0,
     orderT: 16,
     stock: SHOP.stockStart,
     restockT: 0,
@@ -402,16 +447,25 @@ export interface ClerkMemorySave {
   visitCount: number;
   totalSpent: number;
   ordersDone: number;
+  ordersRefused: number;
+  ordersIgnored: number;
+  orderRefuseStreak: number;
+  /** 下一單喊話剩餘秒：重整不能繞過拒單冷卻/急單間隔。 */
+  orderCooldownRemainSec: number;
   giftsGiven: number;
   wantedRemainSec: number;
   visitCooldownRemainSec: number;
 }
 
-export function serializeClerkMemory(mem: ClerkMemory, now: number): ClerkMemorySave {
+export function serializeClerkMemory(mem: ClerkMemory, now: number, orderT = 0): ClerkMemorySave {
   return {
     visitCount: mem.visitCount,
     totalSpent: mem.totalSpent,
     ordersDone: mem.ordersDone,
+    ordersRefused: mem.ordersRefused,
+    ordersIgnored: mem.ordersIgnored,
+    orderRefuseStreak: mem.orderRefuseStreak,
+    orderCooldownRemainSec: Math.max(0, Math.ceil(orderT)),
     giftsGiven: mem.giftsGiven,
     wantedRemainSec:
       mem.lastWantedAt === null ? 0 : Math.max(0, SHOP.wantedMemorySec - (now - mem.lastWantedAt)),
@@ -429,6 +483,13 @@ export function restoreClerkMemory(state: ShopState, saved: unknown, now: number
   mem.visitCount = num(s.visitCount);
   mem.totalSpent = num(s.totalSpent);
   mem.ordersDone = num(s.ordersDone);
+  mem.ordersRefused = num(s.ordersRefused);
+  mem.ordersIgnored = num(s.ordersIgnored);
+  mem.orderRefuseStreak = Math.min(SHOP.orderRefuseStreakLimit, num(s.orderRefuseStreak));
+  const orderCooldown = num(s.orderCooldownRemainSec);
+  if (orderCooldown > 0) state.orderT = Math.min(SHOP.orderRefuseCooldownSec, orderCooldown);
+  else if (mem.orderRefuseStreak >= SHOP.orderRefuseStreakLimit)
+    state.orderT = SHOP.orderRefuseCooldownSec;
   mem.giftsGiven = num(s.giftsGiven);
   const wantedRemain = num(s.wantedRemainSec);
   mem.lastWantedAt =
@@ -617,6 +678,8 @@ export function bookEntry(state: ShopState, key: string): CustomerBookEntry {
       cooldownRemainSec: 0,
       needsMet: 0,
       chats: 0,
+      ordersReceived: 0,
+      orderGratefulCooldownRemainSec: 0,
     };
     state.book[key] = e;
   }
@@ -895,6 +958,10 @@ export interface ShopTickCtx {
   now: number;
   /** 玩家在店內時的星數（不在店內傳 0）：目擊/嚇跑/堵新客用。 */
   playerInsideStars?: number;
+  /** 玩家真的在店內（忽略判定只認在場，不認路過 34 單位內）。 */
+  playerInside?: boolean;
+  /** 玩家嘴裡沒東西、接得了單（接不了不算裝沒聽見）。 */
+  playerCanAccept?: boolean;
 }
 
 const PHASE_TIMEOUT: Partial<Record<CustomerPhase, number>> = {
@@ -946,9 +1013,12 @@ export function tickShop(
     if (c.rubCdT > 0) c.rubCdT -= dt;
     if (c.chatCdT > 0) c.chatCdT -= dt;
   }
-  for (const entry of Object.values(state.book))
+  for (const entry of Object.values(state.book)) {
     if (entry.cooldownRemainSec > 0)
       entry.cooldownRemainSec = Math.max(0, entry.cooldownRemainSec - dt);
+    if (entry.orderGratefulCooldownRemainSec > 0)
+      entry.orderGratefulCooldownRemainSec = Math.max(0, entry.orderGratefulCooldownRemainSec - dt);
+  }
 
   state.spawnT -= dt;
   if (state.spawnT <= 0 && state.customers.length < SHOP.maxCustomers && insideStars < 2) {
@@ -1123,14 +1193,17 @@ export function tickShop(
     });
   }
 
-  /* 櫃台訂單：店員只喊給附近的非通緝玩家聽 */
+  /* 櫃台訂單抉擇（2027-01-02）：阿珠一次喊兩單——急單（門口包裹，
+   * 工錢 9、窗口 40 秒、送達補貨 6）與指定客人單（工錢 5、窗口
+   * 75 秒、送達換該客人感恩）。玩家在櫃台挑一單，另一單她改派
+   * 不記仇；當面拒絕或兩單都裝沒聽見到過期，進阿珠記憶，連續
+   * 三次她暫時不喊。店員只喊給附近的非通緝玩家聽。 */
   if (state.order) {
     const o = state.order;
     if (ctx.now >= o.expiresAt) {
       state.order = null;
       state.stats.ordersExpired++;
-      state.orderT =
-        SHOP.orderIntervalMin + rng() * (SHOP.orderIntervalMax - SHOP.orderIntervalMin);
+      state.orderT = nextOrderInterval(o.reward, rng, o.flavor ?? 'regular');
       events.push({ type: 'order-expired' });
     } else if (o.kind === 'queue' && o.customerId !== null) {
       const target = customerById(state, o.customerId);
@@ -1140,30 +1213,114 @@ export function tickShop(
         events.push({ type: 'order-target-gone', customerId: o.customerId });
       }
     }
+  } else if (state.orderOffers.length > 0) {
+    // 在場且能接單才累計「聽見」：路過、嘴裡叼東西都不算裝沒聽見
+    if ((ctx.playerInside ?? ctx.playerNear) && (ctx.playerCanAccept ?? true))
+      state.orderOffersHeardSec += dt;
+    // 指定客人先走了：那單作廢（不是玩家拒絕），急單還在就繼續等挑；
+    // 因客人離開而變空不記忽略（紅隊必修 1）
+    const guestGone = state.orderOffers.some((o) => {
+      if (o.kind !== 'queue' || o.customerId === null) return false;
+      const target = customerById(state, o.customerId);
+      return target === undefined || target.phase === 'leave' || target.phase === 'done';
+    });
+    if (guestGone) state.orderOffers = state.orderOffers.filter((o) => o.kind !== 'queue');
+    const before = state.orderOffers.length;
+    state.orderOffers = state.orderOffers.filter((o) => ctx.now < o.expiresAt);
+    if (state.orderOffers.length < before && state.orderOffers.length > 0)
+      events.push({
+        type: 'order-offer-expired',
+        line: '急單等不及啦，阿珠先改派別人——指定客人那單還在喔',
+      });
+    if (state.orderOffers.length === 0) {
+      const heardEnough = state.orderOffersHeardSec >= 20;
+      if (!guestGone && heardEnough) {
+        // 在店裡聽了 20 秒以上還不接：裝沒聽見，阿珠記一筆
+        state.memory.ordersIgnored++;
+        state.memory.orderRefuseStreak = Math.min(
+          SHOP.orderRefuseStreakLimit,
+          state.memory.orderRefuseStreak + 1,
+        );
+        events.push({
+          type: 'order-ignored',
+          line:
+            state.memory.orderRefuseStreak >= SHOP.orderRefuseStreakLimit
+              ? '市長都不理阿珠……那阿珠先不喊你了，等你想幫忙再來'
+              : '市長沒聽見嗎？訂單阿珠自己處理啦（她記住了）',
+        });
+      } else if (guestGone) {
+        events.push({
+          type: 'order-offer-expired',
+          line: '客人先走了，那單阿珠取消，不怪市長',
+        });
+      }
+      state.stats.ordersExpired++;
+      state.orderOffersHeardSec = 0;
+      state.orderT =
+        state.memory.orderRefuseStreak >= SHOP.orderRefuseStreakLimit
+          ? SHOP.orderRefuseCooldownSec
+          : guestGone
+            ? 30
+            : 45 + rng() * 15;
+    }
   } else if (ctx.playerNear) {
     state.orderT -= dt;
     if (state.orderT <= 0 && clerkRelation(state.memory, ctx.now, ctx.stars) !== 'wanted') {
-      const queued = state.queue
-        .map((id) => customerById(state, id))
+      // 指定客人挑選：進店的具名客人優先，記仇越深越值得修補；
+      // 沒有具名客人就挑排隊路人（感恩無處寫，預覽會明說）。
+      const candidates = state.customers.filter(
+        (c) => c.entered && c.phase !== 'leave' && c.phase !== 'done' && c.phase !== 'checkout',
+      );
+      const named = candidates
         .filter(
-          (c): c is ShopCustomer =>
-            c !== undefined && (c.phase === 'queue' || c.phase === 'toQueue'),
+          (c) =>
+            c.identity !== null &&
+            state.stock > 0 &&
+            (state.book[c.identity.key]?.orderGratefulCooldownRemainSec ?? 0) <= 0,
+        )
+        .sort(
+          (a, b) =>
+            (b.identity?.grudge ?? 0) -
+            (b.identity?.grateful ?? 0) -
+            ((a.identity?.grudge ?? 0) - (a.identity?.grateful ?? 0)),
         );
-      const toQueue = queued.length > 0 && rng() < 0.65;
-      const target = toQueue ? queued[queued.length - 1] : undefined;
-      state.order = {
-        kind: target ? 'queue' : 'door',
-        customerId: target ? target.id : null,
-        reward: SHOP.orderReward,
-        state: 'offered',
-        expiresAt: ctx.now + SHOP.orderTimeoutSec,
-      };
+      const guest = named[0]; // 路人/冷卻中客人不湊假抉擇，沒具名客人就只喊急單
+      const offers: ShopOrder[] = [
+        {
+          kind: 'door',
+          customerId: null,
+          reward: SHOP.urgentOrderReward,
+          state: 'offered',
+          expiresAt: ctx.now + SHOP.urgentOfferWindowSec,
+          flavor: 'urgent',
+        },
+      ];
+      if (guest)
+        offers.push({
+          kind: 'queue',
+          customerId: guest.id,
+          reward: SHOP.guestOrderReward,
+          state: 'offered',
+          expiresAt: ctx.now + SHOP.guestOfferWindowSec,
+          flavor: 'guest',
+          customerName: guest.identity?.name,
+          customerKey: guest.identity?.key,
+        });
+      state.orderOffers = offers;
+      state.orderOffersHeardSec = 0;
+      const mem = state.memory;
+      const mood =
+        mem.orderRefuseStreak >= 2
+          ? '（前幾次喊你都沒接，阿珠還記得喔）'
+          : mem.ordersDone >= 10
+            ? '（老搭檔了，兩單挑一單吧）'
+            : '';
       events.push({
         type: 'order-offered',
-        customerId: target ? target.id : undefined,
-        line: target
-          ? `市長！幫阿珠叼個罐頭給排隊的${target.identity ? target.identity.name : '客人'}，工錢 7 罐蓋！`
-          : '市長！這包幫阿珠叼到門口（順便補貨），工錢 7 罐蓋！',
+        customerId: guest?.id,
+        line: guest
+          ? `市長！兩單挑一單：急單包裹工錢 ${String(SHOP.urgentOrderReward)}，或叼罐頭給${guest.identity ? guest.identity.name : '排隊的客人'}工錢 ${String(SHOP.guestOrderReward)}${mood}到櫃台挑！`
+          : `市長！急單包裹工錢 ${String(SHOP.urgentOrderReward)} 罐蓋，到櫃台接！${mood}`,
       });
     }
   }
@@ -1175,7 +1332,128 @@ export function orderCarryKind(order: ShopOrder): 'can' | 'parcel' {
   return order.kind === 'queue' ? 'can' : 'parcel';
 }
 
-/** 玩家在櫃台接訂單（嘴裡有東西不能接）。 */
+/** 下一單間隔依工錢等比：急單賺多等久、客人單賺少等短，
+ * 兩條路罐蓋/時上限都壓在舊 313 附近（見 orderRateCapPerHour）。 */
+export function nextOrderInterval(
+  reward: number,
+  rng: () => number,
+  flavor: ShopOrderFlavor = 'regular',
+): number {
+  // 指定客人單間隔不縮短：感恩是額外回報，罐蓋/時必須真的比急單低，
+  // 否則客人單同錢多感恩變支配策略（2027-01-02 sim 實測抓到）。
+  const scale = flavor === 'guest' ? 1 : reward / SHOP.orderReward;
+  return (SHOP.orderIntervalMin + rng() * (SHOP.orderIntervalMax - SHOP.orderIntervalMin)) * scale;
+}
+
+export interface OrderOfferPreview {
+  flavor: ShopOrderFlavor;
+  label: string;
+  /** 後果預覽：工錢/期限/關係/補貨，玩家挑之前就看得懂。 */
+  detail: string;
+  reward: number;
+  windowLeftSec: number;
+}
+
+/** 櫃台挑單預覽（modal 用）：每單的代價與回報寫明，不說謊。 */
+export function orderOffersPreview(state: ShopState, now: number): OrderOfferPreview[] {
+  return state.orderOffers
+    .filter((o) => now < o.expiresAt)
+    .map((o) => {
+      const windowLeftSec = Math.max(0, Math.ceil(o.expiresAt - now));
+      if (o.flavor === 'guest') {
+        const c = o.customerId !== null ? customerById(state, o.customerId) : undefined;
+        const name = o.customerName ?? '排隊的客人';
+        const net = c?.identity ? c.identity.grudge - c.identity.grateful : 0;
+        const cd =
+          o.customerKey !== undefined
+            ? (state.book[o.customerKey]?.orderGratefulCooldownRemainSec ?? 0)
+            : 0;
+        const relation =
+          o.customerKey === undefined
+            ? '路人客人，送到只有工錢'
+            : cd > 0
+              ? `${name}最近才被你送過，這次只有工錢`
+              : net > 0
+                ? `${name}還記著你的仇，送到能修補一點`
+                : `送到${name}會記你一份感恩`;
+        return {
+          flavor: 'guest' as const,
+          label: `🥫 叼罐頭給${name}（工錢 ${String(o.reward)}）`,
+          detail: `${relation}；${String(windowLeftSec)} 秒內到櫃台接，接了他會等你，${String(SHOP.guestDeliverSec)} 秒內送到他本人手上`,
+          reward: o.reward,
+          windowLeftSec,
+        };
+      }
+      return {
+        flavor: 'urgent' as const,
+        label: `📦 急單包裹到門口（工錢 ${String(o.reward)}）`,
+        detail: `工錢最高${state.stock >= SHOP.stockCap ? '（貨架滿了，這次補不了貨）' : `、送到順便補貨 ${String(Math.min(SHOP.parcelRestock, SHOP.stockCap - state.stock))} 件`}；但只剩 ${String(windowLeftSec)} 秒接單，接了 ${String(SHOP.urgentDeliverSec)} 秒內要送到，下一單也會等比較久`,
+        reward: o.reward,
+        windowLeftSec,
+      };
+    });
+}
+
+/** 玩家在櫃台挑一單接下（嘴裡有東西不能接）；另一單阿珠改派不記仇。
+ * 接單後送達期限從現在起算（挑單窗口與送達期限分開，不懲罰讀字）。 */
+export function acceptOrderOffer(
+  state: ShopState,
+  flavor: ShopOrderFlavor,
+  now: number,
+  carrying: string | null,
+): boolean {
+  if (carrying !== null || state.order) return false;
+  const offer = state.orderOffers.find((o) => o.flavor === flavor && now < o.expiresAt);
+  if (!offer) return false;
+  if (offer.kind === 'queue' && offer.customerId !== null) {
+    const target = customerById(state, offer.customerId);
+    if (!target || target.phase === 'leave' || target.phase === 'done') return false;
+  }
+  if (offer.kind === 'queue' && offer.customerId !== null) {
+    // 接了單客人等你：耐心與逛店計時延長，不讓真實期限偷偷短於預覽
+    const target = customerById(state, offer.customerId);
+    if (target) {
+      target.patienceT += 45;
+      if (target.phase === 'browse') target.timerT += 45;
+    }
+  }
+  offer.state = 'carrying';
+  offer.expiresAt = now + (flavor === 'urgent' ? SHOP.urgentDeliverSec : SHOP.guestDeliverSec);
+  state.order = offer;
+  state.orderOffers = [];
+  state.orderOffersHeardSec = 0;
+  return true;
+}
+
+/** 玩家當面拒絕兩單：阿珠記一筆，連續三次她暫時不喊（完成一單歸零）。 */
+export function refuseOrderOffers(
+  state: ShopState,
+  _now: number,
+  rng: () => number,
+): { ok: boolean; line: string } {
+  if (state.orderOffers.length === 0) return { ok: false, line: '' };
+  state.orderOffers = [];
+  state.orderOffersHeardSec = 0;
+  state.memory.ordersRefused++;
+  state.memory.orderRefuseStreak = Math.min(
+    SHOP.orderRefuseStreakLimit,
+    state.memory.orderRefuseStreak + 1,
+  );
+  const streak = state.memory.orderRefuseStreak;
+  state.orderT =
+    streak >= SHOP.orderRefuseStreakLimit ? SHOP.orderRefuseCooldownSec : 45 + rng() * 15;
+  return {
+    ok: true,
+    line:
+      streak >= SHOP.orderRefuseStreakLimit
+        ? '好啦好啦，市長忙。阿珠先不喊你了（她記得你連拒三次）'
+        : streak === 2
+          ? '又不要喔……阿珠記住了，下次再喊你一次看看'
+          : '好吧，阿珠自己想辦法（她記住了）',
+  };
+}
+
+/** 玩家在櫃台接訂單（舊單相容：state.order 直接 offered 時）。 */
 export function acceptOrder(state: ShopState, now: number, carrying: string | null): boolean {
   if (state.order?.state !== 'offered' || now >= state.order.expiresAt) return false;
   if (carrying !== null) return false;
@@ -1183,28 +1461,80 @@ export function acceptOrder(state: ShopState, now: number, carrying: string | nu
   return true;
 }
 
+export interface CompleteOrderResult {
+  reward: number;
+  /** 指定客人單送達的感恩（冷卻中或路人為 0），live 寫回市民記憶。 */
+  gratefulDelta: number;
+  citizenKey: string | undefined;
+  customerName: string | undefined;
+  flavor: ShopOrderFlavor;
+  /** 急單實際補進貨架的件數（滿架為 0，台詞照實講）。 */
+  restocked: number;
+}
+
 /**
- * 玩家送達訂單：嘴裡必須真的叼著訂單的東西（把罐頭先送別人
- * 再來領工錢的雙吃失效；沒叼著回 0 且訂單保留，可買罐頭補交）。
- * 回傳報酬，並排下一單間隔。
+ * 玩家送達訂單：嘴裡必須真的叼著訂單的東西（雙吃失效）。
+ * 急單送達補貨；指定客人單送達給該客人感恩（每人 1200 秒冷卻，
+ * 帳本記 ordersReceived）。完成一單清掉拒單連續紀錄。
  */
+export function completeOrderDetailed(
+  state: ShopState,
+  now: number,
+  rng: () => number,
+  carrying: string | null,
+): CompleteOrderResult {
+  const empty: CompleteOrderResult = {
+    reward: 0,
+    gratefulDelta: 0,
+    citizenKey: undefined,
+    customerName: undefined,
+    flavor: 'regular',
+    restocked: 0,
+  };
+  if (state.order?.state !== 'carrying' || now >= state.order.expiresAt) return empty;
+  if (carrying !== orderCarryKind(state.order)) return empty;
+  if (state.order.flavor === 'guest' && state.order.customerId !== null) {
+    const target = customerById(state, state.order.customerId);
+    if (!target || target.phase === 'leave' || target.phase === 'done') return empty;
+  }
+  const order = state.order;
+  const reward = order.reward;
+  const restocked =
+    order.kind === 'door' ? Math.min(SHOP.parcelRestock, SHOP.stockCap - state.stock) : 0;
+  state.stock += restocked;
+  let gratefulDelta = 0;
+  if (order.flavor === 'guest' && order.customerKey !== undefined) {
+    const entry = bookEntry(state, order.customerKey);
+    entry.ordersReceived++;
+    if (entry.orderGratefulCooldownRemainSec <= 0) {
+      gratefulDelta = 1;
+      entry.orderGratefulCooldownRemainSec = SHOP.guestOrderGratefulCooldownSec;
+      entry.grateful++;
+    }
+  }
+  state.order = null;
+  state.memory.ordersDone++;
+  state.memory.orderRefuseStreak = 0;
+  state.stats.ordersDone++;
+  state.orderT = nextOrderInterval(reward, rng, order.flavor ?? 'regular');
+  return {
+    reward,
+    gratefulDelta,
+    citizenKey: order.customerKey,
+    customerName: order.customerName,
+    flavor: order.flavor ?? 'regular',
+    restocked,
+  };
+}
+
+/** 相容包裝：只要工錢的舊呼叫端。 */
 export function completeOrder(
   state: ShopState,
   now: number,
   rng: () => number,
   carrying: string | null,
 ): number {
-  if (state.order?.state !== 'carrying' || now >= state.order.expiresAt) return 0;
-  if (carrying !== orderCarryKind(state.order)) return 0;
-  const reward = state.order.reward;
-  // 門口包裹是補貨：送達同時把貨架補起來（打工=幫店活下去）
-  if (state.order.kind === 'door')
-    state.stock = Math.min(SHOP.stockCap, state.stock + SHOP.parcelRestock);
-  state.order = null;
-  state.memory.ordersDone++;
-  state.stats.ordersDone++;
-  state.orderT = SHOP.orderIntervalMin + rng() * (SHOP.orderIntervalMax - SHOP.orderIntervalMin);
-  return reward;
+  return completeOrderDetailed(state, now, rng, carrying).reward;
 }
 
 /**
@@ -1217,7 +1547,7 @@ export function orderTarget(
   customerPos?: { x: number; z: number },
 ): ShopPoint | null {
   const o = state.order;
-  if (!o) return null;
+  if (!o) return state.orderOffers.length > 0 ? pt(SHOP_LAYOUT.counter) : null;
   if (o.state === 'offered') return pt(SHOP_LAYOUT.counter);
   if (o.kind === 'door') return pt(SHOP_LAYOUT.doorDrop);
   if (customerPos) return pt(customerPos);
@@ -1264,7 +1594,13 @@ export function minOrderDeliverySec(): number {
 
 /** 打工理論上限罐蓋/時（最快間隔+最短送達），校準證明用。 */
 export function orderRateCapPerHour(minDeliverySec: number): number {
-  return (SHOP.orderReward / (SHOP.orderIntervalMin + minDeliverySec)) * 3600;
+  // 三種單都算：間隔依工錢等比縮放，最快的是工錢最高那單
+  const caps = [
+    { reward: SHOP.orderReward, scale: 1 },
+    { reward: SHOP.urgentOrderReward, scale: SHOP.urgentOrderReward / SHOP.orderReward },
+    { reward: SHOP.guestOrderReward, scale: 1 }, // 客人單間隔不縮放（感恩定價）
+  ].map(({ reward, scale }) => (reward / (SHOP.orderIntervalMin * scale + minDeliverySec)) * 3600);
+  return Math.max(...caps);
 }
 
 /* ---------------- 顧客是人：互動與後果（2026-12-28） ----------------
@@ -1460,6 +1796,11 @@ export function restoreShopBook(state: ShopState, saved: unknown): boolean {
         cooldownRemainSec: Math.min(300, num(e.cooldownRemainSec)),
         needsMet: num(e.needsMet),
         chats: num(e.chats),
+        ordersReceived: num(e.ordersReceived),
+        orderGratefulCooldownRemainSec: Math.min(
+          SHOP.guestOrderGratefulCooldownSec,
+          num(e.orderGratefulCooldownRemainSec),
+        ),
       };
     }
   }

@@ -5,11 +5,13 @@ import {
   SHOP,
   SHOP_LAYOUT,
   acceptOrder,
+  acceptOrderOffer,
   arriveCustomer,
   claimRegularGift,
   clerkGreetLine,
   clerkRelation,
   completeOrder,
+  completeOrderDetailed,
   createShopState,
   customersInside,
   minOrderDeliverySec,
@@ -17,7 +19,9 @@ import {
   notePlayerVisit,
   noteWantedWitness,
   orderCarryKind,
+  orderOffersPreview,
   orderRateCapPerHour,
+  refuseOrderOffers,
   orderTarget,
   pickCounterInteract,
   priceFor,
@@ -224,7 +228,11 @@ void test('shop: counter orders pay near but never above event full-attendance',
     if (tgt) {
       const d = Math.hypot(tgt.x - player.x, tgt.z - player.z);
       if (d <= SHOP.orderInteractRadius) {
-        if (state.order?.state === 'offered' && acceptOrder(state, now, carrying))
+        if (
+          state.orderOffers.length > 0 &&
+          acceptOrderOffer(state, 'urgent', now, carrying) &&
+          state.order
+        )
           carrying = orderCarryKind(state.order);
         else if (state.order?.state === 'carrying') {
           const reward = completeOrder(state, now, rng, carrying);
@@ -250,7 +258,7 @@ void test('shop: counter orders pay near but never above event full-attendance',
     }
   }
   assert.ok(caps >= 200 && caps < 350, `counter farm ${String(caps)} caps/h`);
-  assert.ok(state.stats.ordersDone >= 28, `orders ${String(state.stats.ordersDone)}`);
+  assert.ok(state.stats.ordersDone >= 25, `orders ${String(state.stats.ordersDone)}`);
 });
 
 void test('shop: wanted player scares customers out, queue cleared', () => {
@@ -796,4 +804,151 @@ void test('shop demand red-team: avoidance is redeemable, gifted line survives c
     'gifted line actually spoken',
   );
   assert.equal(bookEntry(s2, '阿珍').lastOutcome, 'none', 'said once, then page turned');
+});
+
+void test('order choice: two offers, guest pays less but grateful, urgent restocks', () => {
+  const rng = rng32(4242);
+  const state = createShopState();
+  const azhen = enterShop(state, { ...AZHEN, grudge: 2 }, rng);
+  state.orderT = 0;
+  const evs = tickShop(state, 0.1, { playerNear: true, stars: 0, now: 100 }, rng);
+  assert.ok(evs.some((e) => e.type === 'order-offered'));
+  assert.equal(state.orderOffers.length, 2, 'urgent + guest both offered');
+  const preview = orderOffersPreview(state, 100);
+  assert.equal(preview.length, 2);
+  assert.ok(preview.some((o) => o.flavor === 'urgent' && o.reward === 9));
+  assert.ok(
+    preview.some((o) => o.detail.includes('記著你的仇')),
+    'preview tells relation',
+  );
+  // 挑指定客人單：另一單改派不記仇，送達感恩+1 進帳本
+  assert.equal(acceptOrderOffer(state, 'guest', 101, 'can'), false, 'mouth full blocked');
+  assert.equal(acceptOrderOffer(state, 'guest', 101, null), true);
+  assert.equal(state.orderOffers.length, 0);
+  assert.equal(state.memory.ordersRefused, 0, 'unchosen offer is not a refusal');
+  const r = completeOrderDetailed(state, 110, rng, 'can');
+  assert.equal(r.reward, SHOP.guestOrderReward);
+  assert.equal(r.gratefulDelta, 1);
+  assert.equal(r.citizenKey, '阿珍');
+  assert.equal(bookEntry(state, '阿珍').ordersReceived, 1);
+  // 同一人冷卻內再送：只有工錢，感恩不農
+  state.order = {
+    kind: 'queue',
+    customerId: azhen.id,
+    reward: 5,
+    state: 'carrying',
+    expiresAt: 999,
+    flavor: 'guest',
+    customerName: '阿珍',
+    customerKey: '阿珍',
+  };
+  const r2 = completeOrderDetailed(state, 120, rng, 'can');
+  assert.equal(r2.reward, 5);
+  assert.equal(r2.gratefulDelta, 0, 'grateful cooldown blocks farming same guest');
+  // 急單：工錢 9 + 補貨，下一單間隔等比拉長
+  state.stock = 10;
+  state.order = {
+    kind: 'door',
+    customerId: null,
+    reward: 9,
+    state: 'carrying',
+    expiresAt: 999,
+    flavor: 'urgent',
+  };
+  const r3 = completeOrderDetailed(state, 130, rng, 'parcel');
+  assert.equal(r3.reward, 9);
+  assert.equal(state.stock, 10 + SHOP.parcelRestock);
+  assert.ok(state.orderT >= SHOP.orderIntervalMin * (9 / 7), 'urgent interval scaled');
+});
+
+void test('order choice: refuse/ignore enter clerk memory, streak 3 pauses offers', () => {
+  const rng = rng32(777);
+  const state = createShopState();
+  enterShop(state, AZHEN, rng);
+  const offer = (now: number) => {
+    state.orderT = 0;
+    tickShop(state, 0.1, { playerNear: true, stars: 0, now }, rng);
+    assert.ok(state.orderOffers.length > 0, 'offers shouted');
+  };
+  offer(0);
+  const refused = refuseOrderOffers(state, 1, rng);
+  assert.ok(refused.ok && refused.line.includes('記住'));
+  assert.equal(state.memory.ordersRefused, 1);
+  assert.equal(state.memory.orderRefuseStreak, 1);
+  // 裝沒聽見：兩單都過期（玩家在附近）
+  offer(100);
+  // 在店內聽滿 20 秒以上才算裝沒聽見（路過不算）
+  for (let now = 100.5; now <= 130; now += 0.5)
+    tickShop(state, 0.5, { playerNear: true, stars: 0, now }, rng);
+  const evs = tickShop(state, 0.1, { playerNear: true, stars: 0, now: 200 }, rng);
+  assert.ok(evs.some((e) => e.type === 'order-ignored'));
+  assert.equal(state.memory.ordersIgnored, 1);
+  assert.equal(state.memory.orderRefuseStreak, 2);
+  // 第三次拒：阿珠暫時不喊，間隔拉到冷卻
+  offer(300);
+  refuseOrderOffers(state, 301, rng);
+  assert.equal(state.memory.orderRefuseStreak, 3);
+  assert.equal(state.orderT, SHOP.orderRefuseCooldownSec);
+  // 完成一單歸零連續紀錄；記憶存檔跨場次
+  state.order = {
+    kind: 'door',
+    customerId: null,
+    reward: 9,
+    state: 'carrying',
+    expiresAt: 999,
+    flavor: 'urgent',
+  };
+  completeOrderDetailed(state, 310, rng, 'parcel');
+  assert.equal(state.memory.orderRefuseStreak, 0);
+  const saved = serializeClerkMemory(state.memory, 310);
+  const restored = createShopState();
+  assert.ok(restoreClerkMemory(restored, saved, 0));
+  assert.equal(restored.memory.ordersRefused, 2);
+  assert.equal(restored.memory.ordersIgnored, 1);
+  // 急單先過期、客人單還在：不算忽略
+  const s2 = createShopState();
+  enterShop(s2, AZHEN, rng);
+  s2.orderT = 0;
+  tickShop(s2, 0.1, { playerNear: true, stars: 0, now: 0 }, rng);
+  const evs2 = tickShop(s2, 0.1, { playerNear: true, stars: 0, now: 50 }, rng);
+  assert.ok(evs2.some((e) => e.type === 'order-offer-expired'));
+  assert.equal(s2.orderOffers.length, 1, 'guest offer survives urgent expiry');
+  assert.equal(s2.memory.ordersIgnored, 0);
+  // 玩家不在附近過期不記忽略（沒聽見不是裝沒聽見）
+  const evs3 = tickShop(s2, 0.1, { playerNear: false, stars: 0, now: 100 }, rng);
+  assert.ok(!evs3.some((e) => e.type === 'order-ignored'));
+  assert.equal(s2.memory.ordersIgnored, 0);
+});
+
+void test('order choice: guest leaving is not ignoring, cooldown guest not offered', () => {
+  const rng = rng32(31337);
+  const state = createShopState();
+  const c = enterShop(state, AZHEN, rng);
+  state.orderT = 0;
+  tickShop(state, 0.1, { playerNear: true, stars: 0, now: 0 }, rng);
+  assert.equal(state.orderOffers.length, 2);
+  // 急單先過期，客人接著離店：不記忽略、不加 streak
+  tickShop(state, 0.1, { playerNear: true, stars: 0, now: 50 }, rng);
+  assert.equal(state.orderOffers.length, 1);
+  c.phase = 'leave';
+  const evs = tickShop(state, 0.1, { playerNear: true, stars: 0, now: 51 }, rng);
+  assert.ok(!evs.some((e) => e.type === 'order-ignored'));
+  assert.equal(state.memory.ordersIgnored, 0);
+  assert.equal(state.memory.orderRefuseStreak, 0);
+  // 感恩冷卻中的客人不再被指定（不湊假抉擇），只喊急單
+  const s2 = createShopState();
+  enterShop(s2, AZHEN, rng);
+  bookEntry(s2, '阿珍').orderGratefulCooldownRemainSec = 600;
+  s2.orderT = 0;
+  tickShop(s2, 0.1, { playerNear: true, stars: 0, now: 0 }, rng);
+  assert.equal(s2.orderOffers.length, 1);
+  assert.equal(s2.orderOffers[0]?.flavor, 'urgent');
+  // 拒單冷卻存檔：重整不繞過
+  const s3 = createShopState();
+  s3.memory.orderRefuseStreak = 3;
+  s3.orderT = 300;
+  const saved = serializeClerkMemory(s3.memory, 0, s3.orderT);
+  const restored = createShopState();
+  assert.ok(restoreClerkMemory(restored, saved, 0));
+  assert.equal(restored.orderT, 300);
 });
